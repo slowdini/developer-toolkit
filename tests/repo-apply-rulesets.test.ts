@@ -1,19 +1,28 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import {
-  type Answer,
   at,
   baselineRepo,
   baselineRuleset,
   REPO,
   type Routes,
+  rulesAt,
   rulesFor,
 } from './helpers/github.ts'
-import { on, repoApply, sent, withRepo, writesOf } from './helpers/repo-apply.ts'
+import {
+  ADMIN,
+  contexts,
+  covering,
+  legacy,
+  on,
+  REFUSED,
+  repoApply,
+  rule,
+  sent,
+  types,
+  withRepo,
+  writesOf,
+} from './helpers/repo-apply.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
-
-const ADMIN = { actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }
-
-type Rule = { type: string; parameters?: Record<string, unknown> }
 
 let sandbox: Sandbox
 
@@ -27,74 +36,6 @@ afterEach(() => {
 
 const apply = (routes: Routes, args: string[]) => repoApply(sandbox, routes, args)
 const writes = () => writesOf(sandbox)
-
-function rule(body: Record<string, unknown>, type: string): Rule {
-  const found = (body.rules as Rule[]).find((entry) => entry.type === type)
-  if (found === undefined) throw new Error(`no ${type} rule`)
-  return found
-}
-
-function types(body: Record<string, unknown>): string[] {
-  return (body.rules as Rule[]).map((entry) => entry.type)
-}
-
-function contexts(body: Record<string, unknown>): string[] {
-  const checks = rule(body, 'required_status_checks').parameters?.required_status_checks
-  return (checks as Array<{ context: string }>).map((entry) => entry.context)
-}
-
-/**
- * A repository whose `branch` is covered by the given rulesets and by nothing else.
- * The other branch of the release flow keeps its baseline ruleset.
- */
-function covering(
-  branch: 'dev' | 'main',
-  rulesets: Array<{ id: number; name: string; rules: Rule[]; [key: string]: unknown }>,
-): Routes {
-  const routes = baselineRepo()
-  const kept =
-    branch === 'dev' ? baselineRuleset('main.json', 2) : baselineRuleset('default-branch.json', 1)
-  delete routes[at('rulesets/1')]
-  delete routes[at('rulesets/2')]
-  routes[at(`rulesets/${kept.id}`)] = { body: kept }
-  routes[at('rulesets?includes_parents=false&per_page=100')] = {
-    body: [kept, ...rulesets].map(({ id, name, enforcement }) => ({
-      id,
-      name,
-      target: 'branch',
-      enforcement: enforcement ?? 'active',
-    })),
-  }
-  for (const ruleset of rulesets) {
-    routes[at(`rulesets/${ruleset.id}`)] = { body: ruleset }
-    routes[on('PUT', `rulesets/${ruleset.id}`)] = { body: ruleset }
-  }
-  routes[at(`rules/branches/${branch}`)] = {
-    body: rulesets
-      .filter((ruleset) => (ruleset.enforcement ?? 'active') === 'active')
-      .flatMap((ruleset) => rulesFor(ruleset)),
-  }
-  routes[on('POST', 'rulesets')] = { body: { id: 9 } }
-  return routes
-}
-
-function legacy(id: number, name: string, rules: Rule[], extra: Record<string, unknown> = {}) {
-  return {
-    id,
-    name,
-    target: 'branch',
-    enforcement: 'active',
-    conditions: { ref_name: { include: ['refs/heads/dev'], exclude: [] } },
-    bypass_actors: [],
-    rules,
-    ...extra,
-  }
-}
-
-const REFUSED: Answer = {
-  status: 403,
-  body: { message: 'Resource not accessible by personal access token', status: '403' },
-}
 
 describe('ruleset default', () => {
   test('creates the baseline ruleset, without a required check, when none covers the default branch', async () => {
@@ -256,7 +197,7 @@ describe('ruleset default', () => {
   test('refuses a ruleset that covers main as well', async () => {
     const both = legacy(7, 'branches', [{ type: 'deletion' }])
     const routes = covering('dev', [both])
-    routes[at('rules/branches/main')] = { body: rulesFor(both) }
+    routes[rulesAt('main')] = { body: rulesFor(both) }
 
     const result = await apply(routes, ['ruleset', 'default'])
 

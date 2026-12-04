@@ -6,13 +6,22 @@
 # Each finding is {layer, id, ok, summary, fix}. `ok` is true, false, or null when it
 # couldn't be told from here. `fix` is set only when `ok` is false: a repo-apply
 # command, "file" for a change that goes through a pull request, or "manual: ...".
+#
+# An answer that couldn't be read never counts as "off" or "missing". Only a 404, or a
+# 403 for the rulesets, says that something isn't there.
 
 include "workflows";
 
 def failed: type == "object" and has("error");
 def missing: failed and .error == 404;
+def unread: failed and (missing | not);
 def of($type): map(select(.type == $type));
 def contexts: [of("required_status_checks")[] | .parameters.required_status_checks[]?.context];
+# The required checks that GitHub Actions has to report, or that anything may report.
+# 15368 is GitHub Actions; a check tied to another service isn't a workflow's to report.
+def action_contexts:
+  [of("required_status_checks")[] | .parameters.required_status_checks[]?
+    | select((.integration_id // 15368) == 15368) | .context];
 def finding($layer; $id; $ok; $summary; $fix):
   {layer: $layer, id: $id, ok: $ok, summary: $summary, fix: (if $ok == false then $fix else null end)};
 def listed: map("`\(.)`") | join(", ");
@@ -22,15 +31,26 @@ def listed: map("`\(.)`") | join(", ");
 | $in.name as $name
 | $repo.default_branch as $default
 | ($repo.private == true) as $private
-| ($in.rulesets | failed) as $no_rulesets
+# GitHub answers 403 for the rulesets of a private repository on a free plan.
+| ($in.rulesets | failed and .error == 403) as $no_rulesets
+| ($in.rulesets | failed and .error != 403) as $rulesets_unread
 | (if ($in.rules_default | type) == "array" then $in.rules_default else [] end) as $rd
 | (if ($in.rules_main | type) == "array" then $in.rules_main else [] end) as $rm
-| ($in.workflows // {}) as $workflows
+| ($in.workflows | failed) as $workflows_unread
+| (if $workflows_unread then {} else ($in.workflows // {}) end) as $workflows
 | [$workflows[]] as $texts
 
-# A finding about rules is unknown when rulesets can't be read at all.
-| def ruled($ok): if $no_rulesets then null else $ok end;
-  def rules_summary($yes; $no): if $no_rulesets then "Not checked: rulesets aren't available." else (if . then $yes else $no end) end;
+  # Why nothing can be said about the rules on a branch, or null when something can.
+  # $rules is GitHub's answer for the branch.
+| def dark($rules):
+    if $no_rulesets then "Not checked: rulesets aren't available."
+    elif $rulesets_unread or ($rules | failed) then "Not checked: GitHub didn't hand over the rules. Run the audit again."
+    else null end;
+  # A finding that rests on the rules of one branch.
+  def rule_finding($layer; $id; $rules; $ok; $yes; $no; $fix):
+    dark($rules) as $why
+    | if $why != null then finding($layer; $id; null; $why; $fix)
+      else finding($layer; $id; $ok; (if $ok then $yes else $no end); $fix) end;
 
   # The bypass lists of the rulesets behind a set of rules, or null when one is hidden.
   def bypasses:
@@ -42,40 +62,51 @@ def listed: map("`\(.)`") | join(", ");
       and ((.actor_type == "RepositoryRole" and .actor_id == 5) or .actor_type == "OrganizationAdmin"));
 
   def uses($action): test("(solo-developer-toolkit|\\.)/actions/" + $action + "@?");
+  def reads($secret):
+    test("secrets\\." + $secret + "([^A-Za-z0-9_]|$)"; "i")
+    or test("secrets\\[\\s*['\"]" + $secret + "['\"]\\s*\\]"; "i");
 
   def days_left($date):
     try ((($date | strptime("%Y-%m-%d") | mktime) - ($in.today | strptime("%Y-%m-%d") | mktime)) / 86400 | floor)
     catch null;
 
-  def setting($answer; $on): if ($answer | failed) and ($answer | missing | not) then null else $on end;
+  def setting($answer; $on): if ($answer | unread) then null else $on end;
 
-  ($rd | of("pull_request") | any(.parameters.required_approving_review_count >= 1)) as $approval
+  dark($in.rules_default) as $default_dark
+| dark($in.rules_main) as $main_dark
+| ($rd | of("pull_request") | any(.parameters.required_approving_review_count >= 1)) as $approval
 | ($rd | of("pull_request") | any(.parameters.require_last_push_approval == true)) as $reapproval
 | (($rd | of("deletion") | length > 0) and ($rd | of("non_fast_forward") | length > 0)) as $default_protected
 | ($rd | contexts) as $default_checks
 | ($rm | contexts) as $main_checks
 | ($rm | of("pull_request") | any(.parameters.allowed_merge_methods == ["merge"])) as $merge_only
+| ($rm | of("required_linear_history") | length > 0) as $linear
+| ($repo.allow_merge_commit == false) as $no_merge_commits
 | ($rm | of("required_status_checks") | any(.parameters.strict_required_status_checks_policy == true)) as $strict
 | ($rm | bypasses) as $main_bypass
 | ([$rd[] | select(.type == "pull_request" or .type == "required_status_checks")] | bypasses) as $default_bypass
 | ([$in.classic | to_entries[] | select(.value | failed | not) | .key]) as $classic
-| ([$in.classic[] | select(failed and (missing | not))] | length > 0) as $classic_hidden
-| ((($default_checks + $main_checks) | unique) - ($workflows | job_names)) as $unnamed
+| ([$in.classic[] | select(unread)] | length > 0) as $classic_hidden
+| (($rd + $rm | action_contexts | unique) as $required | $workflows | unreported($required)) as $unnamed
 | ([["release-pr.yml", "open-release-pr"], ["release.yml", "publish-release"]]
     | map(. as [$file, $action]
       | select(($workflows[$file] // "") | uses($action) | not)
       | "`\($file)` doesn't use the shared `\($action)` action")
     + (if ($texts | any(uses("release-guard"))) then [] else ["no workflow uses the shared `release-guard` action"] end)
   ) as $not_shared
-| ((["release-pr.yml", "release.yml"] - ($workflows | keys)) | length == 2) as $no_release_workflows
+| (["release-pr.yml", "release.yml"] - ($workflows | keys)) as $absent
+| ($in.secrets | failed) as $secrets_unread
 | ([$in.secrets.secrets[]?.name]) as $secrets
-| ($secrets | map(select(. as $secret | $texts | any(test("secrets\\." + $secret + "([^A-Za-z0-9_]|$)")) | not))) as $unused
+| ($secrets | map(select(. as $secret | $texts | any(reads($secret)) | not))) as $unused
+| ($texts | any(test("secrets:\\s*inherit"))) as $inherits
 | ($secrets | index("RELEASE_PR_TOKEN") != null) as $has_token
 | ($in.expires.value // null) as $expires
 | (if $expires == null then null else days_left($expires) end) as $days
 | ($repo.security_and_analysis // null) as $analysis
 | (if $repo.permissions.admin == true then "isn't offered here. A private repository needs a paid plan for it"
    else "is visible to admins only" end) as $hidden
+| "Not checked: the workflows couldn't be read. Run the audit again." as $no_workflows
+| "Not checked: the repository's secrets couldn't be read, which takes an admin." as $no_secrets
 
 | {
     repo: $name,
@@ -92,12 +123,13 @@ def listed: map("`\(.)`") | join(", ");
       finding("A"; "app-installed";
         (if $in.app == "" then null else $in.app == "true" end);
         (if $in.app == "" then "Not checked: the bot isn't set up on this machine."
-         elif $in.app == "true" then "The bot's GitHub App is installed here and can get a token."
-         else "The bot couldn't get a token for this repository. Its GitHub App may not be installed here." end);
+         elif $in.app == "true" then "The bot's GitHub App is installed on this repository."
+         else "The bot's GitHub App didn't answer for this repository. It may not be installed here." end);
         "manual: install the App at https://github.com/apps/\($in.app_slug)/installations/new"),
       finding("A"; "rulesets-available";
-        ($no_rulesets | not);
-        (if $no_rulesets then "Rulesets can't be read here. A private repository needs a paid plan to have them."
+        (if $no_rulesets then false elif $rulesets_unread then null else true end);
+        (if $no_rulesets then "Rulesets aren't available here. A private repository needs a paid plan to have them."
+         elif $rulesets_unread then "Not checked: GitHub didn't hand over the rulesets (HTTP \($in.rulesets.error)). Run the audit again."
          else "Rulesets are available." end);
         "manual: make the repository public, or move its owner to a plan with rulesets for private repositories"),
       finding("A"; "classic-protection";
@@ -106,36 +138,42 @@ def listed: map("`\(.)`") | join(", ");
          elif $classic_hidden then "Not checked: classic branch protection couldn't be read."
          else "No classic branch protection." end);
         "manual: remove it under Settings, Branches once the rulesets are in place"),
-      finding("A"; "default-ruleset";
-        ruled($rd | length > 0);
-        ($rd | length > 0 | rules_summary("A ruleset covers `\($default)`."; "No active ruleset covers `\($default)`."));
+      rule_finding("A"; "default-ruleset"; $in.rules_default;
+        ($rd | length > 0);
+        "A ruleset covers `\($default)`."; "No active ruleset covers `\($default)`.";
         "repo-apply ruleset default"),
-      finding("A"; "default-approval";
-        ruled($approval);
-        ($approval | rules_summary("A pull request into `\($default)` needs an approval."; "A pull request into `\($default)` needs no approval, so nothing waits for the owner."));
+      rule_finding("A"; "default-approval"; $in.rules_default;
+        $approval;
+        "A pull request into `\($default)` needs an approval."; "A pull request into `\($default)` needs no approval, so nothing waits for the owner.";
         "repo-apply ruleset default"),
-      finding("A"; "default-last-push-approval";
-        ruled($reapproval);
-        ($reapproval | rules_summary("A push after the approval needs a new approval."; "An approval stays valid after a later push, so unreviewed commits can merge."));
+      rule_finding("A"; "default-last-push-approval"; $in.rules_default;
+        $reapproval;
+        "A push after the approval needs a new approval."; "An approval stays valid after a later push, so unreviewed commits can merge.";
         "repo-apply ruleset default"),
-      finding("A"; "default-protected";
-        ruled($default_protected);
-        ($default_protected | rules_summary("`\($default)` can't be deleted or force-pushed."; "`\($default)` can be deleted or force-pushed."));
+      rule_finding("A"; "default-protected"; $in.rules_default;
+        $default_protected;
+        "`\($default)` can't be deleted or force-pushed."; "`\($default)` can be deleted or force-pushed.";
         "repo-apply ruleset default"),
-      finding("A"; "default-required-check";
-        ruled($default_checks | length > 0);
-        ($default_checks | length > 0 | rules_summary("`\($default)` requires \($default_checks | listed) to pass."; "`\($default)` requires no status check, so a pull request can merge with failing CI."));
+      rule_finding("A"; "default-required-check"; $in.rules_default;
+        ($default_checks | length > 0);
+        "`\($default)` requires \($default_checks | listed) to pass."; "`\($default)` requires no status check, so a pull request can merge with failing CI.";
         "repo-apply ruleset default --check NAME, with the name of the CI job"),
       finding("A"; "auto-merge";
-        (if $repo.allow_auto_merge != true then false else ruled($approval) end);
-        (if $repo.allow_auto_merge != true then "Auto-merge is off, so the owner's approval doesn't merge a pull request by itself."
-         elif $no_rulesets then "Auto-merge is on. Whether an approval is required couldn't be checked."
+        (if ($repo | has("allow_auto_merge") | not) then null
+         elif $repo.allow_auto_merge != true then false
+         elif $default_dark != null then null
+         else $approval end);
+        (if ($repo | has("allow_auto_merge") | not) then "Not checked: only someone who can push to the repository sees whether auto-merge is on."
+         elif $repo.allow_auto_merge != true then "Auto-merge is off, so the owner's approval doesn't merge a pull request by itself."
+         elif $default_dark != null then "Not checked: auto-merge is on, and whether an approval is required couldn't be read."
          elif $approval then "Auto-merge is on, and it waits for the owner's approval."
          else "Auto-merge is on and no approval is required, so a pull request merges as soon as its checks pass." end);
         (if $repo.allow_auto_merge != true then "repo-apply flags" else "repo-apply ruleset default" end)),
       finding("A"; "delete-branch-on-merge";
-        ($repo.delete_branch_on_merge == true);
-        (if $repo.delete_branch_on_merge == true then "Merged branches are deleted." else "Merged branches are left behind." end);
+        (if ($repo | has("delete_branch_on_merge") | not) then null else $repo.delete_branch_on_merge == true end);
+        (if ($repo | has("delete_branch_on_merge") | not) then "Not checked: only someone who can push to the repository sees whether merged branches are deleted."
+         elif $repo.delete_branch_on_merge == true then "Merged branches are deleted."
+         else "Merged branches are left behind." end);
         "repo-apply flags"),
 
       # --- B: releases through a dev-to-main pull request ---
@@ -144,67 +182,84 @@ def listed: map("`\(.)`") | join(", ");
         (if $default == "dev" then "`dev` is the default branch." else "The default branch is `\($default)`. The release flow works on `dev` and releases by merging it into `main`." end);
         "repo-apply default-branch dev"),
       finding("B"; "main-branch";
-        ($in.main_branch | failed | not);
-        (if ($in.main_branch | failed) then "There is no `main` branch to release into." else "`main` exists." end);
+        (if ($in.main_branch | unread) then null else ($in.main_branch | failed | not) end);
+        (if ($in.main_branch | unread) then "Not checked: GitHub didn't say whether `main` exists."
+         elif ($in.main_branch | failed) then "There is no `main` branch to release into."
+         else "`main` exists." end);
         "manual: create main from the commit of the latest release"),
-      finding("B"; "main-ruleset";
-        ruled($rm | length > 0);
-        ($rm | length > 0 | rules_summary("A ruleset covers `main`."; "No active ruleset covers `main`."));
+      rule_finding("B"; "main-ruleset"; $in.rules_main;
+        ($rm | length > 0);
+        "A ruleset covers `main`."; "No active ruleset covers `main`.";
         "repo-apply ruleset main"),
-      finding("B"; "main-protected";
-        ruled(($rm | of("deletion") | length > 0) and ($rm | of("non_fast_forward") | length > 0));
-        ((($rm | of("deletion") | length > 0) and ($rm | of("non_fast_forward") | length > 0)) | rules_summary("`main` can't be deleted or force-pushed."; "`main` can be deleted or force-pushed."));
+      rule_finding("B"; "main-protected"; $in.rules_main;
+        (($rm | of("deletion") | length > 0) and ($rm | of("non_fast_forward") | length > 0));
+        "`main` can't be deleted or force-pushed."; "`main` can be deleted or force-pushed.";
         "repo-apply ruleset main"),
-      finding("B"; "main-merge-commits-only";
-        ruled($merge_only);
-        ($merge_only | rules_summary("`main` takes merge commits only."; "`main` accepts squash or rebase merges. Those give `main` commits that `dev` doesn't have, and the next release pull request conflicts."));
+      rule_finding("B"; "main-merge-commits-only"; $in.rules_main;
+        ($merge_only and ($linear | not) and ($no_merge_commits | not));
+        "`main` takes merge commits only.";
+        (if $linear then "`main` requires a linear history, which rules out the merge commit a release is."
+         elif $no_merge_commits then "The repository doesn't allow merge commits, and a release merges into `main` no other way."
+         else "`main` accepts squash or rebase merges. Those give `main` commits that `dev` doesn't have, and the next release pull request conflicts." end);
+        (if $linear then "manual: remove the linear history rule from the ruleset on main under Settings, Rules"
+         elif $no_merge_commits then "manual: gh api -X PATCH repos/\($name) -F allow_merge_commit=true"
+         else "repo-apply ruleset main" end)),
+      rule_finding("B"; "main-required-checks"; $in.rules_main;
+        (($main_checks | index("Checks") != null) and ($main_checks | index("Release guard") != null));
+        "`main` requires `Checks` and `Release guard`.";
+        "`main` requires \(if ($main_checks | length) == 0 then "no status checks" else ($main_checks | listed) end), not both `Checks` and `Release guard`.";
         "repo-apply ruleset main"),
-      finding("B"; "main-required-checks";
-        ruled(($main_checks | index("Checks") != null) and ($main_checks | index("Release guard") != null));
-        ((($main_checks | index("Checks") != null) and ($main_checks | index("Release guard") != null)) | rules_summary("`main` requires `Checks` and `Release guard`."; "`main` requires \(if ($main_checks | length) == 0 then "no status checks" else ($main_checks | listed) end), not both `Checks` and `Release guard`."));
-        "repo-apply ruleset main"),
-      finding("B"; "main-not-strict";
-        ruled($strict | not);
-        ($strict | not | rules_summary("`main` doesn't require branches to be up to date."; "`main` requires branches to be up to date. `dev` then has to merge `main` back after every release."));
+      rule_finding("B"; "main-not-strict"; $in.rules_main;
+        ($strict | not);
+        "`main` doesn't require branches to be up to date."; "`main` requires branches to be up to date. `dev` then has to merge `main` back after every release.";
         "repo-apply ruleset main"),
       finding("B"; "main-no-bypass";
-        (if $no_rulesets or $main_bypass == null then null else ($main_bypass | all(length == 0)) end);
-        (if $no_rulesets then "Not checked: rulesets aren't available."
+        (if $main_dark != null or ($rm | length) == 0 or $main_bypass == null then null else ($main_bypass | all(length == 0)) end);
+        (if $main_dark != null then $main_dark
+         elif ($rm | length) == 0 then "Not checked: no ruleset covers `main`."
          elif $main_bypass == null then "Not checked: the bypass list of `main`'s ruleset is visible to admins only."
          elif ($main_bypass | all(length == 0)) then "Nobody can bypass the rules on `main`."
          else "Someone can bypass the rules on `main`, so a release can skip its checks." end);
         "repo-apply ruleset main"),
       finding("B"; "release-bump-can-push";
-        (if $no_rulesets or $default_bypass == null then null else ($default_bypass | all(admin_always)) end);
-        (if $no_rulesets then "Not checked: rulesets aren't available."
+        (if $default_dark != null or $default_bypass == null then null else ($default_bypass | all(admin_always)) end);
+        (if $default_dark != null then $default_dark
          elif $default_bypass == null then "Not checked: the bypass list of `\($default)`'s ruleset is visible to admins only."
          elif ($default_bypass | all(admin_always)) then "A repository admin can push to `\($default)`, which the release workflow does for its version bump."
          else "No admin bypass on `\($default)`, so the release workflow can't push its version bump." end);
         "repo-apply ruleset default"),
       finding("B"; "release-workflows";
-        (["release-pr.yml", "release.yml"] - ($workflows | keys) | length == 0);
-        ((["release-pr.yml", "release.yml"] - ($workflows | keys)) as $absent
-         | if ($absent | length) == 0 then "`release-pr.yml` and `release.yml` are in place."
-           else "Missing from `.github/workflows` on `\($default)`: \($absent | listed)." end);
+        (if $workflows_unread then null else ($absent | length == 0) end);
+        (if $workflows_unread then $no_workflows
+         elif ($absent | length) == 0 then "`release-pr.yml` and `release.yml` are in place."
+         else "Missing from `.github/workflows` on `\($default)`: \($absent | listed)." end);
         "file"),
       finding("B"; "shared-actions";
-        (if $no_release_workflows then null else ($not_shared | length == 0) end);
-        (if $no_release_workflows then "Not checked: there are no release workflows yet."
+        (if $workflows_unread or ($absent | length) == 2 then null else ($not_shared | length == 0) end);
+        (if $workflows_unread then $no_workflows
+         elif ($absent | length) == 2 then "Not checked: there are no release workflows yet."
          elif ($not_shared | length) == 0 then "The release workflows call the toolkit's shared actions."
          else "The release logic lives in this repository's own workflows: \($not_shared | join("; "))." end);
         "file"),
       finding("B"; "check-names";
-        ruled($unnamed | length == 0);
-        (($unnamed | length == 0) | rules_summary("Every required check is the name of a workflow job."; "No workflow job is named \($unnamed | listed), so that required check never reports and pull requests can't merge."));
+        (if $workflows_unread or $default_dark != null or $main_dark != null then null else ($unnamed | length == 0) end);
+        (if $workflows_unread then $no_workflows
+         elif $default_dark != null then $default_dark
+         elif $main_dark != null then $main_dark
+         elif ($unnamed | length) == 0 then "A workflow job reports every check that GitHub Actions has to report."
+         else "No workflow job reports \($unnamed | listed). Unless something other than a workflow reports it, that required check never comes in and pull requests can't merge." end);
         "file"),
       finding("B"; "release-token";
-        ($secrets | index("RELEASE_PR_TOKEN") != null);
-        (if ($secrets | index("RELEASE_PR_TOKEN") != null) then "The `RELEASE_PR_TOKEN` secret is set."
+        (if $secrets_unread then null else $has_token end);
+        (if $secrets_unread then $no_secrets
+         elif $has_token then "The `RELEASE_PR_TOKEN` secret is set."
          else "The `RELEASE_PR_TOKEN` secret isn't set, so the release workflow can't push or open its pull request." end);
         "manual: create a fine-grained token for this repository with read and write on Contents and Pull requests, then run gh secret set RELEASE_PR_TOKEN in your own terminal"),
       finding("B"; "release-token-expiry";
-        (if $has_token then ($days != null and $days >= 14) else null end);
-        (if ($has_token | not) then "Not checked: there is no release token yet."
+        (if $secrets_unread or ($has_token | not) or ($in.expires | unread) then null else ($days != null and $days >= 14) end);
+        (if $secrets_unread then $no_secrets
+         elif ($has_token | not) then "Not checked: there is no release token yet."
+         elif ($in.expires | unread) then "Not checked: the `RELEASE_PR_TOKEN_EXPIRES` variable couldn't be read."
          elif $expires == null then "The `RELEASE_PR_TOKEN_EXPIRES` variable isn't set, so nothing warns before the token runs out."
          elif $days == null then "`RELEASE_PR_TOKEN_EXPIRES` is `\($expires)`, which isn't a date like 2027-01-31."
          elif $days < 0 then "The release token ran out on \($expires)."
@@ -212,15 +267,20 @@ def listed: map("`\(.)`") | join(", ");
          else "The release token is good until \($expires)." end);
         "manual: renew the token, set the secret again, then run gh variable set RELEASE_PR_TOKEN_EXPIRES --body YYYY-MM-DD"),
       finding("B"; "unused-secrets";
-        ($unused | length == 0);
-        (if ($unused | length) == 0 then "Every Actions secret is used by a workflow."
+        (if $secrets_unread or $workflows_unread or $inherits then null else ($unused | length == 0) end);
+        (if $secrets_unread then $no_secrets
+         elif $workflows_unread then $no_workflows
+         elif $inherits then "Not checked: a workflow hands every secret to another one with `secrets: inherit`."
+         elif ($unused | length) == 0 then "Every Actions secret is used by a workflow."
          else "No workflow on `\($default)` uses these secrets: \($unused | listed)." end);
         "manual: delete each one with gh secret delete NAME once you are sure nothing needs it"),
 
       # --- C: security ---
       finding("C"; "dependabot-config";
         $in.dependabot;
-        (if $in.dependabot then "`.github/dependabot.yml` is in place." else "There is no `.github/dependabot.yml`, so dependencies and actions aren't kept up to date." end);
+        (if $in.dependabot == null then "Not checked: GitHub didn't say whether `.github/dependabot.yml` is there."
+         elif $in.dependabot then "`.github/dependabot.yml` is in place."
+         else "There is no `.github/dependabot.yml`, so dependencies and actions aren't kept up to date." end);
         "file"),
       finding("C"; "dependabot-alerts";
         setting($in.alerts; $in.alerts | failed | not);
@@ -228,7 +288,7 @@ def listed: map("`\(.)`") | join(", ");
         "repo-apply security"),
       finding("C"; "security-updates";
         setting($in.fixes; $in.fixes.enabled == true);
-        (if ($in.fixes | failed) and ($in.fixes | missing | not) then "Not checked: Dependabot security updates couldn't be read."
+        (if ($in.fixes | unread) then "Not checked: Dependabot security updates couldn't be read."
          elif $in.fixes.enabled == true then "Dependabot security updates are on." else "Dependabot security updates are off." end);
         "repo-apply security"),
       finding("C"; "secret-scanning";
@@ -251,7 +311,9 @@ def listed: map("`\(.)`") | join(", ");
         "repo-apply security"),
       finding("C"; "security-policy";
         $in.policy;
-        (if $in.policy then "`SECURITY.md` is in place." else "There is no `SECURITY.md` telling people how to report a vulnerability." end);
+        (if $in.policy == null then "Not checked: GitHub didn't say whether `SECURITY.md` is there."
+         elif $in.policy then "`SECURITY.md` is in place."
+         else "There is no `SECURITY.md` telling people how to report a vulnerability." end);
         "file"),
       finding("C"; "workflow-token-read-only";
         (if ($in.workflow_permissions | failed) then null
@@ -259,7 +321,7 @@ def listed: map("`\(.)`") | join(", ");
                and $in.workflow_permissions.can_approve_pull_request_reviews != true) end);
         (if ($in.workflow_permissions | failed) then "Not checked: the workflow token's default rights are visible to admins only."
          elif $in.workflow_permissions.default_workflow_permissions != "read" then "Workflows get a read and write token by default."
-         elif $in.workflow_permissions.can_approve_pull_request_reviews == true then "Workflows may approve pull requests, which would let one approve the bot's."
+         elif $in.workflow_permissions.can_approve_pull_request_reviews == true then "Workflows may create and approve pull requests, which would let one approve the bot's."
          else "Workflows get a read-only token by default and can't approve pull requests." end);
         "repo-apply security")
     ]

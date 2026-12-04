@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { join } from 'node:path'
-import { initRepo, SCRIPTS, setUpBot, stubGitHubApi } from './helpers/bot.ts'
+import { initRepo, setUpBot, stubGitHubApi } from './helpers/bot.ts'
 import {
   at,
   baselineRepo,
@@ -8,27 +7,11 @@ import {
   githubRequests,
   REPO,
   type Routes,
+  rulesAt,
   rulesFor,
-  stubGitHub,
 } from './helpers/github.ts'
+import { finding, notOk, runAudit } from './helpers/repo-audit.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
-
-const REPO_AUDIT = join(SCRIPTS, 'repo-audit')
-
-interface Finding {
-  layer: 'A' | 'B' | 'C'
-  id: string
-  ok: boolean | null
-  summary: string
-  fix: string | null
-}
-
-interface Report {
-  repo: string
-  default_branch: string
-  visibility: string
-  findings: Finding[]
-}
 
 let sandbox: Sandbox
 
@@ -40,25 +23,8 @@ afterEach(() => {
   sandbox.cleanup()
 })
 
-async function audit(routes: Routes, options: { cwd?: string; args?: string[] } = {}) {
-  stubGitHub(sandbox, routes)
-  const result = await sandbox.run([REPO_AUDIT, ...(options.args ?? [REPO])], {
-    cwd: options.cwd,
-    env: { SDT_TODAY: '2026-12-01' },
-  })
-  const report: Report | null = result.code === 0 ? JSON.parse(result.stdout) : null
-  return { result, report }
-}
-
-function finding(report: Report | null, id: string): Finding {
-  const found = report?.findings.find((entry) => entry.id === id)
-  if (found === undefined) throw new Error(`no finding ${id}`)
-  return found
-}
-
-function notOk(report: Report | null): string[] {
-  return (report?.findings ?? []).filter((entry) => entry.ok === false).map((entry) => entry.id)
-}
+const audit = (routes: Routes, options?: { cwd?: string; args?: string[] }) =>
+  runAudit(sandbox, routes, options)
 
 /** The baseline repository with the rules of one of its rulesets changed. */
 function withRules(
@@ -74,7 +40,7 @@ function withRules(
   const ruleset = { ...baselineRuleset(file, id), ...extra }
   ruleset.rules = (change(ruleset.rules) ?? ruleset.rules) as typeof ruleset.rules
   routes[at(`rulesets/${id}`)] = { body: ruleset }
-  routes[at(`rules/branches/${branch}`)] = { body: rulesFor(ruleset) }
+  routes[rulesAt(branch)] = { body: rulesFor(ruleset) }
   return routes
 }
 
@@ -120,7 +86,7 @@ describe('a repository that matches the baseline', () => {
 describe('the bot pull request flow', () => {
   test('flags a default branch with no ruleset', async () => {
     const routes = baselineRepo()
-    routes[at('rules/branches/dev')] = { body: [] }
+    routes[rulesAt('dev')] = { body: [] }
 
     const { report } = await audit(routes)
 
@@ -200,8 +166,8 @@ describe('the bot pull request flow', () => {
     repo.private = true
     repo.visibility = 'private'
     routes[at('rulesets?includes_parents=false&per_page=100')] = { status: 403 }
-    routes[at('rules/branches/dev')] = { status: 403 }
-    routes[at('rules/branches/main')] = { status: 403 }
+    routes[rulesAt('dev')] = { status: 403 }
+    routes[rulesAt('main')] = { status: 403 }
 
     const { report } = await audit(routes)
 
@@ -249,7 +215,7 @@ describe('the release flow', () => {
     const repo = routes[at('')]?.body as Record<string, unknown>
     repo.default_branch = 'main'
     const mainRuleset = baselineRuleset('main.json', 2)
-    routes[at('rules/branches/main')] = { body: rulesFor(mainRuleset) }
+    routes[rulesAt('main')] = { body: rulesFor(mainRuleset) }
     routes[at('contents/.github/workflows?ref=main')] = { body: [] }
 
     const { report } = await audit(routes)

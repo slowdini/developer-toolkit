@@ -6,6 +6,7 @@ import {
   githubRequests,
   REPO,
   type Routes,
+  rulesAt,
   rulesFor,
   stubGitHub,
 } from './helpers/github.ts'
@@ -44,7 +45,7 @@ describe('flags', () => {
 
   test('leaves auto-merge off while no approval is required, and says why', async () => {
     const routes = withRepo(off)
-    routes[at('rules/branches/dev')] = { body: [{ type: 'deletion', ruleset_id: 1 }] }
+    routes[rulesAt('dev')] = { body: [{ type: 'deletion', ruleset_id: 1 }] }
     routes[on('PATCH', '')] = { body: { allow_auto_merge: false, delete_branch_on_merge: true } }
 
     const result = await apply(routes, ['flags'])
@@ -52,6 +53,39 @@ describe('flags', () => {
     expect(result.code).toBe(0)
     expect(sent(writes()[0])).toEqual({ delete_branch_on_merge: true })
     expect(result.stdout).toContain('repo-apply ruleset default')
+  })
+
+  test('says in a dry run that auto-merge follows once an approval is required', async () => {
+    const routes = withRepo(off)
+    routes[rulesAt('dev')] = { body: [{ type: 'deletion', ruleset_id: 1 }] }
+
+    const result = await apply(routes, ['--dry-run', 'flags'])
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('Would turn on: deleting merged branches.')
+    expect(result.stdout).toContain('this piece turns it on')
+  })
+
+  test('refuses when it cannot read whether an approval is required', async () => {
+    const routes = withRepo(off)
+    routes[rulesAt('dev')] = { status: 502 }
+
+    const result = await apply(routes, ['flags'])
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain("couldn't read the rules on `dev`")
+    expect(writes()).toEqual([])
+  })
+
+  test('leaves auto-merge off where there are no rulesets to require an approval', async () => {
+    const routes = withRepo({ ...off, private: true, visibility: 'private' })
+    routes[rulesAt('dev')] = { status: 403 }
+    routes[on('PATCH', '')] = { body: { allow_auto_merge: false, delete_branch_on_merge: true } }
+
+    const result = await apply(routes, ['flags'])
+
+    expect(result.code).toBe(0)
+    expect(sent(writes()[0])).toEqual({ delete_branch_on_merge: true })
   })
 
   test('writes nothing when both are on', async () => {
@@ -118,6 +152,30 @@ describe('security', () => {
       default_workflow_permissions: 'read',
       can_approve_pull_request_reviews: false,
     })
+  })
+
+  test('says what the workflow token setting takes away, and which workflows lean on it', async () => {
+    const result = await apply(everythingOff(), ['--dry-run', 'security'])
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('create or approve pull requests')
+    expect(result.stdout).toContain('`ci.yml`')
+    expect(result.stdout).toContain('`permissions:`')
+  })
+
+  test('does not offer to turn on a setting it could not read', async () => {
+    const routes = everythingOff()
+    routes[at('actions/permissions/workflow')] = { status: 502 }
+    routes[at('automated-security-fixes')] = { status: 502 }
+
+    const result = await apply(routes, ['--dry-run', 'security'])
+
+    expect(result.code).toBe(1)
+    expect(result.stdout).toContain('Would turn on: Dependabot alerts.')
+    expect(result.stdout).not.toContain('Would turn on: Dependabot security updates')
+    expect(result.stdout).not.toContain('Would turn on: a read-only')
+    expect(result.stderr).toContain("couldn't read")
+    expect(result.stderr).toContain('Dependabot security updates')
   })
 
   test('skips private vulnerability reporting on a private repository', async () => {
@@ -246,7 +304,7 @@ describe('every piece', () => {
       security_and_analysis: { secret_scanning: { status: 'disabled' } },
     })
     delete drifted[at('vulnerability-alerts')]
-    drifted[at('rules/branches/main')] = {
+    drifted[rulesAt('main')] = {
       body: rulesFor(baselineRuleset('default-branch.json', 1)),
     }
 

@@ -180,6 +180,7 @@ export function baselineRepo(): Routes {
         private: false,
         visibility: 'public',
         allow_auto_merge: true,
+        allow_merge_commit: true,
         delete_branch_on_merge: true,
         permissions: { admin: true },
         security_and_analysis: {
@@ -197,8 +198,8 @@ export function baselineRepo(): Routes {
     },
     [at('rulesets/1')]: { body: defaultRuleset },
     [at('rulesets/2')]: { body: mainRuleset },
-    [at('rules/branches/dev')]: { body: rulesFor(defaultRuleset) },
-    [at('rules/branches/main')]: { body: rulesFor(mainRuleset) },
+    [rulesAt('dev')]: { body: rulesFor(defaultRuleset) },
+    [rulesAt('main')]: { body: rulesFor(mainRuleset) },
     [at('contents/.github/workflows?ref=dev')]: {
       body: [
         { name: 'ci.yml', type: 'file' },
@@ -229,4 +230,9 @@ export function baselineRepo(): Routes {
 /** The key of a GET route on the baseline repository. */
 export function at(path: string): string {
   return path === '' ? `GET repos/${REPO}` : `GET repos/${REPO}/${path}`
+}
+
+/** The key of the route that lists the rules in force on a branch. */
+export function rulesAt(branch: string): string {
+  return at(`rules/branches/${branch}?per_page=100`)
 }

@@ -40,6 +40,8 @@ answer before continuing.
 - When `repo-apply` refuses, a person has to decide something. Don't reach the
   same end another way: no API calls of your own, no guessed `--ruleset`.
   Read [adopting an existing setup](references/adopting-an-existing-setup.md).
+- When a program says it couldn't read something, nothing was changed. Run it
+  again. An answer GitHub didn't give is not a setting that is off.
 
 ## Checklist
 
@@ -91,8 +93,8 @@ guess it, and don't take it from the baseline:
 
 1. Read the workflows in `.github/workflows/` that run on `pull_request`.
 2. NAME is a job's `name:`. A job without one reports under its id.
-3. A job with a matrix reports one check per combination. Require a job
-   without a matrix.
+3. A job with a matrix reports one check per combination, and a job that calls
+   another workflow reports as `CALLER / JOB`. Require a job that is neither.
 4. With no such workflow, leave `--check` out and say that
    `default-required-check` stays open until the repository has CI.
 
@@ -103,7 +105,10 @@ reports can't take a merge.
 PAUSE with:
 
 - the `false` findings by layer, each in a line of plain words
-- for each `repo-apply` command, what its dry run says would change
+- for each `repo-apply` command, what its dry run says would change, with
+  every note it prints. A note is there because the change reaches further
+  than its own line says: other branches, a ruleset's older rules, workflows
+  that lean on the default token.
 - the files a pull request would add
 - the manual fixes
 - the findings that were not checked, in one line
@@ -117,7 +122,8 @@ Run the agreed commands in this order. Each depends on the one before it.
 1. `repo-apply ruleset default`, with its `--check` options
 2. `repo-apply flags`. It leaves auto-merge off while no approval is required,
    because auto-merge would then merge a pull request as soon as its checks
-   pass.
+   pass. Its dry run therefore doesn't list auto-merge before step 1 has run;
+   say at the PAUSE that this step turns it on.
 3. `repo-apply security`
 
 Stop at the first command that fails and report what it printed.

@@ -26,8 +26,19 @@ put_text() {
   printf '%s' "$2" | jq -Rs -c --arg key "$1" '{key: $key, value: .}' >>"$ANSWERS"
 }
 
-exists() {
-  ! is_error "$(get "repos/$repo/contents/$1?ref=$default")"
+# Prints true when one of the files named is on the default branch, false when none
+# is, and null when GitHub didn't say.
+present() {
+  local file answer unsure=""
+  for file in "$@"; do
+    answer=$(get "repos/$repo/contents/$file?ref=$default")
+    if ! is_error "$answer"; then
+      echo true
+      return 0
+    fi
+    [ "$answer" = '{"error":404}' ] || unsure=1
+  done
+  if [ -n "$unsure" ]; then echo null; else echo false; fi
 }
 
 repo=${1:-}
@@ -49,12 +60,12 @@ put_text today "${SDT_TODAY:-$(date +%Y-%m-%d)}"
 
 # --- Rules ---
 put rulesets "$(get "repos/$repo/rulesets?includes_parents=false&per_page=100")"
-rules_default=$(get "repos/$repo/rules/branches/$default")
+rules_default=$(get "repos/$repo/rules/branches/$default?per_page=100")
 if [ "$default" = main ]; then
   rules_main=$rules_default
   put main_branch '{"name":"main"}'
 else
-  rules_main=$(get "repos/$repo/rules/branches/main")
+  rules_main=$(get "repos/$repo/rules/branches/main?per_page=100")
   put main_branch "$(get "repos/$repo/branches/main")"
 fi
 put rules_default "$rules_default"
@@ -90,23 +101,8 @@ put fixes "$(get "repos/$repo/automated-security-fixes")"
 put reporting "$(get "repos/$repo/private-vulnerability-reporting")"
 put workflow_permissions "$(get "repos/$repo/actions/permissions/workflow")"
 
-dependabot=false
-for file in .github/dependabot.yml .github/dependabot.yaml; do
-  if exists "$file"; then
-    dependabot=true
-    break
-  fi
-done
-put dependabot "$dependabot"
-
-policy=false
-for file in SECURITY.md .github/SECURITY.md docs/SECURITY.md; do
-  if exists "$file"; then
-    policy=true
-    break
-  fi
-done
-put policy "$policy"
+put dependabot "$(present .github/dependabot.yml .github/dependabot.yaml)"
+put policy "$(present SECURITY.md .github/SECURITY.md docs/SECURITY.md)"
 
 # --- This machine: the clone the audit runs in, and the bot ---
 remote=""
@@ -123,7 +119,7 @@ app="" slug=""
 if [ -f "$SDT_CONFIG_DIR/config" ]; then
   load_config
   slug=$APP_SLUG
-  if "$HERE/github-bot" token "$repo" >/dev/null 2>&1; then app=true; else app=false; fi
+  if "$HERE/github-bot" installed "$repo" >/dev/null 2>&1; then app=true; else app=false; fi
 fi
 put_text app "$app"
 put_text app_slug "$slug"

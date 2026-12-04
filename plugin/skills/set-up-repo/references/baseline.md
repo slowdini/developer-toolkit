@@ -34,13 +34,13 @@ Work lands on `dev`. Merging `dev` into `main` is the release.
 |---|---|
 | `default-branch-dev`, `main-branch` | Pull requests target `dev` by default, and `main` holds only releases. |
 | `main-ruleset`, `main-protected` | `main` changes only through a pull request. |
-| `main-merge-commits-only` | A squash or rebase gives `main` commits that `dev` doesn't have, and the next release pull request conflicts. |
+| `main-merge-commits-only` | A squash or rebase gives `main` commits that `dev` doesn't have, and the next release pull request conflicts. A linear history rule on `main`, or a repository that doesn't allow merge commits, leaves a release no way to merge. |
 | `main-required-checks` | `Checks` runs the tests. `Release guard` fails a pull request whose version isn't newer than the last release. |
 | `main-not-strict` | Requiring `dev` to be up to date with `main` forces a merge back after every release. |
 | `main-no-bypass` | A release can't skip its checks. |
 | `release-bump-can-push` | The release workflow pushes its version commit to `dev` as the owner. |
 | `release-workflows`, `shared-actions` | The release logic lives in the toolkit's actions, so a fix reaches every repository. |
-| `check-names` | A required check that no job reports stays pending, and nothing merges. |
+| `check-names` | A required check that no job reports stays pending, and nothing merges. A check tied to another service isn't judged. |
 | `release-token`, `release-token-expiry` | The release workflow needs the owner's token, because a push made with the default workflow token doesn't trigger CI. GitHub doesn't show when a secret's token runs out, so a variable records it. |
 | `unused-secrets` | A secret nothing uses is a credential with no purpose. |
 
@@ -56,4 +56,4 @@ approved when it merged into `dev`.
 | `dependabot-alerts`, `security-updates` | Known vulnerabilities in dependencies are reported and get a fix pull request. |
 | `secret-scanning`, `push-protection` | A pushed credential is caught, and stopped before it lands. |
 | `private-vulnerability-reporting`, `security-policy` | Someone who finds a hole has a private way to report it, and a file that says how. |
-| `workflow-token-read-only` | A workflow gets write access only where it asks for it, and no workflow can approve a pull request, which would let one approve the bot's. |
+| `workflow-token-read-only` | A workflow gets write access only where it asks for it. No workflow can create or approve a pull request with the default token: one that could approve would let a pull request approve itself. |

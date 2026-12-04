@@ -234,6 +234,31 @@ describe('token', () => {
   })
 })
 
+describe('installed', () => {
+  test('succeeds for a repository the App is installed on, without making a token', async () => {
+    setUpBot(sandbox)
+
+    const result = await sandbox.run([GITHUB_BOT, 'installed', 'acme/widgets'])
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toBe('')
+    expect(sandbox.calls('curl').map((args) => args.at(-1))).toEqual([
+      'https://api.github.com/repos/acme/widgets/installation',
+    ])
+  })
+
+  test('asks GitHub even when a token for the owner is cached', async () => {
+    setUpBot(sandbox)
+    await sandbox.run([GITHUB_BOT, 'token', 'acme/other'])
+    stubGitHubApi(sandbox, { installed: false })
+
+    const result = await sandbox.run([GITHUB_BOT, 'installed', 'acme/widgets'])
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain("isn't installed on acme/widgets")
+  })
+})
+
 describe('git-credential', () => {
   const request = 'protocol=https\nhost=github.com\npath=acme/widgets.git\n\n'
 

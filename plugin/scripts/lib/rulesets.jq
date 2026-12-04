@@ -59,11 +59,22 @@ def to_main($baseline):
           ((.required_status_checks // []) | add_checks([$checks.required_status_checks[].context])))
   | .bypass_actors = $baseline.bypass_actors;
 
+def contexts: [.rules[]? | select(.type == "required_status_checks") | .parameters.required_status_checks[]?.context];
+
 # What differs between ruleset $old and the input, one line per difference.
 def differences($old):
   . as $new
   | [
-      (if $old.enforcement != $new.enforcement then "enforcement becomes \($new.enforcement)" else empty end),
+      (if $old.enforcement == $new.enforcement then empty
+       else
+         "enforcement becomes \($new.enforcement)"
+         + (if ($old.rules | length) == 0 then ""
+            else ", which puts the rules it already has into force"
+              + (($old | contexts) as $checks
+                 | if ($checks | length) == 0 then ""
+                   else ", among them the required checks \($checks | map("`\(.)`") | join(", "))" end)
+            end)
+       end),
       ($new.rules[] | . as $rule
         | (first($old.rules[] | select(.type == $rule.type)) // null) as $was
         | if $was == null then
@@ -78,33 +89,79 @@ def differences($old):
        else "bypass list: repository admins may bypass the rules" end)
     ];
 
-# Picks the ruleset to change. Input: {list, here, other, name, branch, other_branch,
-# forced}, where `here` and `other` are the rules GitHub lists for the two branches.
-# Output: {id, name}, with a null id when a ruleset has to be created, or {error}.
+# The rules of a ruleset for main that no release pull request could pass once the
+# bypass list is empty.
+def release_blockers:
+  [
+    (.rules[] | select(.type == "required_linear_history")
+      | "required_linear_history, which rules out the merge commit a release is"),
+    (.rules[] | select(.type == "update")
+      | "update, which lets only those who may bypass the rules change the branch"),
+    (.rules[] | select(.type == "pull_request" and .parameters.require_code_owner_review == true)
+      | "require_code_owner_review, a review the owner can't give on a release pull request of their own")
+  ];
+
+# Whether a ruleset's conditions name $branch. Patterns aren't worked out: for a ruleset
+# that is in force, GitHub's own list of the rules on a branch says more.
+def covers($branch; $default):
+  (.conditions.ref_name.include // []) as $include
+  | (.conditions.ref_name.exclude // []) as $exclude
+  | (["refs/heads/\($branch)"] + (if $branch == $default then ["~DEFAULT_BRANCH"] else [] end)) as $names
+  | (($include | index("~ALL")) != null or any($names[]; . as $name | $include | index($name) != null))
+    and all($names[]; . as $name | $exclude | index($name) == null);
+
+# Whether a ruleset's conditions name a single branch and nothing else.
+def one_branch:
+  (.conditions.ref_name.include // []) as $include
+  | ($include | length) == 1
+    and ($include[0] == "~DEFAULT_BRANCH" or ($include[0] | test("^refs/heads/[^*?\\[]+$")));
+
+# Picks the ruleset to change. Input: {list, details, here, other, name, branch,
+# other_branch, default_branch, forced}. `list` is the repository's rulesets and
+# `details` each of them in full, by id; `here` and `other` are the rules GitHub lists
+# for the two branches. Output: {id, name}, with a null id when a ruleset has to be
+# created, or {error}.
 def pick:
   . as $in
-  | ([$in.here[] | select((.ruleset_source_type // "Repository") == "Repository")
-      | .ruleset_id | select(type == "number")] | unique) as $covering
-  | ([$in.other[] | .ruleset_id] | unique) as $elsewhere
-  | ([$in.list[] | select(.name == $in.name and (.target // "branch") == "branch") | .id]) as $by_name
+  | [$in.list[] | select((.target // "branch") == "branch") | .id] as $ours
   | def named($id): first($in.list[] | select(.id == $id) | .name) // "ruleset \($id)";
-    (if $in.forced != null then
-       if any($in.list[]; .id == $in.forced) then {id: $in.forced}
-       else {error: "there is no ruleset \($in.forced) on this repository"} end
-     elif ($by_name | length) == 1 then {id: $by_name[0]}
-     elif ($covering | length) == 0 then {id: null}
+    # The repository's own rulesets among those behind a list of rules. A ruleset of the
+    # organization isn't in `list`, and repo-apply never changes one.
+    def behind($rules):
+      [$rules[] | .ruleset_id | select(type == "number")] | unique
+      | map(select(. as $id | $ours | index($id) != null));
+    # Whether ruleset $id applies to a branch: what GitHub says for one that is in
+    # force, its conditions for one that is switched off.
+    def applies($id; $rules; $branch):
+      $in.details[$id | tostring] as $ruleset
+      | if $ruleset.enforcement == "active" then (behind($rules) | index($id)) != null
+        else ($ruleset // {}) | covers($branch; $in.default_branch) end;
+    behind($in.here) as $covering
+  | [$in.list[] | select(.name == $in.name and (.target // "branch") == "branch") | .id] as $by_name
+  | (if $in.forced != null then
+       if any($in.list[]; .id == $in.forced) | not then
+         {error: "there is no ruleset \($in.forced) on this repository"}
+       elif ($ours | index($in.forced)) == null then
+         {error: "ruleset \($in.forced), \"\(named($in.forced))\", is for tags, not branches"}
+       elif applies($in.forced; $in.here; $in.branch) | not then
+         {error: "ruleset \($in.forced), \"\(named($in.forced))\", doesn't cover `\($in.branch)`. --ruleset takes one that does."}
+       else {id: $in.forced} end
+     elif ($covering | length) > 1 then
+       {error: "more than one ruleset covers `\($in.branch)`: \($covering | map("\"\(named(.))\" (\(.))") | join(", ")). Name the one to bring up to the baseline with --ruleset ID."}
      elif ($covering | length) == 1 then {id: $covering[0]}
-     else {error: "more than one ruleset covers `\($in.branch)`: \($covering | map("\"\(named(.))\" (\(.))") | join(", ")). Name the one to bring up to the baseline with --ruleset ID."}
+     elif ($by_name | length) == 0 then {id: null}
+     elif applies($by_name[0]; $in.here; $in.branch) then {id: $by_name[0]}
+     else
+       {error: "there already is a ruleset named \"\($in.name)\", and it doesn't cover `\($in.branch)`. Rename it under Settings, Rules, so that a new one can take the name, then run this again."}
      end) as $picked
   | if $picked.id == null then $picked
-    elif ($elsewhere | index($picked.id)) != null then
-      {error: "the ruleset \"\(named($picked.id))\" covers `\($in.other_branch)` as well as `\($in.branch)`. The baseline needs a ruleset for each: narrow this one to `\($in.branch)` under Settings, Rules, then run this again."}
+    elif $in.other_branch != $in.branch and applies($picked.id; $in.other; $in.other_branch) then
+      {error: "the ruleset \"\(named($picked.id))\" covers `\($in.other_branch)` as well as `\($in.branch)`. The baseline needs a ruleset for each: change which branches this one covers under Settings, Rules, so that it leaves out one of the two, then run this again."}
     else $picked + {name: named($picked.id)} end;
 
-def contexts: [.rules[]? | select(.type == "required_status_checks") | .parameters.required_status_checks[]?.context];
-
 # Input: the ruleset as GitHub returns it, or null to create one. Output: {create, name,
-# body, changes, added_checks}, where an empty `changes` means there is nothing to write.
+# body, changes, added_checks, blockers}, where an empty `changes` means there is
+# nothing to write and a `blockers` entry is a reason not to write.
 def plan($baseline; $which; $checks):
   (if . == null then null else body end) as $old
   | (($old // ($baseline | .rules = [] | body))
@@ -113,6 +170,11 @@ def plan($baseline; $which; $checks):
       create: ($old == null),
       name: $new.name,
       body: $new,
-      changes: ($new | differences($old // {enforcement: $new.enforcement, bypass_actors: [], rules: []})),
-      added_checks: (($new | contexts) - ($old // {} | contexts))
+      changes: (
+        ($new | differences($old // {enforcement: $new.enforcement, bypass_actors: [], rules: []})) as $changes
+        | if $old == null or ($changes | length) == 0 or ($old | one_branch) then $changes
+          else $changes + ["these changes apply to every branch this ruleset covers: \($old.conditions.ref_name.include // [] | join(", "))"]
+          end),
+      added_checks: (($new | contexts) - ($old // {} | contexts)),
+      blockers: (if $which == "main" then ($new | release_blockers) else [] end)
     };
