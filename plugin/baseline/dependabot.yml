@@ -1,0 +1,20 @@
+# Monthly, grouped updates: one pull request per ecosystem instead of one per package.
+# Add an entry for each package ecosystem the repository uses, and drop the ones it doesn't.
+# A repository with a bun.lock takes `bun` in place of `npm`.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      dev-tools:
+        patterns: ["*"]

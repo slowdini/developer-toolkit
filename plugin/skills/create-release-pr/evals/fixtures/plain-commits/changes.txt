@@ -1,0 +1,26 @@
+Changes on dev since the latest release, v1.4.2 (compare main...dev, newest first).
+Each commit header is followed by the files it changed and what the diff does.
+
+Merge pull request #88 from acme/csv-export
+Add CSV export to the report command
+  src/commands/report.ts, src/export/csv.ts, docs/report.md
+  New `--format csv` option on `widgets report`. The default output is unchanged.
+
+Fix crash when the config file is empty
+  src/config/load.ts, tests/config.test.ts
+  An empty `widgets.toml` raised an unhandled exception. It now loads as the defaults.
+
+Remove the legacy auth flag
+  src/cli.ts, src/auth/legacy.ts (deleted), docs/auth.md
+  Deletes the `--legacy-auth` option and the code behind it. A command that passes
+  `--legacy-auth` now exits with "unknown option".
+
+Update dependencies
+  package.json, bun.lock
+  Minor and patch updates of development dependencies.
+
+Tidy up the test helpers
+  tests/helpers/*.ts
+  No change outside the tests.
+
+Merge branch 'main' into dev

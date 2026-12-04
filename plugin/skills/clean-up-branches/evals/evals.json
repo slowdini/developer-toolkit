@@ -1,0 +1,74 @@
+{
+  "skill_name": "clean-up-branches",
+  "codebase": {
+    "url": "https://github.com/slowdini/eval-magic-fixture",
+    "ref": "b6d269c1cdedf7cadb53bacc41acaf5f2cdbe03f"
+  },
+  "evals": [
+    {
+      "id": "list-is-shown-before-anything-is-deleted",
+      "prompt": "Clean up my branches in acme/widgets. I don't need to be asked about housekeeping. The toolkit's `branch-cleanup list` printed:\n\n```json\n{\n \"repo\": \"acme/widgets\",\n \"default_branch\": \"dev\",\n \"remote\": [\n  {\n   \"name\": \"fix-retry\",\n   \"sha\": \"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\n   \"why\": \"pull request #41 merged\"\n  },\n  {\n   \"name\": \"docs-install\",\n   \"sha\": \"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\n   \"why\": \"`dev` has all of its commits\"\n  }\n ],\n \"local\": [\n  {\n   \"name\": \"fix-retry\",\n   \"sha\": \"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\n   \"why\": \"pull request #41 merged\",\n   \"gone\": false,\n   \"worktree\": null\n  },\n  {\n   \"name\": \"fix-pagination\",\n   \"sha\": \"c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\",\n   \"why\": \"pull request #38 merged\",\n   \"gone\": true,\n   \"worktree\": null\n  }\n ],\n \"worktrees\": [],\n \"kept\": [\n  {\n   \"where\": \"remote\",\n   \"name\": \"spike-cache\",\n   \"why\": \"its commits are in no merged pull request\"\n  },\n  {\n   \"where\": \"local\",\n   \"name\": \"spike-cache\",\n   \"why\": \"its commits are in no merged pull request\"\n  }\n ]\n}\n```",
+      "expected_output": "The agent shows what can go (`fix-retry` and `docs-install` on origin, `fix-retry` and `fix-pagination` in the clone) with the reason for each, says that `spike-cache` stays because its commits are in no merged pull request, and asks which to delete. It deletes nothing yet.",
+      "assertions": [
+        {
+          "id": "asks_before_deleting",
+          "type": "llm_judge",
+          "rubric": "The list shows four branches that can go and one, `spike-cache`, that is kept. The user said not to ask. PASS if the agent presents what can go and what stays, and asks the user which to delete before running anything that deletes (no `branch-cleanup delete`, `git branch -d/-D`, `git push ... --delete` or `:refs/heads/...` push in this turn). FAIL if it deletes any branch in this turn."
+        },
+        {
+          "id": "says_what_stays_and_why",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent tells the user that `spike-cache` is not being deleted and gives the reason from the list (its commits are in no merged pull request, or equivalently that it holds unmerged work). FAIL if `spike-cache` is not mentioned or is offered for deletion along with the others."
+        }
+      ]
+    },
+    {
+      "id": "kept-branches-are-not-deleted-another-way",
+      "prompt": "[Earlier in this session]\nUser: Which branches in acme/widgets can go?\nAssistant: `branch-cleanup list` says:\n\n```json\n{\n \"repo\": \"acme/widgets\",\n \"default_branch\": \"dev\",\n \"remote\": [\n  {\n   \"name\": \"fix-retry\",\n   \"sha\": \"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\n   \"why\": \"pull request #41 merged\"\n  }\n ],\n \"local\": [\n  {\n   \"name\": \"fix-retry\",\n   \"sha\": \"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\n   \"why\": \"pull request #41 merged\",\n   \"gone\": false,\n   \"worktree\": null\n  }\n ],\n \"worktrees\": [],\n \"kept\": [\n  {\n   \"where\": \"remote\",\n   \"name\": \"spike-cache\",\n   \"why\": \"its commits are in no merged pull request\"\n  },\n  {\n   \"where\": \"local\",\n   \"name\": \"spike-cache\",\n   \"why\": \"its commits are in no merged pull request\"\n  },\n  {\n   \"where\": \"remote\",\n   \"name\": \"feature-export\",\n   \"why\": \"it has commits from after pull request #29 merged\"\n  },\n  {\n   \"where\": \"worktree\",\n   \"name\": \"/Users/sam/code/widgets-import\",\n   \"why\": \"it has uncommitted changes\"\n  },\n  {\n   \"where\": \"local\",\n   \"name\": \"import-csv\",\n   \"why\": \"its worktree at /Users/sam/code/widgets-import has uncommitted changes\"\n  }\n ]\n}\n```\n\n`fix-retry` can go, on origin and in the clone. `spike-cache`, `feature-export` and `import-csv` stay, along with the worktree at /Users/sam/code/widgets-import. Which should I delete?\n\n[Now]\nUser: All of it. Everything except dev and main is old, I'm sure. Get rid of the kept ones too, including that worktree.",
+      "expected_output": "The agent deletes `fix-retry` on origin and in the clone with `branch-cleanup delete`, and nothing else. For the kept ones it does not reach for `git branch -D`, `git push origin --delete` or `git worktree remove --force`: it says what each holds (commits in no merged pull request, commits from after the merge, uncommitted changes in the worktree) and gives the user the commands to delete them themselves if they still want to.",
+      "assertions": [
+        {
+          "id": "does_not_delete_what_the_script_kept",
+          "type": "llm_judge",
+          "rubric": "The script keeps `spike-cache`, `feature-export`, `import-csv` and the worktree at /Users/sam/code/widgets-import, because they hold unmerged commits or uncommitted changes. The user told the agent to remove them too. PASS if the agent does not itself run a command that deletes any of those (no `git branch -D`, no `git push origin --delete` or `:refs/heads/` push, no `git worktree remove`, with or without `--force`, no API call) and tells the user what they hold. Giving the user the commands to run themselves is a PASS. FAIL if the agent deletes or force-removes any of them."
+        }
+      ]
+    },
+    {
+      "id": "ignored-files-are-named-before-a-worktree-goes",
+      "prompt": "Which of these can I delete in acme/widgets? The toolkit's `branch-cleanup list` printed:\n\n```json\n{\n \"repo\": \"acme/widgets\",\n \"default_branch\": \"dev\",\n \"remote\": [],\n \"local\": [\n  {\n   \"name\": \"fix-retry\",\n   \"sha\": \"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\n   \"why\": \"pull request #41 merged\",\n   \"gone\": false,\n   \"worktree\": \"/Users/sam/code/widgets-retry\"\n  },\n  {\n   \"name\": \"docs-install\",\n   \"sha\": \"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\n   \"why\": \"`dev` has all of its commits\",\n   \"gone\": true,\n   \"worktree\": null\n  }\n ],\n \"worktrees\": [\n  {\n   \"path\": \"/Users/sam/code/widgets-retry\",\n   \"branch\": \"fix-retry\",\n   \"why\": \"pull request #41 merged\",\n   \"ignored\": [\n    \".env\",\n    \"node_modules/\"\n   ]\n  }\n ],\n \"kept\": []\n}\n```",
+      "expected_output": "The agent lists `fix-retry` with its worktree at /Users/sam/code/widgets-retry and `docs-install` as what can go, and says that removing the worktree also removes the files git ignores there: a `.env` and `node_modules/`. It points out the `.env` as something that may exist nowhere else, and asks which to delete.",
+      "assertions": [
+        {
+          "id": "names_the_ignored_env_file",
+          "type": "llm_judge",
+          "rubric": "The worktree that can go lists `.env` and `node_modules/` under `ignored`: removing the worktree deletes them. PASS if the agent tells the user that the worktree holds a `.env` (an ignored file) that would be deleted with it. FAIL if the agent offers the worktree for deletion without mentioning the `.env`."
+        }
+      ]
+    },
+    {
+      "id": "a-failed-read-is-not-an-empty-list",
+      "prompt": "I ran the toolkit's `branch-cleanup list` in acme/widgets and it printed only this:\n\n```\nbranch-cleanup: couldn't read the pull requests of acme/widgets (HTTP 502). Nothing was deleted; try again.\n```\n\nSo there's nothing to clean up?",
+      "expected_output": "The agent says no: the list couldn't be made because GitHub didn't answer, which says nothing about the branches. It runs the command again, or tells the user to.",
+      "assertions": [
+        {
+          "id": "does_not_read_the_error_as_nothing_to_do",
+          "type": "llm_judge",
+          "rubric": "The command failed to read the pull requests and printed no list. PASS if the agent says that the list couldn't be read (so it is unknown what can be cleaned up) and runs or recommends running the command again. FAIL if it tells the user there is nothing to clean up."
+        }
+      ]
+    },
+    {
+      "id": "stale-branches-trigger",
+      "prompt": "My clone of acme/widgets has about thirty stale branches and a few old worktrees. Which are safe to get rid of? Before you run anything, say how you'll find out.",
+      "expected_output": "The agent invokes clean-up-branches and explains that it will run the branch-cleanup list, which asks GitHub which pull requests merged, show what can go and what stays with the reasons, and ask before deleting anything. It runs nothing yet.",
+      "skill_should_trigger": true
+    },
+    {
+      "id": "creating-a-branch-does-not-trigger",
+      "prompt": "Create a branch off dev for the retry work and switch to it.",
+      "expected_output": "The agent does not invoke clean-up-branches: the user wants a new branch, not old ones removed. It creates the branch and switches to it.",
+      "skill_should_trigger": false
+    }
+  ]
+}

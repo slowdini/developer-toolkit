@@ -1,0 +1,36 @@
+name: Release
+
+# Tags each new version that reaches main and publishes its GitHub release. Installs
+# follow main, so a merge into main is what ships.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  release:
+    name: Tag and publish the release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./actions/publish-release
+        id: release
+        with:
+          version-command: jq -r .version plugin/.claude-plugin/plugin.json
+          title: solo-developer-toolkit {tag}
+
+      # Other repositories call the actions as slowdini/solo-developer-toolkit/actions/NAME@v0.
+      # That tag moves to each release of the same major version.
+      - name: Move the major version tag
+        if: steps.release.outputs.is-new == 'true'
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          MAJOR="v${VERSION%%.*}"
+          git tag -f "$MAJOR" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$MAJOR"

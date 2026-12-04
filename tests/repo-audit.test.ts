@@ -1,0 +1,455 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { initRepo, setUpBot, stubGitHubApi } from './helpers/bot.ts'
+import {
+  at,
+  baselineRepo,
+  baselineRuleset,
+  githubRequests,
+  REPO,
+  type Routes,
+  rulesAt,
+  rulesFor,
+} from './helpers/github.ts'
+import { finding, notOk, runAudit } from './helpers/repo-audit.ts'
+import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
+
+let sandbox: Sandbox
+
+beforeEach(() => {
+  sandbox = createSandbox()
+})
+
+afterEach(() => {
+  sandbox.cleanup()
+})
+
+const audit = (routes: Routes, options?: { cwd?: string; args?: string[] }) =>
+  runAudit(sandbox, routes, options)
+
+/** The baseline repository with the rules of one of its rulesets changed. */
+function withRules(
+  which: 'default' | 'main',
+  change: (rules: Array<{ type: string; parameters?: Record<string, unknown> }>) => unknown,
+  extra: Record<string, unknown> = {},
+): Routes {
+  const routes = baselineRepo()
+  const [file, id, branch] =
+    which === 'default'
+      ? (['default-branch.json', 1, 'dev'] as const)
+      : (['main.json', 2, 'main'] as const)
+  const ruleset = { ...baselineRuleset(file, id), ...extra }
+  ruleset.rules = (change(ruleset.rules) ?? ruleset.rules) as typeof ruleset.rules
+  routes[at(`rulesets/${id}`)] = { body: ruleset }
+  routes[rulesAt(branch)] = { body: rulesFor(ruleset) }
+  return routes
+}
+
+function parameters(
+  rules: Array<{ type: string; parameters?: Record<string, unknown> }>,
+  type: string,
+): Record<string, unknown> {
+  const rule = rules.find((entry) => entry.type === type)
+  if (rule?.parameters === undefined) throw new Error(`no ${type} rule`)
+  return rule.parameters
+}
+
+describe('a repository that matches the baseline', () => {
+  test('has nothing to fix in any layer', async () => {
+    const { result, report } = await audit(baselineRepo())
+
+    expect(result.stderr).toBe('')
+    expect(report?.repo).toBe(REPO)
+    expect(report?.default_branch).toBe('dev')
+    expect(report?.visibility).toBe('public')
+    expect(notOk(report)).toEqual([])
+    expect(new Set(report?.findings.map((entry) => entry.layer))).toEqual(new Set(['A', 'B', 'C']))
+    expect(report?.findings.every((entry) => entry.ok !== true || entry.fix === null)).toBe(true)
+  })
+
+  test('only reads, and reads as the user rather than the bot', async () => {
+    await audit(baselineRepo())
+
+    const requests = githubRequests(sandbox)
+    expect(requests.length).toBeGreaterThan(10)
+    expect(requests.every((request) => request.method === 'GET')).toBe(true)
+    expect(requests.every((request) => request.asUser && !request.hadToken)).toBe(true)
+  })
+
+  test('leaves what it cannot see from here as unknown, not as a failure', async () => {
+    const { report } = await audit(baselineRepo())
+
+    expect(finding(report, 'remote-https').ok).toBeNull()
+    expect(finding(report, 'app-installed').ok).toBeNull()
+  })
+})
+
+describe('the bot pull request flow', () => {
+  test('flags a default branch with no ruleset', async () => {
+    const routes = baselineRepo()
+    routes[rulesAt('dev')] = { body: [] }
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual(
+      expect.arrayContaining(['default-ruleset', 'default-approval', 'default-protected']),
+    )
+    expect(finding(report, 'default-ruleset').fix).toBe('repo-apply ruleset default')
+  })
+
+  test('flags a ruleset that needs no approval, and auto-merge that would merge on green', async () => {
+    const { report } = await audit(
+      withRules('default', (rules) => rules.filter((rule) => rule.type !== 'pull_request')),
+    )
+
+    expect(finding(report, 'default-approval').ok).toBe(false)
+    expect(finding(report, 'auto-merge').ok).toBe(false)
+    expect(finding(report, 'auto-merge').summary).toContain('as soon as')
+    expect(finding(report, 'auto-merge').fix).toBe('repo-apply ruleset default')
+  })
+
+  test('flags an approval that survives a later push', async () => {
+    const { report } = await audit(
+      withRules('default', (rules) => {
+        parameters(rules, 'pull_request').require_last_push_approval = false
+      }),
+    )
+
+    expect(notOk(report)).toEqual(['default-last-push-approval'])
+  })
+
+  test('flags a default branch that can be deleted or force-pushed', async () => {
+    const { report } = await audit(
+      withRules('default', (rules) => rules.filter((rule) => rule.type !== 'non_fast_forward')),
+    )
+
+    expect(notOk(report)).toEqual(['default-protected'])
+  })
+
+  test('flags a ruleset that requires no status check', async () => {
+    const { report } = await audit(
+      withRules('default', (rules) =>
+        rules.filter((rule) => rule.type !== 'required_status_checks'),
+      ),
+    )
+
+    expect(notOk(report)).toEqual(['default-required-check'])
+    expect(finding(report, 'default-required-check').fix).toContain(
+      'repo-apply ruleset default --check',
+    )
+  })
+
+  test('flags the repository flags that are off', async () => {
+    const routes = baselineRepo()
+    const repo = routes[at('')]?.body as Record<string, unknown>
+    repo.allow_auto_merge = false
+    repo.delete_branch_on_merge = false
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual(['auto-merge', 'delete-branch-on-merge'])
+    expect(finding(report, 'auto-merge').fix).toBe('repo-apply flags')
+  })
+
+  test('flags classic branch protection, which applies on top of the rulesets', async () => {
+    const routes = baselineRepo()
+    routes[at('branches/dev/protection')] = { body: { required_pull_request_reviews: {} } }
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual(['classic-protection'])
+    expect(finding(report, 'classic-protection').summary).toContain('dev')
+  })
+
+  test('says rulesets are unavailable on a private repository without a paid plan', async () => {
+    const routes = baselineRepo()
+    const repo = routes[at('')]?.body as Record<string, unknown>
+    repo.private = true
+    repo.visibility = 'private'
+    routes[at('rulesets?includes_parents=false&per_page=100')] = { status: 403 }
+    routes[rulesAt('dev')] = { status: 403 }
+    routes[rulesAt('main')] = { status: 403 }
+
+    const { report } = await audit(routes)
+
+    expect(finding(report, 'rulesets-available').ok).toBe(false)
+    expect(finding(report, 'default-approval').ok).toBeNull()
+    expect(finding(report, 'main-ruleset').ok).toBeNull()
+    for (const id of ['main-no-bypass', 'release-bump-can-push']) {
+      expect(finding(report, id).ok).toBeNull()
+      expect(finding(report, id).summary).toContain("rulesets aren't available")
+    }
+  })
+
+  test('checks the remote of the clone it runs in, and whether the App is installed', async () => {
+    setUpBot(sandbox)
+    stubGitHubApi(sandbox, { installed: false })
+    const clone = await initRepo(sandbox, 'git@github.com:acme/widgets.git')
+
+    const { report } = await audit(baselineRepo(), { cwd: clone, args: [] })
+
+    expect(report?.repo).toBe(REPO)
+    expect(finding(report, 'remote-https').ok).toBe(false)
+    expect(finding(report, 'remote-https').fix).toContain(
+      'git remote set-url origin https://github.com/acme/widgets.git',
+    )
+    expect(finding(report, 'app-installed').ok).toBe(false)
+    expect(finding(report, 'app-installed').fix).toContain(
+      'https://github.com/apps/test-bot/installations/new',
+    )
+  })
+
+  test('passes both when the clone uses HTTPS and the App is installed', async () => {
+    setUpBot(sandbox)
+    const clone = await initRepo(sandbox, 'https://github.com/acme/widgets.git')
+
+    const { report } = await audit(baselineRepo(), { cwd: clone, args: [] })
+
+    expect(finding(report, 'remote-https').ok).toBe(true)
+    expect(finding(report, 'app-installed').ok).toBe(true)
+  })
+})
+
+describe('the release flow', () => {
+  test('flags a default branch that is not dev', async () => {
+    const routes = baselineRepo()
+    const repo = routes[at('')]?.body as Record<string, unknown>
+    repo.default_branch = 'main'
+    const mainRuleset = baselineRuleset('main.json', 2)
+    routes[rulesAt('main')] = { body: rulesFor(mainRuleset) }
+    routes[at('contents/.github/workflows?ref=main')] = { body: [] }
+
+    const { report } = await audit(routes)
+
+    expect(finding(report, 'default-branch-dev').ok).toBe(false)
+    expect(finding(report, 'default-branch-dev').fix).toBe('repo-apply default-branch dev')
+  })
+
+  test('flags main requiring branches to be up to date, which forces back-merges', async () => {
+    const { report } = await audit(
+      withRules('main', (rules) => {
+        parameters(rules, 'required_status_checks').strict_required_status_checks_policy = true
+      }),
+    )
+
+    expect(notOk(report)).toEqual(['main-not-strict'])
+    expect(finding(report, 'main-not-strict').fix).toBe('repo-apply ruleset main')
+  })
+
+  test('flags main accepting squash or rebase merges', async () => {
+    const { report } = await audit(
+      withRules('main', (rules) => {
+        parameters(rules, 'pull_request').allowed_merge_methods = ['merge', 'squash']
+      }),
+    )
+
+    expect(notOk(report)).toEqual(['main-merge-commits-only'])
+  })
+
+  test('flags main without the release guard as a required check', async () => {
+    const { report } = await audit(
+      withRules('main', (rules) => {
+        parameters(rules, 'required_status_checks').required_status_checks = [{ context: 'Checks' }]
+      }),
+    )
+
+    expect(notOk(report)).toEqual(['main-required-checks'])
+  })
+
+  test('flags a bypass on main, and no admin bypass on the default branch', async () => {
+    const mainWithBypass = withRules('main', () => undefined, {
+      bypass_actors: [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }],
+    })
+    const defaultWithout = withRules('default', () => undefined, { bypass_actors: [] })
+
+    const first = await audit(mainWithBypass)
+    const second = await audit(defaultWithout)
+
+    expect(notOk(first.report)).toEqual(['main-no-bypass'])
+    expect(notOk(second.report)).toEqual(['release-bump-can-push'])
+  })
+
+  test('flags missing release workflows', async () => {
+    const routes = baselineRepo()
+    routes[at('contents/.github/workflows?ref=dev')] = { body: [{ name: 'ci.yml', type: 'file' }] }
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual(expect.arrayContaining(['release-workflows', 'unused-secrets']))
+    expect(finding(report, 'release-workflows').summary).toContain('release-pr.yml')
+    expect(finding(report, 'release-workflows').fix).toBe('file')
+    // Nothing to say about how the release workflows are written while there are none.
+    expect(finding(report, 'shared-actions').ok).toBeNull()
+  })
+
+  test('flags release workflows that carry their own copy of the logic', async () => {
+    const routes = baselineRepo()
+    routes[at('contents/.github/workflows/release.yml?ref=dev')] = {
+      text: 'name: Release\njobs:\n  publish:\n    steps:\n      - run: gh release create\n',
+    }
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual(['shared-actions'])
+    expect(finding(report, 'shared-actions').summary).toContain('release.yml')
+  })
+
+  test('flags a required check that no workflow job is named after', async () => {
+    const routes = baselineRepo()
+    const ci = routes[at('contents/.github/workflows/ci.yml?ref=dev')]?.text ?? ''
+    routes[at('contents/.github/workflows/ci.yml?ref=dev')] = {
+      text: ci.replace('name: Checks', 'name: Lint and test'),
+    }
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual(['check-names'])
+    expect(finding(report, 'check-names').summary).toContain('Checks')
+  })
+
+  test('flags a missing release token, and leaves its expiry alone', async () => {
+    const routes = baselineRepo()
+    routes[at('actions/secrets?per_page=100')] = { body: { total_count: 0, secrets: [] } }
+    delete routes[at('actions/variables/RELEASE_PR_TOKEN_EXPIRES')]
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual(['release-token'])
+    expect(finding(report, 'release-token').fix).toStartWith('manual')
+    expect(finding(report, 'release-token-expiry').ok).toBeNull()
+  })
+
+  test('flags a release token with no recorded expiry', async () => {
+    const routes = baselineRepo()
+    delete routes[at('actions/variables/RELEASE_PR_TOKEN_EXPIRES')]
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual(['release-token-expiry'])
+    expect(finding(report, 'release-token-expiry').fix).toContain('RELEASE_PR_TOKEN_EXPIRES')
+  })
+
+  test('flags a release token that expires within 14 days, and not one that has longer', async () => {
+    const soon = baselineRepo()
+    soon[at('actions/variables/RELEASE_PR_TOKEN_EXPIRES')] = { body: { value: '2026-12-10' } }
+    const later = baselineRepo()
+    later[at('actions/variables/RELEASE_PR_TOKEN_EXPIRES')] = { body: { value: '2026-12-20' } }
+    const garbled = baselineRepo()
+    garbled[at('actions/variables/RELEASE_PR_TOKEN_EXPIRES')] = { body: { value: 'next spring' } }
+
+    const first = await audit(soon)
+    const second = await audit(later)
+    const third = await audit(garbled)
+
+    expect(notOk(first.report)).toEqual(['release-token-expiry'])
+    expect(finding(first.report, 'release-token-expiry').summary).toContain('2026-12-10')
+    expect(notOk(second.report)).toEqual([])
+    expect(notOk(third.report)).toEqual(['release-token-expiry'])
+  })
+
+  test('flags secrets that no workflow uses', async () => {
+    const routes = baselineRepo()
+    routes[at('actions/secrets?per_page=100')] = {
+      body: { secrets: [{ name: 'RELEASE_PR_TOKEN' }, { name: 'OLD_NPM_TOKEN' }] },
+    }
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual(['unused-secrets'])
+    expect(finding(report, 'unused-secrets').summary).toContain('OLD_NPM_TOKEN')
+    expect(finding(report, 'unused-secrets').summary).not.toContain('RELEASE_PR_TOKEN')
+  })
+})
+
+describe('the security baseline', () => {
+  test('flags every setting that is off and every file that is missing', async () => {
+    const routes = baselineRepo()
+    const repo = routes[at('')]?.body as Record<string, unknown>
+    repo.security_and_analysis = {
+      secret_scanning: { status: 'disabled' },
+      secret_scanning_push_protection: { status: 'disabled' },
+    }
+    delete routes[at('vulnerability-alerts')]
+    routes[at('automated-security-fixes')] = { body: { enabled: false } }
+    routes[at('private-vulnerability-reporting')] = { body: { enabled: false } }
+    routes[at('actions/permissions/workflow')] = {
+      body: { default_workflow_permissions: 'write', can_approve_pull_request_reviews: true },
+    }
+    delete routes[at('contents/.github/dependabot.yml?ref=dev')]
+    delete routes[at('contents/SECURITY.md?ref=dev')]
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual([
+      'dependabot-config',
+      'dependabot-alerts',
+      'security-updates',
+      'secret-scanning',
+      'push-protection',
+      'private-vulnerability-reporting',
+      'security-policy',
+      'workflow-token-read-only',
+    ])
+    expect(finding(report, 'dependabot-alerts').fix).toBe('repo-apply security')
+    expect(finding(report, 'dependabot-config').fix).toBe('file')
+  })
+
+  test('finds the policy and the Dependabot config under their other names', async () => {
+    const routes = baselineRepo()
+    delete routes[at('contents/.github/dependabot.yml?ref=dev')]
+    delete routes[at('contents/SECURITY.md?ref=dev')]
+    routes[at('contents/.github/dependabot.yaml?ref=dev')] = { body: { name: 'dependabot.yaml' } }
+    routes[at('contents/.github/SECURITY.md?ref=dev')] = { body: { name: 'SECURITY.md' } }
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual([])
+  })
+
+  test('leaves settings it is not allowed to read as unknown', async () => {
+    const routes = baselineRepo()
+    const repo = routes[at('')]?.body as Record<string, unknown>
+    delete repo.security_and_analysis
+    repo.permissions = { admin: false }
+    routes[at('actions/permissions/workflow')] = { status: 403 }
+
+    const { report } = await audit(routes)
+
+    expect(finding(report, 'secret-scanning').ok).toBeNull()
+    expect(finding(report, 'secret-scanning').summary).toContain('admins only')
+    expect(finding(report, 'workflow-token-read-only').ok).toBeNull()
+    expect(notOk(report)).toEqual([])
+  })
+
+  test('says secret scanning needs a paid plan when GitHub leaves it out for an admin', async () => {
+    const routes = baselineRepo()
+    const repo = routes[at('')]?.body as Record<string, unknown>
+    delete repo.security_and_analysis
+    repo.private = true
+    repo.visibility = 'private'
+
+    const { report } = await audit(routes)
+
+    for (const id of ['secret-scanning', 'push-protection']) {
+      expect(finding(report, id).ok).toBeNull()
+      expect(finding(report, id).summary).toContain('paid plan')
+    }
+  })
+})
+
+describe('what it is given', () => {
+  test('fails with a reason when the repository cannot be read', async () => {
+    const { result } = await audit({})
+
+    expect(result.code).toBe(1)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain(`repo-audit: couldn't read ${REPO}`)
+  })
+
+  test('refuses something that is not an owner/repo name', async () => {
+    const { result } = await audit(baselineRepo(), { args: ['../etc'] })
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('not a GitHub repository name')
+    expect(githubRequests(sandbox)).toEqual([])
+  })
+})
