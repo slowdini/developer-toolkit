@@ -50,11 +50,23 @@ on_default() {
 
 # Writes one line for the worktree whose porcelain block was just read.
 tree_line() {
-  local dirty=0 merged=0 current=0 main=0
+  local dirty=0 merged=0 current=0 main=0 status="" entry
   [ -n "$tree_path" ] || return 0
-  if [ "$tree_prunable" = 0 ] && [ -n "$(git -C "$tree_path" status --porcelain 2>/dev/null)" ]; then
-    dirty=1
+  if [ "$tree_prunable" = 0 ]; then
+    # 2 means git couldn't say, which is not the same as clean.
+    status=$(git -C "$tree_path" status --porcelain --ignored 2>/dev/null) || dirty=2
   fi
+  # Git counts a worktree with only ignored files as clean and removes them with it,
+  # so they are listed for whoever decides.
+  while IFS= read -r entry; do
+    case $entry in
+      "") ;;
+      "!! "*) printf '%s\t%s\n' "$tree_path" "${entry#!! }" >>"$SCRATCH/ignored" ;;
+      *) [ "$dirty" = 2 ] || dirty=1 ;;
+    esac
+  done <<STATUS
+$status
+STATUS
   [ -z "$tree_head" ] || merged=$(on_default "$tree_head")
   [ "$tree_path" != "$here" ] || current=1
   [ "$tree_count" != 1 ] || main=1
@@ -106,6 +118,7 @@ survey() {
 
   here=$(git rev-parse --show-toplevel)
   : >"$SCRATCH/trees"
+  : >"$SCRATCH/ignored"
   tree_count=0 tree_path="" tree_branch="" tree_head="" tree_prunable=0
   while IFS= read -r line; do
     case $line in
@@ -129,8 +142,8 @@ survey() {
   jq -n -L "$HERE/lib" --arg repo "$repo" --arg default "$default" \
     --slurpfile open "$SCRATCH/open" --slurpfile closed "$SCRATCH/closed" \
     --rawfile remote "$SCRATCH/remote" --rawfile local "$SCRATCH/local" \
-    --rawfile trees "$SCRATCH/trees" \
-    'include "branch-cleanup"; report($repo; $default; $open[0]; $closed[0]; $remote; $local; $trees)' \
+    --rawfile trees "$SCRATCH/trees" --rawfile ignored "$SCRATCH/ignored" \
+    'include "branch-cleanup"; report($repo; $default; $open[0]; $closed[0]; $remote; $local; $trees; $ignored)' \
     >"$SCRATCH/report" || die "couldn't work out what can go"
 }
 

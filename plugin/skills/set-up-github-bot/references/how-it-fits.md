@@ -15,7 +15,7 @@ something unexpected, or to rotate the key or turn the bot off.
 | `github-bot` | The plugin's `scripts/` | Turns the key into installation tokens, which last an hour, and caches each for 50 minutes. Serves as git's credential helper. |
 | `GIT_CONFIG_*` | `env` in Claude Code's `settings.json` | Includes `bot.gitconfig` in Claude Code sessions, only where a remote matches `https://github.com/<owner>/**`. |
 | `gh` shim | The plugin's `scripts/shims/`, first on `PATH` in Claude Code sessions | Runs `gh` with the bot's token in a repository that commits as the bot, and untouched everywhere else. |
-| Session-start hook | The plugin | In a bot repository, tells the agent to run `github-bot check` before opening a pull request and to turn on auto-merge after. |
+| Session-start hook | The plugin | In a bot repository, tells the agent that `open-pr` opens pull requests and `address-pr-feedback` acts on what comes back, and not to merge. |
 
 Every decision follows from one check: does a remote match a configured owner?
 If so, git commits and authenticates as the bot, and the `gh` shim agrees

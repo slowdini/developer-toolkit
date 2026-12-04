@@ -26,8 +26,8 @@ def verdict($open; $merged; $default):
       {ok: false, why: "it has commits from after pull request #\($done[0].number) merged"}
     else {ok: false, why: "its commits are in no merged pull request"} end;
 
-# $remote, $local and $trees are the tab-separated lists branch-cleanup writes.
-def report($repo; $default; $open; $closed; $remote; $local; $trees):
+# $remote, $local, $trees and $ignored are the tab-separated lists branch-cleanup writes.
+def report($repo; $default; $open; $closed; $remote; $local; $trees; $ignored):
   ($open | mine($repo)) as $open
   | ($closed | mine($repo) | map(select(.merged_at != null))) as $merged
   | [$trees | rows[] | {
@@ -36,6 +36,7 @@ def report($repo; $default; $open; $closed; $remote; $local; $trees):
       sha: .[2],
       prunable: (.[3] == "1"),
       dirty: (.[4] == "1"),
+      unread: (.[4] == "2"),
       merged: (.[5] == "1"),
       current: (.[6] == "1"),
       main: (.[7] == "1")
@@ -59,7 +60,9 @@ def report($repo; $default; $open; $closed; $remote; $local; $trees):
                                 else "it is checked out at \($held.path)" end)}
             else
               verdict($open; $merged; $default) as $verdict
-              | if $verdict.ok and $tree != null and ($tree.prunable | not) and $tree.dirty then
+              | if $verdict.ok and $tree != null and $tree.unread then
+                  {ok: false, why: "the state of its worktree at \($tree.path) couldn't be read"}
+                elif $verdict.ok and $tree != null and ($tree.prunable | not) and $tree.dirty then
                   {ok: false, why: "its worktree at \($tree.path) has uncommitted changes"}
                 else $verdict end
             end)
@@ -67,6 +70,7 @@ def report($repo; $default; $open; $closed; $remote; $local; $trees):
   | [$spare[] | . as $tree
       | . + {verdict: (
           if .prunable then {ok: true, why: "its folder is gone"}
+          elif .unread then {ok: false, why: "its state couldn't be read"}
           elif .dirty then {ok: false, why: "it has uncommitted changes"}
           elif .branch == null then
             (if .merged then {ok: true, why: "`\($default)` has all of its commits"}
@@ -84,7 +88,9 @@ def report($repo; $default; $open; $closed; $remote; $local; $trees):
       default_branch: $default,
       remote: [$remotes[] | select(.verdict.ok) | {name, sha, why: .verdict.why}],
       local: [$locals[] | select(.verdict.ok) | {name, sha, why: .verdict.why, gone, worktree}],
-      worktrees: [$worktrees[] | select(.verdict.ok) | {path, branch, why: .verdict.why}],
+      worktrees: [$worktrees[] | select(.verdict.ok) | . as $tree
+        | {path, branch, why: .verdict.why,
+           ignored: [$ignored | rows[] | select(.[0] == $tree.path) | .[1]]}],
       kept: (
         [$remotes[] | select(.verdict.ok | not) | {where: "remote", name, why: .verdict.why}]
         + [$locals[] | select(.verdict.ok | not) | {where: "local", name, why: .verdict.why}]

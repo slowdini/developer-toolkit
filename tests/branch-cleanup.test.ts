@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   branch,
@@ -189,8 +189,26 @@ describe('worktrees', () => {
 
     const report = await list(sandbox, repo, [{ number: 7, ref: 'fix-a', sha, state: 'merged' }])
 
-    expect(report.worktrees).toEqual([{ path, branch: 'fix-a', why: 'pull request #7 merged' }])
+    expect(report.worktrees).toEqual([
+      { path, branch: 'fix-a', why: 'pull request #7 merged', ignored: [] },
+    ])
     expect(report.local[0]?.worktree).toBe(path)
+  })
+
+  test('names the ignored files that would go with a worktree', async () => {
+    const sha = await branch(sandbox, repo, 'fix-a')
+    const path = await worktree('fix-a')
+    writeFileSync(join(repo.dir, '.git', 'info', 'exclude'), '.env\nbuild/\n')
+    writeFileSync(join(path, '.env'), 'KEY=value\n')
+    mkdirSync(join(path, 'build'))
+    writeFileSync(join(path, 'build', 'out.js'), '\n')
+
+    const report = await list(sandbox, repo, [{ number: 7, ref: 'fix-a', sha, state: 'merged' }])
+
+    // Git removes ignored files along with a worktree, and counts it as clean with them.
+    expect(report.worktrees).toEqual([
+      { path, branch: 'fix-a', why: 'pull request #7 merged', ignored: ['.env', 'build/'] },
+    ])
   })
 
   test('keeps a worktree with uncommitted changes, and its branch', async () => {
@@ -209,6 +227,23 @@ describe('worktrees', () => {
     })
   })
 
+  test('keeps a worktree whose state it cannot read', async () => {
+    const sha = await branch(sandbox, repo, 'fix-a')
+    const path = await worktree('fix-a')
+    writeFileSync(join(repo.dir, '.git', 'worktrees', 'wt-fix-a', 'index'), 'not an index\n')
+
+    const report = await list(sandbox, repo, [{ number: 7, ref: 'fix-a', sha, state: 'merged' }])
+
+    // Git couldn't say whether it is clean, and that is not the same as clean.
+    expect(report.worktrees).toEqual([])
+    expect(report.local).toEqual([])
+    expect(report.kept).toContainEqual({
+      where: 'worktree',
+      name: path,
+      why: "its state couldn't be read",
+    })
+  })
+
   test('lists a worktree whose folder is gone', async () => {
     await branch(sandbox, repo, 'unfinished')
     const path = await worktree('unfinished')
@@ -216,7 +251,9 @@ describe('worktrees', () => {
 
     const report = await list(sandbox, repo)
 
-    expect(report.worktrees).toEqual([{ path, branch: 'unfinished', why: 'its folder is gone' }])
+    expect(report.worktrees).toEqual([
+      { path, branch: 'unfinished', why: 'its folder is gone', ignored: [] },
+    ])
   })
 })
 

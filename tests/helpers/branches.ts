@@ -32,7 +32,7 @@ export interface Report {
   default_branch: string
   remote: Entry[]
   local: Entry[]
-  worktrees: { path: string; branch: string | null; why: string }[]
+  worktrees: { path: string; branch: string | null; why: string; ignored: string[] }[]
   kept: { where: 'remote' | 'local' | 'worktree'; name: string; why: string }[]
 }
 
