@@ -41,6 +41,13 @@ present() {
   if [ -n "$unsure" ]; then echo null; else echo false; fi
 }
 
+case ${1:-} in
+  -h | --help)
+    sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
+    exit 0
+    ;;
+esac
+
 repo=${1:-}
 [ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
 valid_repo "$repo" || die "not a GitHub repository name: $repo"

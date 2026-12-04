@@ -17,3 +17,6 @@ saying so.
 No case covers registering an App end to end: that needs a browser and a
 GitHub account. `tests/bot-setup.test.ts` drives the manifest flow against a
 stubbed GitHub instead.
+
+This suite has not been measured. The cases are drafts until a run compares
+the skill with no skill.

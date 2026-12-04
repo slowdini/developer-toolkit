@@ -223,6 +223,7 @@ case ${1:-} in
     load_config
     check
     ;;
+  -h | --help) usage ;;
   *)
     usage
     exit 2
