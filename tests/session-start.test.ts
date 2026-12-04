@@ -31,7 +31,7 @@ function runHook(
   })
 }
 
-test('tells the agent how pull requests work in a repository that commits as the bot', async () => {
+test('names the pull request skills in a repository that commits as the bot', async () => {
   writeConfig(sandbox)
   const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
 
@@ -42,10 +42,12 @@ test('tells the agent how pull requests work in a repository that commits as the
   expect(output.hookSpecificOutput.hookEventName).toBe('SessionStart')
   const context: string = output.hookSpecificOutput.additionalContext
   expect(context).toContain('test-bot[bot]')
-  expect(context).toContain('gh pr merge --auto --merge')
+  expect(context).toContain('`solo-developer-toolkit:open-pr`')
+  expect(context).toContain('`solo-developer-toolkit:address-pr-feedback`')
   expect(context).toContain("desktop app's own pull request")
-  expect(context).toContain('`~/.config/solo-developer-toolkit/current/scripts/github-bot check`')
-  expect(context.length).toBeLessThan(800)
+  // The skill decides when auto-merge is safe, so the hook doesn't hand out the command.
+  expect(context).not.toContain('gh pr merge')
+  expect(context.length).toBeLessThan(700)
 })
 
 test('still prints valid JSON when the config folder has a quote and a backslash in its name', async () => {
@@ -62,7 +64,7 @@ test('still prints valid JSON when the config folder has a quote and a backslash
 
   expect(result.code).toBe(0)
   const context: string = JSON.parse(result.stdout).hookSpecificOutput.additionalContext
-  expect(context).toContain(`${odd}/current/scripts/github-bot check`)
+  expect(context).toContain('test-bot[bot]')
 })
 
 test('uses the session directory from its input, not the directory it runs in', async () => {

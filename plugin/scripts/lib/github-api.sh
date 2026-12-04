@@ -4,11 +4,12 @@
 # None of these functions exits, so each can be used where bash has `set -e` switched
 # off: in a condition or inside $(...).
 
-# GETs $1 and prints the answer as JSON: the body, {"ok":true} for an empty one, or
-# {"error":STATUS} for an HTTP error. It never fails, so every answer can be recorded.
-get() {
+# GETs $2 with the gh command $1 and prints the answer as JSON: the body, {"ok":true}
+# for an empty one, or {"error":STATUS} for an HTTP error. It never fails, so every
+# answer can be recorded.
+get_with() {
   local body status
-  if body=$(gh_user api "$1" 2>/dev/null); then
+  if body=$("$1" api "$2" 2>/dev/null); then
     if [ -n "$body" ]; then printf '%s' "$body"; else printf '{"ok":true}'; fi
   else
     status=$(printf '%s' "$body" | jq -r '.status // empty' 2>/dev/null) || status=""
@@ -18,6 +19,9 @@ get() {
     printf '{"error":%s}' "$status"
   fi
 }
+
+# GETs $1 as you.
+get() { get_with gh_user "$1"; }
 
 is_error() {
   case $1 in

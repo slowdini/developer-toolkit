@@ -1,0 +1,195 @@
+---
+name: open-pr
+description: Use when opening a pull request in a repository where commits and `gh` go out as a GitHub App bot, or when work on a branch there is ready for the owner's review.
+---
+
+# Open a pull request as the bot
+
+In the bot flow the agent opens the pull request as a GitHub App and the
+repository's owner approves it. GitHub doesn't let anyone approve their own
+pull request, so one opened as the owner leaves the owner nothing to approve.
+With auto-merge on, the owner's approval is what merges it.
+
+The worst outcome is a pull request that merges before the owner has seen it.
+
+**PAUSE** means ask the stated question and end the turn. Wait for the user's
+answer before continuing.
+
+## Guardrails
+
+- Never merge the pull request and never approve it. Not with the bot's
+  credentials, and not with the owner's.
+- Everything goes out as the bot. When section 1 shows it wouldn't, stop.
+  Don't retry as the user: no `env -u GH_TOKEN`, no other `gh`, no SSH remote.
+  A pull request, merge or auto-merge control offered by the app you run in
+  acts as the owner too. Don't use one.
+- Turn auto-merge on only when the pull request says an approval is required
+  (section 5). Where none is required, `gh pr merge --auto` merges at once.
+- The base is the repository's default branch. In a repository that releases
+  from `dev`, `main` takes release pull requests only, and those come from
+  `solo-developer-toolkit:create-release-pr`.
+- The body reports what was run. A check that wasn't run is "not run".
+- Never push to the default branch or to `main`, and never force-push.
+
+## Checklist
+
+Copy these items into the task tracker before starting:
+
+- [ ] Confirm that git and `gh` act as the bot
+- [ ] Look for a pull request the branch already has
+- [ ] Run the project's checks, commit, and push the branch
+- [ ] Open the pull request against the default branch
+- [ ] Turn on auto-merge if an approval is required
+- [ ] Report the URL and what the owner does next
+
+## 1. Confirm the bot
+
+Once per session:
+
+```sh
+"${CLAUDE_PLUGIN_ROOT}/scripts/github-bot" check
+```
+
+| Line | Has to say |
+|---|---|
+| `Commits:` | a name that ends in `[bot]` |
+| `Token:` | `ok, pushes go as NAME[bot]` |
+| `gh:` | `through the shim, as NAME[bot]` |
+
+- A `Remote:` or `Wiring:` line, a `gh:` line that says calls go out as you,
+  or an error: part of the work would go out as the user. Report the line and
+  stop. `solo-developer-toolkit:set-up-github-bot` has the fixes.
+- `Token: not used here` and no line that says why: the bot isn't set up for
+  this repository's owner. PAUSE and ask whether to open the pull request as
+  the user. If yes, open it without auto-merge. The rest of this skill doesn't
+  apply.
+
+## 2. Look for an existing pull request
+
+Before pushing, because a push to a branch that has a pull request changes
+that pull request:
+
+```sh
+git branch --show-current
+gh pr list --head "$(git branch --show-current)" --state open --json number,url,baseRefName,reviewDecision
+```
+
+| It shows | Then |
+|---|---|
+| No pull request | Go on with section 3. |
+| One that nobody has reviewed: `reviewDecision` is `REVIEW_REQUIRED` or empty | The push in section 3 updates it. Don't open a second. Skip section 4. |
+| One with `APPROVED` or `CHANGES_REQUESTED` | Stop before pushing. A reviewed pull request is `solo-developer-toolkit:address-pr-feedback`. |
+
+## 3. Push the branch
+
+- On the default branch or `main`: move the work to a branch first, with
+  `git switch -c NAME`. Don't push the branch you were on.
+- Run the checks the project's CI runs, here, before committing. A pull
+  request that goes red spends the owner's attention on unverified work.
+- Commit what belongs to the work. `git status --porcelain` shows the rest:
+  leave those changes alone and name them in the report.
+- `git push -u origin HEAD`. If the push is refused, report the message. A
+  refusal that says a GitHub App may not create or update a workflow means the
+  App lacks the Workflows permission, which the user adds in the App's
+  settings.
+
+## 4. Open the pull request
+
+The base:
+
+```sh
+gh repo view --json defaultBranchRef --jq .defaultBranchRef.name
+```
+
+Use another base only when the user names it. If they name `main` and the
+default branch is a different one, PAUSE: say that `main` takes release pull
+requests there, and ask whether they mean the default branch.
+
+Read the whole range, since the pull request is all of it and not the last
+commit:
+
+```sh
+git log --oneline "origin/$BASE..HEAD"
+git diff --stat "origin/$BASE...HEAD"
+```
+
+If the range holds the commits of another open pull request, this one is
+stacked on it. The base stays the default branch. Start the body with a line
+that names the other pull request and says its commits show here until it
+merges.
+
+Write the body to a file. Where the repository has a pull request template,
+fill that in instead.
+
+```markdown
+## Summary
+
+What changes and why, in a few lines. Describe the change, not the session.
+
+## Verification
+
+- `COMMAND`: what it showed
+- Not verified: what couldn't be run or checked here, and how to check it
+
+Closes #N
+```
+
+- The title says what the change does, in the form the repository's recent
+  pull requests use.
+- Under Verification, list only commands that ran in this session against the
+  code that was pushed.
+- `Closes #N` is for an issue the pull request resolves completely. Use
+  `Refs #N` for one it only touches, and leave the line out when there is none.
+
+```sh
+gh pr create --base "$BASE" --title "TITLE" --body-file FILE
+```
+
+## 5. Turn on auto-merge
+
+```sh
+gh pr view NUMBER --json reviewDecision --jq .reviewDecision
+```
+
+| It prints | Then |
+|---|---|
+| `REVIEW_REQUIRED` | `gh pr merge --auto --merge NUMBER` |
+| nothing | Don't run it. No rule on the base requires an approval, so the pull request would merge with no review. Say so. `solo-developer-toolkit:set-up-repo` adds the rule. |
+
+When `gh pr merge --auto` fails:
+
+- Merge commits aren't allowed: use the method the repository allows, which
+  `gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed`
+  shows. Don't change the repository's settings.
+- Auto-merge isn't allowed in the repository: leave the pull request open and
+  say that the owner merges it by hand after approving. `set-up-repo` turns
+  auto-merge on.
+
+## 6. Report
+
+Give the URL, then:
+
+- what the owner does next: approve it, and the approval merges it once the
+  checks pass. Or that auto-merge is off, and why.
+- what was not verified
+- changes in the working tree that were left out
+- for a stacked pull request: which one to approve first, and that this one
+  needs a sync from the bot after that one merges, before its own approval
+  counts
+
+Stop there. Review comments, requested changes and failing checks on the open
+pull request are `solo-developer-toolkit:address-pr-feedback`.
+
+## Gotchas
+
+- `gh pr merge --auto` on a pull request that nothing blocks doesn't wait. It
+  merges.
+- A push to an open pull request needs the owner's approval again. Finish the
+  work before opening one.
+- `reviewDecision` describes the rules on the base branch as well as the
+  reviews. That is why it tells whether an approval is required before anyone
+  has reviewed.
+- A stacked pull request costs a round trip. When the one below it merges,
+  GitHub stops counting approvals on it until the bot pushes to it again,
+  which `solo-developer-toolkit:address-pr-feedback` does. Branch from the
+  default branch unless the work needs what is still unmerged.
