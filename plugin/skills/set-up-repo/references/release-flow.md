@@ -1,0 +1,185 @@
+# Setting up the release flow
+
+Layer B: work lands on `dev`, and merging `dev` into `main` is the release.
+Read this when the user wants that flow in a repository, or when a repository
+that has it shows `false` findings in layer B.
+
+The pieces depend on each other across a pull request, so layer B has an order
+of its own. The guardrails of the skill hold throughout: every `repo-apply`
+command gets a dry run and a PAUSE first.
+
+## Before starting
+
+- **Does the user want this flow?** A repository that ships from its default
+  branch works with layer A alone. Don't set layer B up because its findings
+  are `false`.
+- **Does the repository release another way?** With release-please,
+  semantic-release, changesets or release workflows of its own, stop and ask.
+  The two don't mix, and replacing the other tooling is a decision of its own.
+- **Is `rulesets-available` `false`?** Then `main` can't be protected. The
+  workflows still work. Say so and let the user decide.
+
+## The order
+
+| Step | What | Why it comes here |
+|---|---|---|
+| 1 | `repo-apply default-branch dev` | Pull requests have to target `dev` before the files below can land there. |
+| 2 | `repo-apply ruleset default`, if `release-bump-can-push` or a layer A finding is `false` | The release workflow pushes its version commit to `dev` as the owner, which the ruleset's admin bypass allows. |
+| 3 | A pull request into `dev` with the workflows and `RELEASE.md` | `ruleset main` refuses until a job on `dev` reports `Checks` and one reports `Release guard`. |
+| 4 | The user creates the release token | The Release PR workflow can't push or open its pull request without the secret. |
+| 5 | `repo-apply ruleset main`, after the pull request of step 3 has merged | It requires the two checks. Before they exist, nothing could merge into `main`. |
+| 6 | Audit again | Every layer B finding should hold or be explained. |
+
+Leave out a step whose findings already hold.
+
+### 1. Make `dev` the default branch
+
+`repo-apply default-branch dev` creates `dev` from the default branch when it
+doesn't exist, then makes it the default. At the PAUSE, tell the user what
+follows from it:
+
+- Open pull requests keep targeting the old default branch until someone
+  retargets them.
+- Every clone has to `git fetch origin && git switch dev`.
+- A ruleset written for "the default branch" covers `dev` from then on and no
+  longer covers `main`. `main` has no rules until step 5.
+
+When `main-branch` is `false`, the repository has no `main`. Its fix is the
+user's: they choose the commit that `main` starts from.
+
+### 2. The ruleset on `dev`
+
+`repo-apply ruleset default` now applies to `dev`. Run it as the skill's
+section 3 says, with its dry run first. Where the older ruleset names `main`
+instead of the default branch, it creates a ruleset for `dev`. The older one
+stays on `main`, and step 5 brings it to the baseline for `main`.
+
+### 3. The files
+
+Templates are in `${CLAUDE_PLUGIN_ROOT}/baseline/`. Branch from `dev` and open
+the pull request against `dev`.
+
+| Template | Becomes | When |
+|---|---|---|
+| `workflows/release-pr.yml` | `.github/workflows/release-pr.yml` | `release-workflows` names it |
+| `workflows/release.yml` | `.github/workflows/release.yml` | `release-workflows` names it |
+| `workflows/ci.yml` | `.github/workflows/ci.yml` | The repository has no CI. With CI, see below. |
+| `RELEASE.md` | `RELEASE.md` | It has none |
+
+Fill in every placeholder. A workflow that still contains one fails on its
+first run.
+
+| Placeholder | Fill in |
+|---|---|
+| `VERSION_COMMAND` | A command that prints the version of the checked-out code as `X.Y.Z`. Use the same one in all three workflows. |
+| `BUMP_COMMAND` | A command that writes the new version, which it gets as `$VERSION`, into the files that hold it. |
+| `CHECK_COMMAND` | What the repository runs to lint and test, from its manifest or its contributing notes. |
+| `# SETUP:` comments | The steps that install what those commands need, or nothing. |
+| `VERSION_FILE` in `RELEASE.md` | The file the version lives in. |
+
+Find the file that holds the version before choosing the commands. These are
+starting points:
+
+- `package.json`
+  - version: `jq -r .version package.json`
+  - bump: `npm version "$VERSION" --no-git-tag-version`
+- Another JSON file, such as a plugin manifest
+  - version: `jq -r .version PATH`
+  - bump: `perl -pi -e 's/("version": ")[^"]+/$1$ENV{VERSION}/' PATH`
+- `Cargo.toml`
+  - version: `cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version'`
+  - bump: `perl -pi -e '$done ||= s/^version = "[^"]+"/version = "$ENV{VERSION}"/' Cargo.toml && cargo update --workspace`
+- `pyproject.toml`
+  - version: `sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1`
+  - bump: `perl -pi -e '$done ||= s/^version = "[^"]+"/version = "$ENV{VERSION}"/' pyproject.toml`
+
+- Run both commands in the clone before committing: the version command has to
+  print the current version and nothing else, and after the bump command it has
+  to print the new one. Undo the bump afterwards.
+- The workflow commits the tracked files the bump command changed. A lock file
+  that carries the version has to change in the same command.
+- Prefer the plain form `jq -r .PATH FILE` when the version is in a JSON file.
+  `release-check` can then read the version on `main` without a checkout.
+- If the version is in more than one file, the bump command writes all of them
+  and the version command reads one.
+
+When the repository publishes somewhere besides GitHub, the publishing step
+goes into `release.yml` where its last comment says, guarded by
+`if: steps.release.outputs.is-new == 'true'`. Ask the user before adding one:
+it needs a registry credential, which is theirs to create.
+
+#### A repository that already has CI
+
+`main` will require a check named `Checks` and one named `Release guard`.
+Don't rename a job that the default branch already requires: the pull request
+that renames it waits for the old name, which no job reports any more.
+
+Keep the existing jobs and add two to the workflow that runs on pull requests:
+
+```yaml
+  checks:
+    name: Checks
+    if: always()
+    needs: [EXISTING_JOB_IDS]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every needed job passed
+        run: test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false
+```
+
+and the `release-guard` job from the `ci.yml` template. List every job a pull
+request has to pass in `needs`. `if: always()` is what makes `Checks` fail when
+one of them fails: without it the job is skipped, and GitHub counts a skipped
+required check as passed.
+
+The workflow also has to run for pull requests into both branches. If its
+`pull_request` trigger lists branches, add `dev` and `main`.
+
+If the push is refused because a GitHub App may not create or update a
+workflow, the bot's App lacks the Workflows permission. Adding it is the
+user's step, in the App's settings.
+
+### 4. The release token
+
+The release workflow pushes and opens its pull request with a personal access
+token, because a push made with the workflow's own token doesn't trigger CI.
+Creating it and storing it are the user's steps. Give them these:
+
+1. Create a fine-grained personal access token at
+   <https://github.com/settings/personal-access-tokens/new>: this repository
+   only, read and write on **Contents** and on **Pull requests**, with an
+   expiry date.
+2. In their own terminal, not in this session:
+   `gh secret set RELEASE_PR_TOKEN --repo OWNER/REPO`. It asks for the value,
+   so the token never appears in a command. Without a terminal, the
+   repository's Settings has the same under Secrets and variables, Actions.
+3. Record when it runs out:
+   `gh variable set RELEASE_PR_TOKEN_EXPIRES --repo OWNER/REPO --body YYYY-MM-DD`.
+
+Never ask for the token and never put one in a command. If the user pastes one
+into the conversation, don't use it. It is in the transcript now: tell them to
+revoke it, create another, and set the secret in their own terminal.
+
+The token acts as the person who created it. That person has to be an admin of
+the repository: the push to `dev` relies on the admin bypass of step 2.
+
+### 5. The ruleset on `main`
+
+Run `repo-apply ruleset main --dry-run` once the pull request of step 3 has
+merged. Before that it refuses, because no job on `dev` reports the two checks.
+The refusal is correct. Wait for the merge.
+
+When `default-required-check` is still `false`, this is also the moment for
+`repo-apply ruleset default --check Checks`: the job exists on `dev` now.
+
+Its other refusals are in
+[adopting an existing setup](adopting-an-existing-setup.md): a ruleset that
+covers both branches, rules no release could pass, a repository that doesn't
+allow merge commits.
+
+### 6. Report
+
+After the audit, say what the user can do now: cutting a release is
+`solo-developer-toolkit:create-release-pr`, and `RELEASE.md` describes the
+flow for anyone without the toolkit. Name what is still open. A release can't
+be cut while `release-token` is `false`.

@@ -150,7 +150,9 @@ set merges without them.
 
 Layer A works on `main` as it is. Every layer B finding is `false`, which only
 says that the repository doesn't release through a `dev` to `main` pull
-request. Report that in one line and don't offer to change it.
+request. Report that in one line and don't list its findings as problems. If
+the user asks for that flow, follow
+[setting up the release flow](release-flow.md).
 
 ## The clone uses an SSH remote
 
@@ -166,6 +168,8 @@ used SSH, they need a credential for it: `gh auth setup-git` sets one up.
 It releases with release-please, semantic-release, changesets or workflows of
 its own. Layer B describes a different release flow, and the two don't mix.
 Report layer B's findings in one line and leave the release tooling alone.
+Replacing it with the `dev` to `main` flow is a decision the user makes on its
+own, not a finding to fix.
 
 ## The user isn't an admin
 
