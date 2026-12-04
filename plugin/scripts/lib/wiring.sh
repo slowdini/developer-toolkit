@@ -95,9 +95,12 @@ default_profile() {
   esac
 }
 
+# The line doesn't wait for CLAUDECODE: Claude Code reads the profile before it sets that
+# variable, so a line that waited for it never took effect. The shim leaves gh alone
+# wherever git doesn't commit as the bot, which is every shell outside Claude Code.
 profile_line() {
   # shellcheck disable=SC2016 # the profile expands these, not this script
-  printf 'if [ -n "${CLAUDECODE:-}" ]; then PATH="%s/current/scripts/shims:$PATH"; fi %s: gh acts as the bot in bot repositories\n' \
+  printf 'PATH="%s/current/scripts/shims:$PATH" %s: gh acts as the bot in bot repositories\n' \
     "$SDT_CONFIG_DIR" "$MARKER"
 }
 

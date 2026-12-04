@@ -113,9 +113,11 @@ PAUSE first, saying what `wire` changes:
 
 - It adds one git include per owner to `env` in Claude Code's `settings.json`.
 - It appends one line to the shell profile that puts a `gh` wrapper first on
-  `PATH` in Claude Code sessions.
+  `PATH`. The wrapper is on `PATH` in the user's own terminal too, where it
+  passes every call straight to `gh`: git commits as the bot only in Claude
+  Code sessions.
 - It keeps a backup of each file it changes, named `*.sdt-backup-<time>`.
-- The user's own terminal, git identity and `gh` login stay as they are.
+- The user's git identity and `gh` login stay as they are.
 
 ```sh
 "${CLAUDE_PLUGIN_ROOT}/scripts/bot-setup" wire
@@ -128,11 +130,15 @@ Pass `--profile FILE` when the shell profile isn't `~/.zshrc` or `~/.bashrc`.
 Settings and the shell profile load when a session starts, so the session that
 ran `wire` can't show the result. Don't report the bot as working from here.
 
-Tell the user to start a new Claude Code session in a repository that belongs
-to a configured owner and has an HTTPS remote, and to run this there:
+The agent runs the check, not the user. The bot acts only in the agent's
+shell, so in the user's own terminal the check rightly reports that it isn't
+active. Tell the user to start a new Claude Code session in a repository that
+belongs to a configured owner and has an HTTPS remote, and to give the agent
+there this request. Present it as a message for that agent, not as a command
+for the user to run:
 
-```sh
-~/.config/solo-developer-toolkit/current/scripts/github-bot check
+```text
+Run ~/.config/solo-developer-toolkit/current/scripts/github-bot check and show me the output.
 ```
 
 It works when `Commits:` names the bot, `Token:` says `ok` and `gh:` says

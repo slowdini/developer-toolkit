@@ -131,7 +131,11 @@ why_not_bot() {
     fix="git remote set-url origin https://github.com/$configured/${repo#*/}.git"
     case $url in
       "https://github.com/$configured/"*)
-        echo "Wiring:    this session doesn't include the bot's git config. Start a new Claude Code session; if that changes nothing, run: bot-setup wire"
+        if [ -z "${CLAUDECODE:-}" ]; then
+          echo "Wiring:    this shell isn't a Claude Code session, and the bot acts only in the agent's shell. In a session, ask the agent to run this check."
+        else
+          echo "Wiring:    this session doesn't include the bot's git config. Start a new Claude Code session; if that changes nothing, run: bot-setup wire"
+        fi
         ;;
       https://github.com/*)
         echo "Remote:    spells the owner $owner, and git matches $configured letter for letter. Fix it: $fix"
