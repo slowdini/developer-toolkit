@@ -55,6 +55,36 @@ export function wiringEnv(sandbox: Sandbox, owner: string): Record<string, strin
   }
 }
 
+/** Where the profile's gh function looks for the shim. */
+export function shimPath(sandbox: Sandbox): string {
+  return join(configDir(sandbox), 'current', 'scripts', 'shims', 'gh')
+}
+
+/**
+ * The profile line an earlier version wrote. Both put the shim on PATH, and Claude Code
+ * takes a session's PATH from its own process, never from the profile.
+ */
+export function earlierShimLine(sandbox: Sandbox, version: string): string {
+  const shims = join(configDir(sandbox), 'current', 'scripts', 'shims')
+  const note = `${MARKER}: gh acts as the bot in bot repositories`
+  if (version === '0.1.0') {
+    return `if [ -n "\${CLAUDECODE:-}" ]; then PATH="${shims}:$PATH"; fi ${note}`
+  }
+  return `PATH="${shims}:$PATH" ${note}`
+}
+
+/**
+ * The gh function as it stands in the snapshot Claude Code builds from the profile. A
+ * zsh snapshot holds what `typeset -f` prints. A bash one holds the definition on a
+ * single line, quoted for `eval`.
+ */
+export function ghFunctionInSnapshotOf(shell: 'zsh' | 'bash', shim: string): string {
+  if (shell === 'zsh') {
+    return `gh () {\n\tif [ -x "${shim}" ]\n\tthen\n\t\t"${shim}" "$@"\n\telse\n\t\tcommand gh "$@"\n\tfi\n}\n`
+  }
+  return `eval $'gh () \\n{ \\n    if [ -x "${shim}" ]; then\\n        "${shim}" "$@";\\n    else\\n        command gh "$@";\\n    fi\\n}' > /dev/null 2>&1\n`
+}
+
 export function backups(dir: string, name: string): string[] {
   return readdirSync(dir).filter((entry) => entry.startsWith(`${name}.sdt-backup-`))
 }

@@ -1,7 +1,8 @@
 #!/bin/bash
-# Stands in front of gh on PATH, in every shell. In a repository that commits as the
-# bot, gh runs with the bot's token; everywhere else it runs untouched. Git commits as the
-# bot only in Claude Code sessions, so outside them every call passes straight through.
+# What the gh function in the user's shell profile runs. In a repository that commits as
+# the bot, gh runs with the bot's token; everywhere else it runs untouched. Git commits as
+# the bot only in Claude Code sessions, so outside them every call passes straight
+# through. It works the same when its folder is first on PATH.
 #
 # SDT_GH_AS_USER=1 skips the bot token, for the few calls that need the user's own
 # rights, such as changing repository settings.

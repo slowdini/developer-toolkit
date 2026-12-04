@@ -151,19 +151,69 @@ why_not_bot() {
   done
 }
 
-# Says whether gh calls go through the shim. Another gh ahead of it on PATH would run
-# as the user while git pushes as the bot.
+# Prints the snapshot the shell above this check was started from. Claude Code builds one
+# from the user's profile for each session and starts every command's shell with
+# `source SNAPSHOT`. Prints nothing when no shell above was started that way.
+session_snapshot() {
+  local pid=$$ args file depth=0
+  while [ "$depth" -lt 5 ]; do
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ') || return 0
+    case $pid in
+      '' | 0 | 1) return 0 ;;
+    esac
+    args=$(ps -ww -o args= -p "$pid" 2>/dev/null) || return 0
+    case $args in
+      *' -c source '*)
+        file=${args#* -c source }
+        case $file in
+          \'*) file=${file#\'} file=${file%%\'*} ;;
+          \"*) file=${file#\"} file=${file%%\"*} ;;
+          *) file=${file%% *} ;;
+        esac
+        [ ! -f "$file" ] || printf '%s\n' "$file"
+        return 0
+        ;;
+    esac
+    depth=$((depth + 1))
+  done
+}
+
+# Succeeds when snapshot $1 defines gh as the function `bot-setup wire` puts in the
+# profile, the shim that function runs is there, and no alias for gh stands in front of
+# the function. A zsh snapshot holds the function over several lines; a bash one holds
+# it on a single line, quoted for eval.
+snapshot_wraps_gh() {
+  local shim="$SDT_CONFIG_DIR/current/scripts/shims/gh" found
+  [ -x "$shim" ] || return 1
+  ! grep -qE '^alias (-- )?gh=' "$1" 2>/dev/null || return 1
+  found=$(
+    grep -A 8 '^gh ()' "$1" 2>/dev/null
+    grep "^eval \$'gh () " "$1" 2>/dev/null
+  ) || true
+  case $found in
+    *"\"$shim\" \"\$@\""*) return 0 ;;
+  esac
+  return 1
+}
+
+# Says whether gh calls go through the shim: by the function in the session's shell, or
+# with the shim first on PATH. Otherwise gh runs as the user while git pushes as the bot.
 gh_line() {
-  local first dir
+  local first dir snapshot
   first=$(command -v gh 2>/dev/null) || {
     echo "gh:        not on PATH"
     return
   }
+  snapshot=$(session_snapshot)
+  if [ -n "$snapshot" ] && snapshot_wraps_gh "$snapshot"; then
+    echo "gh:        through the shim, as ${APP_SLUG}[bot]"
+    return
+  fi
   dir=$(cd "$(dirname "$first")" 2>/dev/null && pwd -P) || dir=""
   if [ "${dir##*/}" = shims ] && [ -e "$dir/../github-bot" ]; then
     echo "gh:        through the shim, as ${APP_SLUG}[bot]"
   else
-    echo "gh:        $first comes first on PATH, ahead of the shim, so gh calls go out as you. Run bot-setup wire, then start a new Claude Code session."
+    echo "gh:        this shell runs $first without the bot's wrapper, so gh calls go out as you. Run bot-setup wire, then start a new Claude Code session."
   fi
 }
 

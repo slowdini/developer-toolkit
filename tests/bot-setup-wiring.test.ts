@@ -5,6 +5,7 @@ import { configDir, writeConfig } from './helpers/bot.ts'
 import {
   backups,
   botSetup,
+  earlierShimLine,
   gitconfigPath,
   includeKey,
   legacyDir,
@@ -12,6 +13,7 @@ import {
   profilePath,
   readSettings,
   settingsPath,
+  shimPath,
   writeLegacyInstall,
   writeSettings,
 } from './helpers/bot-setup.ts'
@@ -45,8 +47,8 @@ describe('wire', () => {
       GIT_CONFIG_VALUE_1: gitconfigPath(sandbox),
     })
     const profile = readFileSync(profilePath(sandbox), 'utf8')
-    expect(profile).toContain(`${configDir(sandbox)}/current/scripts/shims:$PATH`)
-    expect(profile).not.toContain('CLAUDECODE')
+    expect(profile).toContain(`gh() { if [ -x "${shimPath(sandbox)}" ]`)
+    expect(profile).not.toContain('PATH')
     expect(profile).toContain(MARKER)
     expect(result.stdout).toContain('new Claude Code session')
   })
@@ -129,36 +131,54 @@ describe('wire', () => {
     expect(existsSync(profilePath(sandbox))).toBe(false)
   })
 
-  // Claude Code reads the profile once, to build the shell its commands run in, and
-  // CLAUDECODE isn't set yet when it does. A line that waits for the variable never
-  // takes effect, and gh then runs as the user while git pushes as the bot.
-  test('the shim line puts the shim first on PATH whether or not CLAUDECODE is set', async () => {
+  // Claude Code builds the shell of each session from the profile, and keeps only the
+  // functions and aliases the profile defines: PATH comes from Claude Code's own
+  // process. A profile line that changes PATH never reaches a session, and gh then
+  // runs as the user while git pushes as the bot.
+  test('the gh function reaches a shell that keeps the functions of the profile and not its PATH', async () => {
     await botSetup(sandbox, ['wire'])
-    const script = `. '${profilePath(sandbox)}'; printf '%s' "$PATH"`
-    const shims = `${configDir(sandbox)}/current/scripts/shims`
+    mkdirSync(join(shimPath(sandbox), '..'), { recursive: true })
+    writeFileSync(shimPath(sandbox), '#!/bin/bash\necho "shim: $*"\n')
+    chmodSync(shimPath(sandbox), 0o755)
+    sandbox.stub('gh', 'echo "plain gh: $*"')
+    const snapshot = join(sandbox.root, 'snapshot.sh')
 
-    const withIt = await sandbox.run(['bash', '-c', script], { env: { CLAUDECODE: '1' } })
-    const without = await sandbox.run(['bash', '-c', script])
-
-    expect(withIt.stdout.split(':')[0]).toBe(shims)
-    expect(without.stdout.split(':')[0]).toBe(shims)
-  })
-
-  test('replaces the shim line of an earlier version, which waited for CLAUDECODE', async () => {
-    const shims = `${configDir(sandbox)}/current/scripts/shims`
-    const earlier = `if [ -n "\${CLAUDECODE:-}" ]; then PATH="${shims}:$PATH"; fi ${MARKER}: gh acts as the bot in bot repositories`
-    writeFileSync(profilePath(sandbox), `export EDITOR=vim\n${earlier}\n`)
-
-    const result = await botSetup(sandbox, ['wire'])
+    await sandbox.run(['bash', '-c', `. '${profilePath(sandbox)}'; declare -f > '${snapshot}'`])
+    const result = await sandbox.run(['bash', '-c', `. '${snapshot}'; gh pr list --limit 1`])
 
     expect(result.stderr).toBe('')
-    expect(result.code).toBe(0)
-    const profile = readFileSync(profilePath(sandbox), 'utf8')
-    expect(profile).toContain('export EDITOR=vim\n')
-    expect(profile).not.toContain('CLAUDECODE')
-    expect(profile.split('\n').filter((line) => line.includes(MARKER))).toHaveLength(1)
-    expect(result.stdout).toContain(`Added gh's shim to ${profilePath(sandbox)}`)
+    expect(result.stdout).toBe('shim: pr list --limit 1\n')
   })
+
+  test('the gh function runs plain gh when the plugin is gone', async () => {
+    await botSetup(sandbox, ['wire'])
+    sandbox.stub('gh', 'echo "plain gh: $*"')
+
+    const result = await sandbox.run(['bash', '-c', `. '${profilePath(sandbox)}'; gh pr list`])
+
+    expect(result.stderr).toBe('')
+    expect(result.stdout).toBe('plain gh: pr list\n')
+  })
+
+  test.each(['0.1.0', '0.1.1'])(
+    'replaces the shim line of %s, which only changed PATH',
+    async (version) => {
+      writeFileSync(
+        profilePath(sandbox),
+        `export EDITOR=vim\n${earlierShimLine(sandbox, version)}\n`,
+      )
+
+      const result = await botSetup(sandbox, ['wire'])
+
+      expect(result.stderr).toBe('')
+      expect(result.code).toBe(0)
+      const profile = readFileSync(profilePath(sandbox), 'utf8')
+      expect(profile).toContain('export EDITOR=vim\n')
+      expect(profile).not.toContain('PATH')
+      expect(profile.split('\n').filter((line) => line.includes(MARKER))).toHaveLength(1)
+      expect(result.stdout).toContain(`Added gh's shim to ${profilePath(sandbox)}`)
+    },
+  )
 
   test('unwire removes exactly what wire added', async () => {
     writeSettings(sandbox, {
