@@ -1,0 +1,160 @@
+#!/bin/bash
+# repo-audit: compares a GitHub repository with the toolkit's baseline. It only reads.
+#
+#   repo-audit [owner/repo]   print the findings as JSON (default: this repo's origin)
+#
+# The baseline has three layers: A, pull requests from the bot that the owner approves;
+# B, releases through a dev-to-main pull request; C, security settings. Each finding
+# says which layer it belongs to, whether it holds, and what would fix it.
+#
+# Most of what it reads is visible to admins only, so it runs gh as you, not as the bot.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SDT_PROGRAM="repo-audit"
+# shellcheck source-path=SCRIPTDIR source=lib/common.sh
+. "$HERE/lib/common.sh"
+
+# GETs $1 and prints the answer as JSON: the body, {"ok":true} for an empty one, or
+# {"error":STATUS} for an HTTP error. It never fails, so every answer can be recorded.
+get() {
+  local body status
+  if body=$(gh_user api "$1" 2>/dev/null); then
+    if [ -n "$body" ]; then printf '%s' "$body"; else printf '{"ok":true}'; fi
+  else
+    status=$(printf '%s' "$body" | jq -r '.status // empty' 2>/dev/null) || status=""
+    case $status in
+      '' | *[!0-9]*) status=0 ;;
+    esac
+    printf '{"error":%s}' "$status"
+  fi
+}
+
+is_error() {
+  case $1 in
+    '{"error":'*) return 0 ;;
+  esac
+  return 1
+}
+
+# Records JSON $2, or the text $2 with put_text, under key $1.
+put() {
+  printf '%s' "$2" | jq -c --arg key "$1" '{key: $key, value: .}' >>"$ANSWERS" \
+    || die "GitHub's answer for $1 isn't JSON"
+}
+put_text() {
+  printf '%s' "$2" | jq -Rs -c --arg key "$1" '{key: $key, value: .}' >>"$ANSWERS"
+}
+
+exists() {
+  ! is_error "$(get "repos/$repo/contents/$1?ref=$default")"
+}
+
+repo=${1:-}
+[ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
+valid_repo "$repo" || die "not a GitHub repository name: $repo"
+
+SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/sdt.XXXXXX") || die "couldn't make a temporary folder"
+trap 'rm -rf "$SCRATCH"' EXIT
+ANSWERS="$SCRATCH/answers"
+
+answer=$(get "repos/$repo")
+! is_error "$answer" \
+  || die "couldn't read $repo as you. Check that gh is signed in (gh auth status) and that the repository exists."
+default=$(printf '%s' "$answer" | jq -r '.default_branch // empty')
+[[ $default =~ ^[A-Za-z0-9._/-]+$ ]] || die "couldn't tell the default branch of $repo"
+put repo "$answer"
+put_text name "$repo"
+put_text today "${SDT_TODAY:-$(date +%Y-%m-%d)}"
+
+# --- Rules ---
+put rulesets "$(get "repos/$repo/rulesets?includes_parents=false&per_page=100")"
+rules_default=$(get "repos/$repo/rules/branches/$default")
+if [ "$default" = main ]; then
+  rules_main=$rules_default
+  put main_branch '{"name":"main"}'
+else
+  rules_main=$(get "repos/$repo/rules/branches/main")
+  put main_branch "$(get "repos/$repo/branches/main")"
+fi
+put rules_default "$rules_default"
+put rules_main "$rules_main"
+
+# The rulesets behind those rules, for their bypass lists.
+: >"$SCRATCH/details"
+printf '%s\n%s\n' "$rules_default" "$rules_main" \
+  | jq -r 'if type == "array" then .[].ruleset_id | select(type == "number") else empty end' \
+  | sort -u \
+  | while IFS= read -r id; do
+    get "repos/$repo/rulesets/$id" | jq -c --arg key "$id" '{key: $key, value: .}' >>"$SCRATCH/details"
+  done
+put ruleset_details "$(jq -s 'from_entries' "$SCRATCH/details")"
+
+: >"$SCRATCH/classic"
+for branch in "$default" main; do
+  get "repos/$repo/branches/$branch/protection" \
+    | jq -c --arg key "$branch" '{key: $key, value: .}' >>"$SCRATCH/classic"
+done
+put classic "$(jq -s 'from_entries' "$SCRATCH/classic")"
+
+# --- Workflows on the default branch ---
+: >"$SCRATCH/workflows"
+get "repos/$repo/contents/.github/workflows?ref=$default" \
+  | jq -r 'if type == "array" then .[] | select(.type == "file") | .name | select(test("^[A-Za-z0-9._-]+\\.ya?ml$")) else empty end' \
+  | head -n 30 \
+  | while IFS= read -r file; do
+    text=$(gh_user api "repos/$repo/contents/.github/workflows/$file?ref=$default" \
+      -H "Accept: application/vnd.github.raw" 2>/dev/null) || continue
+    printf '%s' "$text" | jq -Rs -c --arg key "$file" '{key: $key, value: .}' >>"$SCRATCH/workflows"
+  done
+put workflows "$(jq -s 'from_entries' "$SCRATCH/workflows")"
+
+# --- The release token ---
+put secrets "$(get "repos/$repo/actions/secrets?per_page=100")"
+put expires "$(get "repos/$repo/actions/variables/RELEASE_PR_TOKEN_EXPIRES")"
+
+# --- Security ---
+put alerts "$(get "repos/$repo/vulnerability-alerts")"
+put fixes "$(get "repos/$repo/automated-security-fixes")"
+put reporting "$(get "repos/$repo/private-vulnerability-reporting")"
+put workflow_permissions "$(get "repos/$repo/actions/permissions/workflow")"
+
+dependabot=false
+for file in .github/dependabot.yml .github/dependabot.yaml; do
+  if exists "$file"; then
+    dependabot=true
+    break
+  fi
+done
+put dependabot "$dependabot"
+
+policy=false
+for file in SECURITY.md .github/SECURITY.md docs/SECURITY.md; do
+  if exists "$file"; then
+    policy=true
+    break
+  fi
+done
+put policy "$policy"
+
+# --- This machine: the clone the audit runs in, and the bot ---
+remote=""
+if url=$(git remote get-url origin 2>/dev/null) && here=$(github_repo "$url") \
+  && [ "$(lower "$here")" = "$(lower "$repo")" ]; then
+  case $url in
+    https://github.com/*) remote=https ;;
+    *) remote=other ;;
+  esac
+fi
+put_text remote "$remote"
+
+app="" slug=""
+if [ -f "$SDT_CONFIG_DIR/config" ]; then
+  load_config
+  slug=$APP_SLUG
+  if "$HERE/github-bot" token "$repo" >/dev/null 2>&1; then app=true; else app=false; fi
+fi
+put_text app "$app"
+put_text app_slug "$slug"
+
+jq -s 'from_entries' "$ANSWERS" | jq -f "$HERE/lib/repo-audit.jq"

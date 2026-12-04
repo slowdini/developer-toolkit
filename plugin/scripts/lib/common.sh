@@ -77,6 +77,10 @@ file_mtime() {
 
 # --- Repositories ---
 
+# gh with your own sign-in instead of the bot's token, for what only an admin may read
+# or change. SDT_GH_AS_USER tells the shim to stand aside.
+gh_user() { SDT_GH_AS_USER=1 env -u GH_TOKEN gh "$@"; }
+
 valid_repo() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ ]]; }
 
 # Prints owner/repo for a github.com URL in any form git takes: HTTPS, with or without
