@@ -135,8 +135,9 @@ to a configured owner and has an HTTPS remote, and to run this there:
 ~/.config/solo-developer-toolkit/current/scripts/github-bot check
 ```
 
-It works when `Commits:` names the bot and `Token:` says `ok`. For any other
-output, or to explain the pieces, rotate the key or turn the bot off, read
+It works when `Commits:` names the bot, `Token:` says `ok` and `gh:` says
+`through the shim`. For any other output, or to explain the pieces, rotate the
+key or turn the bot off, read
 [how the bot fits together](references/how-it-fits.md).
 
 Each repository still needs its own rules before the user's approval can merge

@@ -41,6 +41,9 @@ valid_number() { [[ $1 =~ ^[0-9]+$ ]]; }
 valid_owner() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]]; }
 valid_service() { [[ $1 =~ ^[A-Za-z0-9._-]+$ ]]; }
 
+# Called with what is left of the arguments: option $1 has to be followed by its value.
+need() { [ $# -ge 2 ] || die "$1 needs a value"; }
+
 # Appends the owners in "$@" to OWNERS, skipping the ones already there.
 add_owners() {
   local owner
@@ -90,8 +93,10 @@ EOF
 	email = ${BOT_USER_ID}+${APP_SLUG}[bot]@users.noreply.github.com
 [credential "https://github.com"]
 	# An empty helper clears the list, so no other helper hands git your own token.
+	# quit=true ends git's search when github-bot fails or is missing. Without it git
+	# would go on to an askpass program, which answers with your own sign-in.
 	helper =
-	helper = "!'$SDT_CONFIG_DIR/current/scripts/github-bot' git-credential"
+	helper = "!f() { '$SDT_CONFIG_DIR/current/scripts/github-bot' git-credential \\"\$@\\" || echo quit=true; }; f"
 	useHttpPath = true
 EOF
 
@@ -104,11 +109,11 @@ configure() {
   local slug="" app_id="" user_id="" service="" owners=()
   while [ $# -gt 0 ]; do
     case $1 in
-      --slug) slug=${2:-}; shift 2 ;;
-      --app-id) app_id=${2:-}; shift 2 ;;
-      --bot-user-id) user_id=${2:-}; shift 2 ;;
-      --keychain-service) service=${2:-}; shift 2 ;;
-      --owner) owners+=("${2:-}"); shift 2 ;;
+      --slug) need "$@"; slug=$2; shift 2 ;;
+      --app-id) need "$@"; app_id=$2; shift 2 ;;
+      --bot-user-id) need "$@"; user_id=$2; shift 2 ;;
+      --keychain-service) need "$@"; service=$2; shift 2 ;;
+      --owner) need "$@"; owners+=("$2"); shift 2 ;;
       *) die "configure doesn't take $1" ;;
     esac
   done
@@ -151,7 +156,7 @@ wire() {
   local profile=""
   while [ $# -gt 0 ]; do
     case $1 in
-      --profile) profile=${2:-}; shift 2 ;;
+      --profile) need "$@"; profile=$2; shift 2 ;;
       *) die "wire doesn't take $1" ;;
     esac
   done
@@ -159,20 +164,23 @@ wire() {
   [ -n "$OWNERS" ] || die "no owners in $SDT_CONFIG_DIR/config; add one with: bot-setup configure --owner NAME"
   [ -n "$profile" ] || profile=$(default_profile)
 
+  use_scratch
+
   local current new owners_json
   current=$(settings_json)
   owners_json=$(jq -n --arg owners "$OWNERS" '$owners | split(" ") | map(select(. != ""))')
-  new=$(jq --argjson owners "$owners_json" --arg path "$GITCONFIG" "$JQ_GIT_ENV"'
+  new=$(printf '%s' "$current" | jq --argjson owners "$owners_json" --arg path "$GITCONFIG" "$JQ_GIT_ENV"'
     ($owners | map({key: include_key(.), value: $path})) as $want
-    | set_entries((entries | map(select(.key as $key | all($want[]; .key != $key)))) + $want)' \
-    <<<"$current")
+    | set_entries((entries | map(select(.key as $key | all($want[]; .key != $key)))) + $want)')
 
-  if write_settings "$new"; then
+  write_settings "$new"
+  if [ -n "$CHANGED" ]; then
     echo "Added the git include for $OWNERS to $SETTINGS"
   else
     echo "The git include for $OWNERS is already in $SETTINGS"
   fi
-  if ADD_SHIM_LINE=1 rewrite_profile "$profile" "$MARKER"; then
+  ADD_SHIM_LINE=1 rewrite_profile "$profile" "$MARKER"
+  if [ -n "$CHANGED" ]; then
     echo "Added gh's shim to $profile"
   else
     echo "gh's shim is already in $profile"
@@ -184,22 +192,24 @@ unwire() {
   local profile=""
   while [ $# -gt 0 ]; do
     case $1 in
-      --profile) profile=${2:-}; shift 2 ;;
+      --profile) need "$@"; profile=$2; shift 2 ;;
       *) die "unwire doesn't take $1" ;;
     esac
   done
   [ -n "$profile" ] || profile=$(default_profile)
 
+  use_scratch
+
   local current new
-  current=$(settings_json)
-  new=$(jq --arg path "$GITCONFIG" "$JQ_GIT_ENV"'
-    set_entries(entries | map(select(.value != $path)))' <<<"$current")
-  if [ -f "$SETTINGS" ] && write_settings "$new"; then
-    echo "Removed the git include from $SETTINGS"
+  if [ -f "$SETTINGS" ]; then
+    current=$(settings_json)
+    new=$(printf '%s' "$current" | jq --arg path "$GITCONFIG" "$JQ_GIT_ENV"'
+      set_entries(entries | map(select(.value != $path)))')
+    write_settings "$new"
+    [ -z "$CHANGED" ] || echo "Removed the git include from $SETTINGS"
   fi
-  if rewrite_profile "$profile" "$MARKER"; then
-    echo "Removed gh's shim from $profile"
-  fi
+  rewrite_profile "$profile" "$MARKER"
+  [ -z "$CHANGED" ] || echo "Removed gh's shim from $profile"
   echo "Claude Code sessions started from now on use your own identity everywhere."
 }
 
@@ -209,9 +219,9 @@ legacy_value() {
 }
 
 legacy_owners() {
-  [ -f "$SETTINGS" ] || return 0
-  jq -r --arg path "$LEGACY_DIR/bot.gitconfig" "$JQ_GIT_ENV"'owners_pointing_at($path) | join(" ")' \
-    "$SETTINGS" 2>/dev/null || true
+  read_settings 2>/dev/null \
+    | jq -r --arg path "$LEGACY_DIR/bot.gitconfig" "$JQ_GIT_ENV"'owners_pointing_at($path) | join(" ")' \
+      2>/dev/null || true
 }
 
 migrate() {
@@ -219,8 +229,8 @@ migrate() {
   while [ $# -gt 0 ]; do
     case $1 in
       --dry-run) dry_run=1; shift ;;
-      --profile) profile=${2:-}; shift 2 ;;
-      --owner) owners+=("${2:-}"); shift 2 ;;
+      --profile) need "$@"; profile=$2; shift 2 ;;
+      --owner) need "$@"; owners+=("$2"); shift 2 ;;
       *) die "migrate doesn't take $1" ;;
     esac
   done
@@ -246,25 +256,23 @@ migrate() {
     return
   fi
 
-  settings_json >/dev/null
+  use_scratch
+  local current new owners_json
+  current=$(settings_json)
   write_files
   echo "Imported the App $APP_SLUG (ID $APP_ID), working in: $OWNERS"
 
-  local current new owners_json
-  current=$(settings_json)
   owners_json=$(jq -n --arg owners "$OWNERS" '$owners | split(" ") | map(select(. != ""))')
-  new=$(jq --argjson owners "$owners_json" --arg path "$GITCONFIG" \
+  new=$(printf '%s' "$current" | jq --argjson owners "$owners_json" --arg path "$GITCONFIG" \
     --arg legacy "$LEGACY_DIR/bot.gitconfig" "$JQ_GIT_ENV"'
     ($owners | map({key: include_key(.), value: $path})) as $want
     | set_entries((entries
         | map(select(.value != $legacy))
-        | map(select(.key as $key | all($want[]; .key != $key)))) + $want)' <<<"$current")
-  if write_settings "$new"; then
-    echo "Pointed the git include in $SETTINGS at $GITCONFIG"
-  fi
-  if ADD_SHIM_LINE=1 rewrite_profile "$profile" "$MARKER" ".claude/github-bot/"; then
-    echo "Replaced the older gh wrapper in $profile with gh's shim"
-  fi
+        | map(select(.key as $key | all($want[]; .key != $key)))) + $want)')
+  write_settings "$new"
+  [ -z "$CHANGED" ] || echo "Pointed the git include in $SETTINGS at $GITCONFIG"
+  ADD_SHIM_LINE=1 rewrite_profile "$profile" "$MARKER" ".claude/github-bot/"
+  [ -z "$CHANGED" ] || echo "Replaced the older gh wrapper in $profile with gh's shim"
 
   cat <<EOF
 
@@ -281,10 +289,10 @@ create_app() {
   local name="" org="" service="claude-github-bot" owners=()
   while [ $# -gt 0 ]; do
     case $1 in
-      --name) name=${2:-}; shift 2 ;;
-      --org) org=${2:-}; shift 2 ;;
-      --keychain-service) service=${2:-}; shift 2 ;;
-      --owner) owners+=("${2:-}"); shift 2 ;;
+      --name) need "$@"; name=$2; shift 2 ;;
+      --org) need "$@"; org=$2; shift 2 ;;
+      --keychain-service) need "$@"; service=$2; shift 2 ;;
+      --owner) need "$@"; owners+=("$2"); shift 2 ;;
       *) die "create-app doesn't take $1" ;;
     esac
   done
@@ -296,27 +304,36 @@ create_app() {
   command -v python3 >/dev/null \
     || die "create-app needs python3. The set-up-github-bot skill has the steps for registering the App by hand."
   keystore_require
+  KEYCHAIN_SERVICE=$service
+  # A key that is already there belongs to another App, such as an older install's.
+  ! keystore_has \
+    || die "the key store already holds a key under $service. Pass --keychain-service NAME to keep the new App's key beside it, or run bot-setup migrate or configure for the App that key belongs to."
 
-  local code conversion owner
+  local code conversion owner pem
   code=$(python3 "$HERE/lib/app-manifest-server.py" --name "$name" \
     --homepage "https://github.com/${org:+$org/}" ${org:+--org "$org"}) \
     || die "the App wasn't registered"
-  # The response holds the private key, so it is never printed or written to a file.
+  [[ $code =~ ^[A-Za-z0-9_-]+$ ]] || die "the registration code doesn't look like one GitHub sends"
+  # The response holds the private key. It stays in memory and goes through pipes only:
+  # it is never printed, and bash would back a here-string with a temporary file.
   conversion=$(curl -fsS -X POST -H "Accept: application/vnd.github+json" \
     "$API/app-manifests/$code/conversions") \
     || die "GitHub didn't accept the registration code"
 
-  APP_SLUG=$(jq -er .slug <<<"$conversion") || die "GitHub's answer had no App slug"
-  APP_ID=$(jq -er .id <<<"$conversion") || die "GitHub's answer had no App ID"
-  owner=$(jq -er .owner.login <<<"$conversion") || die "GitHub's answer had no owner"
-  KEYCHAIN_SERVICE=$service
-  jq -er .pem <<<"$conversion" | openssl base64 -A | keystore_put
+  APP_SLUG=$(printf '%s' "$conversion" | jq -er .slug) || die "GitHub's answer had no App slug"
+  APP_ID=$(printf '%s' "$conversion" | jq -er .id) || die "GitHub's answer had no App ID"
+  owner=$(printf '%s' "$conversion" | jq -er .owner.login) || die "GitHub's answer had no owner"
+  pem=$(printf '%s' "$conversion" \
+    | jq -er '.pem | select(type == "string" and startswith("-----BEGIN "))') \
+    || die "GitHub's answer had no private key"
   conversion=""
+  printf '%s\n' "$pem" | openssl base64 -A | keystore_put
+  pem=""
 
   OWNERS=""
   if [ ${#owners[@]} -eq 0 ]; then add_owners "$owner"; else add_owners "${owners[@]}"; fi
   BOT_USER_ID=$(bot_user_id "$APP_SLUG") \
-    || die "the App is registered and its key is stored, but the user ID of ${APP_SLUG}[bot] couldn't be looked up. Run: bot-setup configure --slug $APP_SLUG --app-id $APP_ID --owner $owner"
+    || die "the App is registered and its key is stored, but the user ID of ${APP_SLUG}[bot] couldn't be looked up. Run: bot-setup configure --slug $APP_SLUG --app-id $APP_ID --owner $owner --keychain-service $KEYCHAIN_SERVICE"
   write_files
 
   cat <<EOF
@@ -345,13 +362,11 @@ status() {
   done
   ! command -v python3 >/dev/null || python=true
 
-  local settings='{}' settings_valid=true wired_profile="" legacy_profile="" file
-  if [ -f "$SETTINGS" ]; then
-    settings=$(jq . "$SETTINGS" 2>/dev/null) || {
-      settings='{}'
-      settings_valid=false
-    }
-  fi
+  local settings settings_valid=true wired_profile="" legacy_profile="" file
+  settings=$(read_settings) || {
+    settings='{}'
+    settings_valid=false
+  }
   for file in "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile"; do
     [ -f "$file" ] || continue
     [ -n "$wired_profile" ] || ! grep -qF -- "$MARKER" "$file" || wired_profile=$file

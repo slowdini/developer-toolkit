@@ -2,7 +2,7 @@
 // stubbed Keychain, and a stubbed GitHub API.
 
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Sandbox } from './sandbox.ts'
 
@@ -48,7 +48,10 @@ export function writeConfig(sandbox: Sandbox, overrides: Record<string, string> 
   writeFileSync(join(configDir(sandbox), 'config'), `${lines.join('\n')}\n`)
 }
 
-/** A Keychain that holds whatever is in keyFile(), and stores what add-generic-password is given. */
+/**
+ * A Keychain that holds whatever is in keyFile(), and stores what add-generic-password is
+ * given. Like the real tool, it takes its command as arguments or, with -i, on stdin.
+ */
 export function stubKeychain(sandbox: Sandbox, options: { withKey?: boolean } = {}): void {
   const file = keyFile(sandbox)
   if (options.withKey ?? true) {
@@ -56,7 +59,8 @@ export function stubKeychain(sandbox: Sandbox, options: { withKey?: boolean } = 
   }
   sandbox.stub(
     'security',
-    `case "$1" in
+    `if [ "$1" = -i ]; then IFS= read -r line; set -- $line; fi
+case "$1" in
   find-generic-password)
     [ -f '${file}' ] || exit 44
     for arg in "$@"; do [ "$arg" = -w ] && cat '${file}'; done
@@ -72,12 +76,39 @@ exit 1`,
   )
 }
 
-/** A GitHub API where the App is installed on every repository and tokens are always issued. */
+function curlHeadersFile(sandbox: Sandbox): string {
+  return join(sandbox.root, 'curl-headers')
+}
+
+/** The bearer tokens the stubbed GitHub API was sent, oldest first. */
+export function bearerTokens(sandbox: Sandbox): string[] {
+  const file = curlHeadersFile(sandbox)
+  if (!existsSync(file)) return []
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .filter((line) => line.startsWith('Authorization: Bearer '))
+    .map((line) => line.replace('Authorization: Bearer ', ''))
+}
+
+/**
+ * A GitHub API where the App is installed on every repository and tokens are always
+ * issued. Like GitHub, it turns away a request without a bearer token; it reads the
+ * token from the headers curl is given on stdin (-H @-).
+ */
 export function stubGitHubApi(sandbox: Sandbox, options: { installed?: boolean } = {}): void {
   const installation = (options.installed ?? true) ? `echo '{"id":77}'` : 'exit 22'
   sandbox.stub(
     'curl',
-    `for arg in "$@"; do url=$arg; done
+    `headers=""
+for arg in "$@"; do
+  url=$arg
+  if [ "$arg" = "@-" ]; then headers=$(cat); fi
+done
+printf '%s\\n' "$headers" >> '${curlHeadersFile(sandbox)}'
+case "$headers" in
+  "Authorization: Bearer "?*) ;;
+  *) echo "curl stub: no bearer token on stdin" >&2; exit 22 ;;
+esac
 case "$url" in
   */repos/*/installation) ${installation} ;;
   */app/installations/77/access_tokens) echo '{"token":"${BOT.token}"}' ;;

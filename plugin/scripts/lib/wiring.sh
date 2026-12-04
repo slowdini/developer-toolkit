@@ -3,6 +3,11 @@
 # settings and the shell profile. Source it; don't run it.
 #
 # It expects SETTINGS, MARKER, STAMP and SDT_CONFIG_DIR to be set, and die from common.sh.
+#
+# The functions that write report through CHANGED instead of their exit status: it is
+# 1 after a write and empty when the file already said the same. Call them as plain
+# statements, never in an `if`. Bash switches `set -e` off for everything a condition
+# runs, and a write that failed would then be reported as done.
 
 # jq helpers for the GIT_CONFIG_* entries in the settings' env block. Git reads them as
 # a numbered list, so adding or removing one means renumbering the rest.
@@ -26,44 +31,60 @@ def owner_of:
 def owners_pointing_at($path): [entries[] | select(.value == $path) | .key | owner_of];
 '
 
+CHANGED=""
+SCRATCH=""
 
-backup() {
-  [ -f "$1" ] || return 0
-  cp -p "$1" "$1.sdt-backup-$STAMP"
+# Makes a private folder for the files being built, and removes it when the script
+# ends, however it ends. The settings can hold the user's own secrets.
+use_scratch() {
+  SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/sdt.XXXXXX") || die "couldn't make a temporary folder"
+  trap 'rm -rf "$SCRATCH"' EXIT
 }
 
-# Replaces file $1 with file $2 when they differ, keeping a backup. Writes through a
-# symlink rather than replacing it, since dotfiles are often links into another folder.
+# Replaces file $1 with file $2 when they differ, keeping a copy of the old one. Writes
+# through a symlink rather than replacing it, since dotfiles are often links into
+# another folder.
 replace_file() {
-  local file=$1 new=$2
+  local file=$1 new=$2 backup=""
+  CHANGED=""
   if [ -f "$file" ] && cmp -s "$file" "$new"; then
-    rm -f "$new"
-    return 1
+    return 0
   fi
-  backup "$file"
-  mkdir -p "$(dirname "$file")"
-  cat "$new" >"$file"
-  rm -f "$new"
+  if [ -f "$file" ]; then
+    backup="$file.sdt-backup-$STAMP"
+    cp -p "$file" "$backup" || die "couldn't back up $file, so it was left alone"
+  fi
+  mkdir -p "$(dirname "$file")" || die "couldn't make the folder for $file"
+  cat "$new" >"$file" \
+    || die "couldn't write $file${backup:+. A copy from before this run is at $backup}"
+  CHANGED=1
+}
+
+# Prints the settings as JSON. An empty or missing file counts as no settings; it fails
+# for a file that holds anything but a JSON object.
+read_settings() {
+  if [ ! -s "$SETTINGS" ]; then
+    echo '{}'
+    return 0
+  fi
+  jq -e 'if type == "object" then . else empty end' "$SETTINGS" 2>/dev/null
 }
 
 settings_json() {
-  if [ -f "$SETTINGS" ]; then
-    jq . "$SETTINGS" 2>/dev/null || die "$SETTINGS isn't valid JSON, so it was left alone"
-  else
-    echo '{}'
-  fi
+  read_settings || die "$SETTINGS isn't a JSON object, so it was left alone"
 }
 
-# Writes the settings in $1 unless they say the same as the file already does.
+# Writes the settings in $1 unless the file already says the same.
 write_settings() {
-  local new=$1 current tmp
-  current=$(settings_json)
-  if [ "$(jq -S -c . <<<"$current")" = "$(jq -S -c . <<<"$new")" ] && [ -f "$SETTINGS" ]; then
-    return 1
+  local new=$1 current
+  CHANGED=""
+  current=$(settings_json) || exit 1
+  if [ -f "$SETTINGS" ] \
+    && [ "$(printf '%s' "$current" | jq -S -c .)" = "$(printf '%s' "$new" | jq -S -c .)" ]; then
+    return 0
   fi
-  tmp=$(mktemp "${TMPDIR:-/tmp}/sdt.XXXXXX")
-  jq . <<<"$new" >"$tmp"
-  replace_file "$SETTINGS" "$tmp"
+  printf '%s' "$new" | jq . >"$SCRATCH/settings" || die "couldn't build the new settings"
+  replace_file "$SETTINGS" "$SCRATCH/settings"
 }
 
 default_profile() {
@@ -83,22 +104,28 @@ profile_line() {
 # Rewrites profile $1: drops the lines holding any of the remaining arguments, then
 # appends the shim line when ADD_SHIM_LINE is set.
 rewrite_profile() {
-  local file=$1 tmp pattern
+  local file=$1 new="$SCRATCH/profile" pattern
   shift
-  tmp=$(mktemp "${TMPDIR:-/tmp}/sdt.XXXXXX")
+  CHANGED=""
+  : >"$new" || die "couldn't write in the temporary folder"
   if [ -f "$file" ]; then
-    cat "$file" >"$tmp"
+    cat "$file" >"$new" || die "couldn't read $file"
     for pattern in "$@"; do
-      { grep -vF -- "$pattern" "$tmp" || true; } >"$tmp.next"
-      mv "$tmp.next" "$tmp"
+      # A file without the pattern is left byte for byte as it is: grep would add a
+      # newline to a last line that has none.
+      grep -qF -- "$pattern" "$new" || continue
+      # grep exits 1 when it drops every line, which is not a failure here.
+      grep -vF -- "$pattern" "$new" >"$new.next" || [ $? -eq 1 ] || die "couldn't read $file"
+      mv "$new.next" "$new" || die "couldn't write in the temporary folder"
     done
-    # A last line without a newline would swallow the line added below.
-    [ -z "$(tail -c 1 "$tmp")" ] || echo >>"$tmp"
   fi
-  [ -z "${ADD_SHIM_LINE:-}" ] || profile_line >>"$tmp"
-  if [ ! -f "$file" ] && [ ! -s "$tmp" ]; then
-    rm -f "$tmp"
-    return 1
+  if [ -n "${ADD_SHIM_LINE:-}" ]; then
+    # A last line without a newline would swallow the line added here.
+    [ ! -s "$new" ] || [ -z "$(tail -c 1 "$new")" ] || echo >>"$new"
+    profile_line >>"$new"
   fi
-  replace_file "$file" "$tmp"
+  if [ ! -f "$file" ] && [ ! -s "$new" ]; then
+    return 0
+  fi
+  replace_file "$file" "$new"
 }

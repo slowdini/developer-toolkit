@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdirSync, symlinkSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BOT, initRepo, PLUGIN, SCRIPTS, setUpBot, stubGitHubApi } from './helpers/bot.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
@@ -101,6 +101,52 @@ test('skips itself when it is reached through a symlinked folder', async () => {
 
   expect(result.stdout).toBe(`token=${BOT.token}\n`)
   expect(sandbox.calls('gh')).toEqual([['pr', 'view']])
+})
+
+test('works when it is reached through a symlink to the file itself', async () => {
+  const links = join(sandbox.root, 'links')
+  mkdirSync(links)
+  symlinkSync(join(SHIMS, 'gh'), join(links, 'gh'))
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+
+  const result = await sandbox.run(['bash', '-c', 'gh pr view'], {
+    cwd: repo,
+    env: pathWith(links),
+  })
+
+  expect(result.stderr).toBe('')
+  expect(result.stdout).toBe(`token=${BOT.token}\n`)
+})
+
+test('skips another copy of itself further along PATH instead of handing the call back and forth', async () => {
+  const copy = join(sandbox.root, 'copy', 'scripts')
+  cpSync(SCRIPTS, copy, { recursive: true })
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+
+  const result = await sandbox.run(['bash', '-c', 'gh pr list'], {
+    cwd: repo,
+    env: { PATH: `${SHIMS}:${join(copy, 'shims')}:${sandbox.bin}:/usr/bin:/bin` },
+  })
+
+  expect(result.stdout).toBe(`token=${BOT.token}\n`)
+  expect(sandbox.calls('gh')).toEqual([['pr', 'list']])
+})
+
+test('fails instead of running gh with an empty token', async () => {
+  // A copy of the shim next to a github-bot that prints nothing and reports success.
+  const fake = join(sandbox.root, 'fake', 'scripts')
+  cpSync(SHIMS, join(fake, 'shims'), { recursive: true })
+  writeFileSync(join(fake, 'github-bot'), '#!/bin/bash\nexit 0\n')
+  chmodSync(join(fake, 'github-bot'), 0o755)
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+
+  const result = await sandbox.run(['bash', '-c', 'gh pr create'], {
+    cwd: repo,
+    env: pathWith(join(fake, 'shims')),
+  })
+
+  expect(result.code).toBe(1)
+  expect(sandbox.calls('gh')).toEqual([])
 })
 
 test('says so when there is no gh behind it', async () => {

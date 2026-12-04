@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { configDir, writeConfig } from './helpers/bot.ts'
 import {
@@ -115,7 +115,7 @@ describe('wire', () => {
     const result = await botSetup(sandbox, ['wire'])
 
     expect(result.code).toBe(1)
-    expect(result.stderr).toContain("isn't valid JSON")
+    expect(result.stderr).toContain("isn't a JSON object")
     expect(readFileSync(settingsPath(sandbox), 'utf8')).toBe('{ not json')
     expect(existsSync(profilePath(sandbox))).toBe(false)
   })
@@ -235,5 +235,111 @@ describe('migrate', () => {
 
     expect(result.code).toBe(1)
     expect(result.stderr).toContain('no older install')
+  })
+})
+
+describe('settings in an unusual state', () => {
+  beforeEach(() => {
+    writeConfig(sandbox)
+    mkdirSync(join(sandbox.home, '.claude'), { recursive: true })
+  })
+
+  test('wire treats an empty settings file as one with no settings', async () => {
+    writeFileSync(settingsPath(sandbox), '')
+
+    const result = await botSetup(sandbox, ['wire'])
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('Added the git include for acme')
+    expect(readSettings(sandbox).env?.GIT_CONFIG_KEY_0).toBe(includeKey('acme'))
+  })
+
+  test('wire leaves a settings file that holds something other than an object untouched', async () => {
+    writeFileSync(settingsPath(sandbox), '[1, 2]')
+
+    const result = await botSetup(sandbox, ['wire'])
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain("isn't a JSON object")
+    expect(readFileSync(settingsPath(sandbox), 'utf8')).toBe('[1, 2]')
+  })
+
+  test('unwire leaves a profile that never had the shim line exactly as it was', async () => {
+    writeFileSync(profilePath(sandbox), 'export EDITOR=vim')
+
+    const result = await botSetup(sandbox, ['unwire'])
+
+    expect(result.code).toBe(0)
+    expect(readFileSync(profilePath(sandbox), 'utf8')).toBe('export EDITOR=vim')
+    expect(backups(sandbox.home, '.zshrc')).toEqual([])
+    expect(result.stdout).not.toContain("Removed gh's shim")
+  })
+})
+
+describe('a write that fails', () => {
+  beforeEach(() => {
+    writeConfig(sandbox)
+  })
+
+  function temporaryFiles(): string[] {
+    return readdirSync(join(sandbox.root, 'tmp')).filter((entry) => entry.startsWith('sdt.'))
+  }
+
+  test('wire fails, and claims nothing, when the profile cannot be written', async () => {
+    writeFileSync(profilePath(sandbox), 'export EDITOR=vim\n')
+    chmodSync(profilePath(sandbox), 0o444)
+
+    const result = await botSetup(sandbox, ['wire'])
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain(`couldn't write ${profilePath(sandbox)}`)
+    expect(result.stdout).not.toContain("Added gh's shim")
+    expect(result.stdout).not.toContain('new Claude Code session')
+    expect(readFileSync(profilePath(sandbox), 'utf8')).toBe('export EDITOR=vim\n')
+    expect(temporaryFiles()).toEqual([])
+  })
+
+  test('wire fails, and claims nothing, when the settings cannot be written', async () => {
+    writeSettings(sandbox, { model: 'opus' })
+    chmodSync(settingsPath(sandbox), 0o444)
+
+    const result = await botSetup(sandbox, ['wire'])
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain(`couldn't write ${settingsPath(sandbox)}`)
+    expect(result.stdout).not.toContain('Added the git include')
+    expect(readSettings(sandbox)).toEqual({ model: 'opus' })
+    expect(existsSync(profilePath(sandbox))).toBe(false)
+  })
+
+  test('unwire fails, and claims nothing, when the profile cannot be written', async () => {
+    await botSetup(sandbox, ['wire'])
+    chmodSync(profilePath(sandbox), 0o444)
+
+    const result = await botSetup(sandbox, ['unwire'])
+
+    expect(result.code).toBe(1)
+    expect(result.stdout).not.toContain("Removed gh's shim")
+    expect(readFileSync(profilePath(sandbox), 'utf8')).toContain(MARKER)
+  })
+
+  test('migrate fails, and claims nothing, when the profile cannot be written', async () => {
+    writeLegacyInstall(sandbox)
+    chmodSync(profilePath(sandbox), 0o444)
+
+    const result = await botSetup(sandbox, ['migrate'])
+
+    expect(result.code).toBe(1)
+    expect(result.stdout).not.toContain('Replaced the older gh wrapper')
+    expect(result.stdout).not.toContain('Left to do by hand')
+  })
+
+  test('a run that succeeds leaves no temporary files behind either', async () => {
+    writeSettings(sandbox, { model: 'opus' })
+
+    await botSetup(sandbox, ['wire'])
+    await botSetup(sandbox, ['unwire'])
+
+    expect(temporaryFiles()).toEqual([])
   })
 })

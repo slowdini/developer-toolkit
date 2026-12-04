@@ -52,10 +52,16 @@ keystore_get() {
 
 # Stores the base64-encoded key it reads from stdin, replacing any earlier one.
 keystore_put() {
-  local value
+  local value line
   value=$(cat)
   [ -n "$value" ] || die "no key to store"
-  security add-generic-password -U -s "$KEYCHAIN_SERVICE" -a private-key -w "$value"
+  # The key goes to security on stdin, because a command line can be read by every user
+  # on the machine. security reads at most 4095 characters of a line and stores a
+  # cut-off key without complaint, so a longer line is refused here.
+  line="add-generic-password -U -s $KEYCHAIN_SERVICE -a private-key -w $value"
+  [ ${#line} -le 4000 ] || die "the key is too long to hand to the Keychain safely"
+  printf '%s\n' "$line" | security -i >/dev/null || die "the key store didn't take the key"
+  [ "$(keystore_get)" = "$value" ] || die "the key store didn't keep the key intact"
 }
 
 # --- Platform differences ---
@@ -71,17 +77,26 @@ file_mtime() {
 
 # --- Repositories ---
 
-# owner/repo of the current directory's origin remote, for an HTTPS or an SSH URL.
+valid_repo() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ ]]; }
+
+# Prints owner/repo for a github.com URL in any form git takes: HTTPS, with or without
+# a user name, scp-style SSH, or ssh://. Fails for anything else.
+github_repo() {
+  local re='^(https?://|ssh://|git://)?([^@/]*@)?github\.com(:[0-9]+)?[:/]([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+)/?$'
+  [[ $1 =~ $re ]] || return 1
+  local name=${BASH_REMATCH[5]}
+  printf '%s/%s' "${BASH_REMATCH[4]}" "${name%.git}"
+}
+
+# owner/repo of the current directory's origin remote.
 repo_from_cwd() {
   local url
   url=$(git remote get-url origin 2>/dev/null) \
     || die "not in a git repository with an origin remote"
-  url=${url%.git}
-  url=${url#https://github.com/}
-  url=${url#ssh://git@github.com/}
-  url=${url#git@github.com:}
-  printf '%s' "$url"
+  github_repo "$url" || die "the origin remote isn't a github.com repository"
 }
+
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 # True when git in the current directory commits as a GitHub App bot.
 commits_as_bot() {

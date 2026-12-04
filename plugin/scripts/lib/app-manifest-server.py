@@ -13,6 +13,7 @@ import argparse
 import html
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -66,6 +67,9 @@ def main():
     result = {}
 
     class Handler(BaseHTTPRequestHandler):
+        # A connection that sends nothing must not hold the server past its deadline.
+        timeout = 2
+
         def log_message(self, *_):
             pass
 
@@ -78,9 +82,16 @@ def main():
             self.wfile.write(data)
 
         def do_GET(self):
+            port = self.server.server_address[1]
+            # The page carries the state, so it is served only to a browser that asked
+            # for this address. A page on another site that resolves its own name to
+            # 127.0.0.1 sends that name here.
+            if self.headers.get("Host", "") not in ("127.0.0.1:%d" % port, "localhost:%d" % port):
+                self.respond(403, "This server only answers on 127.0.0.1.")
+                return
             url = urlparse(self.path)
             if url.path == "/":
-                base = "http://127.0.0.1:%d" % self.server.server_address[1]
+                base = "http://127.0.0.1:%d" % port
                 manifest = {
                     "name": args.name,
                     "url": args.homepage,
@@ -108,7 +119,9 @@ def main():
             elif url.path == "/callback":
                 query = parse_qs(url.query)
                 code = query.get("code", [""])[0]
-                if query.get("state", [""])[0] != state or not code:
+                same_state = secrets.compare_digest(query.get("state", [""])[0], state)
+                # The code goes into a URL next, so only the form GitHub sends is taken.
+                if not same_state or not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", code):
                     self.respond(400, "This request didn't come from the registration that was started.")
                     return
                 result["code"] = code

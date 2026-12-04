@@ -30,7 +30,16 @@ bot=$(git -C "$cwd" config user.name 2>/dev/null)
 bot=$(printf '%s' "$bot" | tr -cd 'A-Za-z0-9_.[]-')
 [ -n "$bot" ] || bot="a GitHub App bot"
 
-context="This repository commits as $bot (solo-developer-toolkit). Commits, pushes and \`gh\` calls in this shell already go through the bot, so leave git identity and tokens alone. After opening a pull request here, turn on auto-merge so the owner's approval merges it: \`gh pr merge --auto --merge <number>\`. Use \`gh\` in the shell for that. Don't use the desktop app's own pull request, merge or auto-merge controls: they act as the owner, who then can't approve the pull request."
+# The path goes into a command the agent runs and into JSON: ~ keeps it short and free
+# of the user's name, and the escapes keep the JSON valid whatever the folder is called.
+shown=$config_dir
+case $config_dir in
+  "$HOME"/*) shown="~${config_dir#"$HOME"}" ;;
+esac
+shown=${shown//\\/\\\\}
+shown=${shown//\"/\\\"}
+
+context="This repository commits as $bot. In this shell, commits, pushes and \`gh\` calls go out as the bot, so leave git identity and tokens alone. Before opening a pull request, run \`$shown/current/scripts/github-bot check\` once per session: it confirms that git and \`gh\` both act as the bot. After opening one, turn on auto-merge so the owner's approval merges it: \`gh pr merge --auto --merge <number>\`. Don't use the desktop app's own pull request, merge or auto-merge controls: they act as the owner, who then can't approve the pull request."
 
 printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$context"
 exit 0

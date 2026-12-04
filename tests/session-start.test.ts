@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readlinkSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { configDir, initRepo, PLUGIN, writeConfig } from './helpers/bot.ts'
 import { createSandbox, type RunResult, type Sandbox } from './helpers/sandbox.ts'
@@ -44,7 +44,25 @@ test('tells the agent how pull requests work in a repository that commits as the
   expect(context).toContain('test-bot[bot]')
   expect(context).toContain('gh pr merge --auto --merge')
   expect(context).toContain("desktop app's own pull request")
+  expect(context).toContain('`~/.config/solo-developer-toolkit/current/scripts/github-bot check`')
   expect(context.length).toBeLessThan(800)
+})
+
+test('still prints valid JSON when the config folder has a quote and a backslash in its name', async () => {
+  const odd = join(sandbox.root, 'odd "dir\\')
+  mkdirSync(odd, { recursive: true })
+  writeFileSync(join(odd, 'config'), 'APP_SLUG=test-bot\n')
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+
+  const result = await sandbox.run([HOOK], {
+    cwd: repo,
+    stdin: JSON.stringify({ cwd: repo }),
+    env: { SDT_CONFIG_DIR: odd },
+  })
+
+  expect(result.code).toBe(0)
+  const context: string = JSON.parse(result.stdout).hookSpecificOutput.additionalContext
+  expect(context).toContain(`${odd}/current/scripts/github-bot check`)
 })
 
 test('uses the session directory from its input, not the directory it runs in', async () => {

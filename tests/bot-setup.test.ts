@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { get } from 'node:http'
+import { connect } from 'node:net'
 import { join } from 'node:path'
 import {
   BOT,
@@ -7,6 +16,7 @@ import {
   keyFile,
   PLUGIN,
   PRIVATE_KEY_PEM,
+  SCRIPTS,
   setUpBot,
   stubKeychain,
   writeConfig,
@@ -95,6 +105,13 @@ describe('configure', () => {
     expect(existsSync(join(configDir(sandbox), 'config'))).toBe(false)
   })
 
+  test('says which option is missing its value', async () => {
+    const result = await botSetup(sandbox, [...CONFIGURE, '--owner'])
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('--owner needs a value')
+  })
+
   test('says what is missing on a first run without the App details', async () => {
     const result = await botSetup(sandbox, ['configure', '--owner', 'acme'])
 
@@ -115,10 +132,57 @@ describe('store-key', () => {
     expect(result.code).toBe(0)
     const stored = readFileSync(keyFile(sandbox), 'utf8').trim()
     expect(Buffer.from(stored, 'base64').toString()).toBe(PRIVATE_KEY_PEM)
-    const call = sandbox.calls('security').find((args) => args[0] === 'add-generic-password')
-    expect(call).toContain(BOT.service)
     expect(result.stdout).not.toContain('PRIVATE KEY')
     expect(result.stdout).toContain(pem)
+  })
+
+  test("keeps the key off the Keychain tool's command line, where other users could read it", async () => {
+    writeConfig(sandbox)
+    stubKeychain(sandbox, { withKey: false })
+    const pem = join(sandbox.home, 'downloaded.pem')
+    writeFileSync(pem, PRIVATE_KEY_PEM)
+
+    await botSetup(sandbox, ['store-key', pem])
+
+    const stored = readFileSync(keyFile(sandbox), 'utf8').trim()
+    const argv = sandbox.calls('security').flat().join(' ')
+    expect(stored.length).toBeGreaterThan(1000)
+    expect(argv).not.toContain(stored.slice(0, 40))
+    expect(argv).not.toContain('add-generic-password')
+  })
+
+  test('refuses a key too long for the Keychain tool to store whole', async () => {
+    writeConfig(sandbox)
+    stubKeychain(sandbox, { withKey: false })
+    const pem = join(sandbox.home, 'long.pem')
+    writeFileSync(
+      pem,
+      `-----BEGIN RSA PRIVATE KEY-----\n${'A'.repeat(4000)}\n-----END RSA PRIVATE KEY-----\n`,
+    )
+
+    const result = await botSetup(sandbox, ['store-key', pem])
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('too long')
+    expect(existsSync(keyFile(sandbox))).toBe(false)
+    expect(result.stdout).not.toContain('Stored the key')
+  })
+
+  test('fails when the key store does not hand the same key back', async () => {
+    writeConfig(sandbox)
+    sandbox.stub(
+      'security',
+      `if [ "$1" = -i ]; then cat >/dev/null; exit 0; fi
+[ "$1" = find-generic-password ] && echo something-else`,
+    )
+    const pem = join(sandbox.home, 'downloaded.pem')
+    writeFileSync(pem, PRIVATE_KEY_PEM)
+
+    const result = await botSetup(sandbox, ['store-key', pem])
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain("didn't keep the key intact")
+    expect(result.stdout).not.toContain('Stored the key')
   })
 
   test('refuses a file that is not a private key', async () => {
@@ -203,25 +267,80 @@ describe('status', () => {
   })
 
   test('lists the programs it needs and cannot find', async () => {
-    const result = await sandbox.run(['/bin/bash', BOT_SETUP, 'status'], {
-      env: { PATH: `${sandbox.bin}:/usr/bin:/bin` },
-    })
+    // A PATH that holds what status itself runs, and none of gh, openssl, curl or python3.
+    const only = join(sandbox.root, 'only')
+    mkdirSync(only)
+    const needed = ['basename', 'cat', 'date', 'dirname', 'git', 'grep', 'head', 'jq', 'readlink']
+    for (const tool of [...needed, 'sed', 'tr', 'uname']) {
+      const real = Bun.which(tool, { PATH: '/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin' })
+      if (real === null) throw new Error(`${tool} is not installed`)
+      symlinkSync(real, join(only, tool))
+    }
 
+    const result = await sandbox.run(['/bin/bash', BOT_SETUP, 'status'], { env: { PATH: only } })
+
+    expect(result.stderr).toBe('')
     const status = JSON.parse(result.stdout)
-    expect(status.missing_tools).toEqual([])
+    expect(status.missing_tools).toEqual(['gh', 'openssl', 'curl'])
+    expect(status.python3).toBe(false)
+  })
+
+  test('reads an empty settings file as one with no settings', async () => {
+    mkdirSync(join(sandbox.home, '.claude'), { recursive: true })
+    writeFileSync(join(sandbox.home, '.claude', 'settings.json'), '')
+
+    const result = await botSetup(sandbox, ['status'])
+
+    expect(result.code).toBe(0)
+    const status = JSON.parse(result.stdout)
+    expect(status.wiring.settings_valid).toBe(true)
+    expect(status.wiring.owners_wired).toEqual([])
+  })
+
+  test('says when the settings file is not a JSON object', async () => {
+    for (const content of ['{ not json', '[1, 2]']) {
+      mkdirSync(join(sandbox.home, '.claude'), { recursive: true })
+      writeFileSync(join(sandbox.home, '.claude', 'settings.json'), content)
+
+      const result = await botSetup(sandbox, ['status'])
+
+      expect(result.code).toBe(0)
+      expect(JSON.parse(result.stdout).wiring.settings_valid).toBe(false)
+    }
   })
 })
 
 describe('create-app', () => {
+  /** Reads the stream up to the pattern's first match and leaves it open for the child. */
   async function readUntil(stream: ReadableStream<Uint8Array>, pattern: RegExp): Promise<string> {
     const decoder = new TextDecoder()
+    const reader = stream.getReader()
     let text = ''
-    for await (const chunk of stream) {
-      text += decoder.decode(chunk)
-      const match = text.match(pattern)
-      if (match?.[1]) return match[1]
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) throw new Error(`the stream ended without ${pattern}: ${text}`)
+        text += decoder.decode(value)
+        const match = text.match(pattern)
+        if (match?.[1]) return match[1]
+      }
+    } finally {
+      reader.releaseLock()
     }
-    throw new Error(`the stream ended without ${pattern}: ${text}`)
+  }
+
+  /** The status of GET / when the request names another host, as a DNS-rebinding page would. */
+  function statusWithHost(base: string, host: string): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const url = new URL(base)
+      get(
+        { host: url.hostname, port: url.port, path: '/', headers: { Host: host } },
+        (response) => {
+          response.resume()
+          resolve(response.statusCode ?? 0)
+        },
+      ).on('error', reject)
+    })
   }
 
   function stubConversion(): void {
@@ -259,6 +378,8 @@ esac`,
       (page.match(/name="manifest" value="([^"]+)"/)?.[1] ?? '').replaceAll('&quot;', '"'),
     )
     const wrongState = await fetch(`${base}/callback?code=the-code&state=wrong`)
+    const oddCode = await fetch(`${base}/callback?code=..%2F..%2Fx%20y&state=${state}`)
+    const otherHost = await statusWithHost(base, 'attacker.example')
     const callback = await fetch(`${base}/callback?code=the-code&state=${state}`)
     const [stdout, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
 
@@ -277,6 +398,8 @@ esac`,
       actions: 'read',
     })
     expect(wrongState.status).toBe(400)
+    expect(oddCode.status).toBe(400)
+    expect(otherHost).toBe(403)
     expect(callback.status).toBe(200)
     expect(code).toBe(0)
     const stored = readFileSync(keyFile(sandbox), 'utf8').trim()
@@ -288,6 +411,36 @@ esac`,
     expect(config).toContain('OWNERS="me"\n')
     expect(stdout).not.toContain('PRIVATE KEY')
     expect(stdout).toContain('https://github.com/apps/me-claude/installations/new')
+    expect(sandbox.calls('security').flat().join(' ')).not.toContain(stored.slice(0, 40))
+  })
+
+  test('gives up at its deadline even while a connection sits idle', async () => {
+    const server = join(SCRIPTS, 'lib', 'app-manifest-server.py')
+    const child = sandbox.spawn(
+      ['python3', server, '--name', 'x', '--homepage', 'https://github.com/', '--timeout', '1'],
+      { env: { SDT_NO_BROWSER: '1' } },
+    )
+    const base = await readUntil(child.stderr, /(http:\/\/127\.0\.0\.1:\d+)\//)
+    const idle = connect(Number(new URL(base).port), '127.0.0.1')
+    const started = Date.now()
+
+    const code = await child.exited
+    idle.destroy()
+
+    expect(code).toBe(1)
+    expect(Date.now() - started).toBeLessThan(8000)
+  })
+
+  test('refuses to replace a key that is already in the key store', async () => {
+    stubKeychain(sandbox)
+
+    const result = await botSetup(sandbox, ['create-app', '--name', 'me-claude'], {
+      SDT_NO_BROWSER: '1',
+    })
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('already holds a key')
+    expect(result.stderr).toContain('--keychain-service')
   })
 
   test('registers under an organization when asked to', async () => {
