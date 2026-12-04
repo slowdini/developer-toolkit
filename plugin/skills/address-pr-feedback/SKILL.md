@@ -51,7 +51,7 @@ Copy these items into the task tracker before starting:
 
 - [ ] Confirm the bot, identify the pull request, and check for a clean working tree
 - [ ] Read everything that came back: checks, review threads, review summaries, comments
-- [ ] Sync with the base branch, only if the pull request is conflicted or behind
+- [ ] Sync with the base branch, only if the pull request is conflicted, behind, or approved without the approval counting
 - [ ] Clear the failing checks that are left
 - [ ] Decide every comment: change, reply, push back or escalate
 - [ ] Verify once, push once, then reply where each comment was made
@@ -86,7 +86,7 @@ gh pr view NUMBER --json number,url,author,isDraft,isCrossRepository,baseRefName
 | `DIRTY` | Conflicts with the base. Section 3. |
 | `BEHIND` | The base's rules want the branch up to date. Section 3. |
 | `UNSTABLE` | Checks are failing or still running. Section 4. |
-| `BLOCKED` | An approval or a required check is missing. Waiting for the owner's approval is the normal state. |
+| `BLOCKED` | An approval or a required check is missing. Waiting for the owner's approval is the normal state. An approval that was given and doesn't count is section 3. |
 | `CLEAN` | Nothing blocks the merge. |
 | `UNKNOWN` | GitHub hasn't worked it out yet. Read it again after a few seconds. |
 
@@ -106,8 +106,20 @@ gh pr checks NUMBER --json name,state,bucket,link
 ```
 
 When nothing came back and the pull request is `BLOCKED` on
-`REVIEW_REQUIRED`, it is waiting for the owner. Say so and stop. There is
-nothing to push.
+`REVIEW_REQUIRED`, check which commit the approvals are on before calling it
+waiting:
+
+```sh
+gh pr view NUMBER --json headRefOid,reviews --jq '.headRefOid, (.reviews[] | "\(.state) \(.author.login) \(.commit.oid)")'
+```
+
+The first line is the head commit, and each line after it is a review with
+the commit it was made on.
+
+- No `APPROVED` review is on the head commit: the pull request is waiting for
+  the owner. Say so and stop. There is nothing to push.
+- The owner's `APPROVED` review is on the head commit: GitHub isn't counting
+  it. Section 3.
 
 ## 3. Sync only when it is needed
 
@@ -126,6 +138,17 @@ request PAUSE first.
 
   Read [resolving conflicts](references/resolving-conflicts.md) before
   touching a conflicted file.
+- An approval that doesn't count (section 2): the pull request's merge base
+  moved after it was opened. That happens to a pull request whose branch was
+  built on another pull request's branch, when that other one merges. Where
+  the rules ask for approval of the last push, GitHub then counts no approval,
+  a new one included, until the branch is pushed again.
+  `gh pr update-branch NUMBER`, then `git pull --ff-only`. This needs no
+  PAUSE: the approval doesn't count as it is, and the sync adds only what the
+  base already has. Tell the owner two things: to approve again, and not to
+  use the Update branch button themselves. The rules want the approval from
+  someone other than the last person to push, so after pressing it the owner
+  can't be the one who approves.
 
 ## 4. Clear the failing checks
 

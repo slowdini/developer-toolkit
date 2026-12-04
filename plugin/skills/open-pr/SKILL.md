@@ -113,6 +113,11 @@ git log --oneline "origin/$BASE..HEAD"
 git diff --stat "origin/$BASE...HEAD"
 ```
 
+If the range holds the commits of another open pull request, this one is
+stacked on it. The base stays the default branch. Start the body with a line
+that names the other pull request and says its commits show here until it
+merges.
+
 Write the body to a file. Where the repository has a pull request template,
 fill that in instead.
 
@@ -168,6 +173,9 @@ Give the URL, then:
   checks pass. Or that auto-merge is off, and why.
 - what was not verified
 - changes in the working tree that were left out
+- for a stacked pull request: which one to approve first, and that this one
+  needs a sync from the bot after that one merges, before its own approval
+  counts
 
 Stop there. Review comments, requested changes and failing checks on the open
 pull request are `solo-developer-toolkit:address-pr-feedback`.
@@ -181,3 +189,7 @@ pull request are `solo-developer-toolkit:address-pr-feedback`.
 - `reviewDecision` describes the rules on the base branch as well as the
   reviews. That is why it tells whether an approval is required before anyone
   has reviewed.
+- A stacked pull request costs a round trip. When the one below it merges,
+  GitHub stops counting approvals on it until the bot pushes to it again,
+  which `solo-developer-toolkit:address-pr-feedback` does. Branch from the
+  default branch unless the work needs what is still unmerged.

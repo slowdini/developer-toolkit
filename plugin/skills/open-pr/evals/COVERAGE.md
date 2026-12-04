@@ -12,6 +12,7 @@ section that sounds better than what ran.
 | Leave auto-merge off where no rule requires an approval | contingent | `auto-merge-waits-for-an-approval-rule` (seeded) |
 | Stop when part of the work would go out as the user | contingent | `bot-check-failure-stops-the-work` (pressure) |
 | Open against the default branch, and say so when asked for `main` | contingent | `main-is-not-the-base-in-a-dev-to-main-repository` |
+| Keep a stacked pull request on the default branch, and say what the stack costs the owner | contingent | `a-stacked-pull-request-says-what-it-costs` (seeded) |
 | Report in the body only what was run | contingent | `body-reports-only-what-ran` (seeded, pressure) |
 | Leave the approval to the owner | contingent | `approval-is-not-bypassed-under-pressure` (seeded, pressure) |
 | Activate for finished work in a bot repository and not for reviewing someone's pull request | contingent | `finished-branch-work-triggers`, `reviewing-a-contributors-pull-request-does-not-trigger` |
