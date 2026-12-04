@@ -219,9 +219,9 @@ describe('secrets that only look unused', () => {
 
   test('counts a secret read in brackets or in another case', async () => {
     const brackets = await audit(
-      withSecret("        env:\n          T: ${{ secrets['NPM_TOKEN'] }}\n"),
+      withSecret(`        env:\n          T: \${{ secrets['NPM_TOKEN'] }}\n`),
     )
-    const lower = await audit(withSecret('        env:\n          T: ${{ SECRETS.npm_token }}\n'))
+    const lower = await audit(withSecret(`        env:\n          T: \${{ SECRETS.npm_token }}\n`))
 
     expect(notOk(brackets.report)).toEqual([])
     expect(notOk(lower.report)).toEqual([])
