@@ -25,6 +25,7 @@ import {
   BOT_SETUP,
   botSetup,
   CONFIGURE,
+  earlierShimLine,
   gitconfigPath,
   includeKey,
   profilePath,
@@ -238,17 +239,16 @@ describe('status', () => {
     expect(status.wiring.profile).toBe(profilePath(sandbox))
   })
 
-  test("doesn't count the shim line of an earlier version, which never took effect", async () => {
-    const shims = `${configDir(sandbox)}/current/scripts/shims`
-    writeFileSync(
-      profilePath(sandbox),
-      `if [ -n "\${CLAUDECODE:-}" ]; then PATH="${shims}:$PATH"; fi # solo-developer-toolkit: gh acts as the bot in bot repositories\n`,
-    )
+  test.each(['0.1.0', '0.1.1'])(
+    "doesn't count the shim line of %s, which never took effect",
+    async (version) => {
+      writeFileSync(profilePath(sandbox), `${earlierShimLine(sandbox, version)}\n`)
 
-    const status = JSON.parse((await botSetup(sandbox, ['status'])).stdout)
+      const status = JSON.parse((await botSetup(sandbox, ['status'])).stdout)
 
-    expect(status.wiring.profile).toBeNull()
-  })
+      expect(status.wiring.profile).toBeNull()
+    },
+  )
 
   test('reports owners that are configured but not wired yet', async () => {
     writeConfig(sandbox, { OWNERS: '"acme second-org"' })

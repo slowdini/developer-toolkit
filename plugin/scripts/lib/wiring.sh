@@ -95,13 +95,17 @@ default_profile() {
   esac
 }
 
-# The line doesn't wait for CLAUDECODE: Claude Code reads the profile before it sets that
-# variable, so a line that waited for it never took effect. The shim leaves gh alone
-# wherever git doesn't commit as the bot, which is every shell outside Claude Code.
+# The line defines a function and leaves PATH alone. Claude Code builds the shell of each
+# session from the profile and keeps only the functions and aliases the profile
+# defines; a session's PATH comes from Claude Code's own process, so a profile line that
+# changes PATH never reaches a session. The function runs plain gh when the plugin is
+# gone, and the shim leaves gh alone wherever git doesn't commit as the bot, which is
+# every shell outside Claude Code.
 profile_line() {
+  local shim="$SDT_CONFIG_DIR/current/scripts/shims/gh"
   # shellcheck disable=SC2016 # the profile expands these, not this script
-  printf 'PATH="%s/current/scripts/shims:$PATH" %s: gh acts as the bot in bot repositories\n' \
-    "$SDT_CONFIG_DIR" "$MARKER"
+  printf 'gh() { if [ -x "%s" ]; then "%s" "$@"; else command gh "$@"; fi; } %s: gh acts as the bot in bot repositories\n' \
+    "$shim" "$shim" "$MARKER"
 }
 
 # Rewrites profile $1: drops the lines holding any of the remaining arguments, then
