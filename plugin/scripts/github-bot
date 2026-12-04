@@ -2,6 +2,7 @@
 # github-bot: GitHub App credentials for Claude Code sessions.
 #
 #   github-bot token [owner/repo]   print an installation token (default: this repo's origin)
+#   github-bot installed [owner/repo]   succeed when the App is installed on the repository
 #   github-bot git-credential get   git credential helper (bot.gitconfig points git here)
 #   github-bot check                show what is set up and what this repo would use
 set -euo pipefail
@@ -77,6 +78,18 @@ token() {
     cache_token "$file" "$tok"
   fi
   printf '%s' "$tok"
+}
+
+# Succeeds when the App is installed on repository $1. It asks GitHub every time: a
+# token cached for the owner says nothing about one repository, since an App can be
+# installed on some of an owner's repositories.
+installed() {
+  local repo=${1:-} j
+  [ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
+  valid_repo "$repo" || die "not a GitHub repository name: $repo"
+  j=$(jwt) || exit 1
+  api "$j" "$API/repos/$repo/installation" 2>/dev/null | jq -e '.id' >/dev/null \
+    || die "$APP_SLUG isn't installed on $repo"
 }
 
 # git asks for a credential with "get"; "store" and "erase" are ignored, because the
@@ -197,6 +210,10 @@ case ${1:-} in
   token)
     load_config
     token "${2:-}"
+    ;;
+  installed)
+    load_config
+    installed "${2:-}"
     ;;
   git-credential)
     load_config

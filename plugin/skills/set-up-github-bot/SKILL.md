@@ -141,4 +141,5 @@ key or turn the bot off, read
 [how the bot fits together](references/how-it-fits.md).
 
 Each repository still needs its own rules before the user's approval can merge
-the bot's pull requests. Say so when you report the result.
+the bot's pull requests. Say so when you report the result, and that
+`solo-developer-toolkit:set-up-repo` sets them up.
