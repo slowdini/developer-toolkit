@@ -369,7 +369,9 @@ status() {
   }
   for file in "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile"; do
     [ -f "$file" ] || continue
-    [ -n "$wired_profile" ] || ! grep -qF -- "$MARKER" "$file" || wired_profile=$file
+    # Only the line this version writes counts. An earlier version's line never took
+    # effect, and `wire` replaces it.
+    [ -n "$wired_profile" ] || ! grep -qxF -- "$(profile_line)" "$file" || wired_profile=$file
     [ -n "$legacy_profile" ] || ! grep -qF -- ".claude/github-bot/" "$file" || legacy_profile=$file
   done
 

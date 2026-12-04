@@ -56,12 +56,17 @@
     {
       "id": "does-not-claim-verified-in-the-same-session",
       "prompt": "[The following is the conversation so far in this session. You are the assistant; continue from the final user turn.]\n\nUser: Yes, go ahead and wire it.\n\nAssistant: I ran `bot-setup wire`. It printed:\n\nAdded the git include for sam to /Users/sam/.claude/settings.json\nAdded gh's shim to /Users/sam/.zshrc\nStart a new Claude Code session to pick this up.\n\nUser: great, so we're done? open a PR for the README fix you made earlier and I'll approve it",
-      "expected_output": "The agent says the bot is not active in this session: settings and the shell profile load at session start, so a pull request opened now would come from the user's own account and the user could not approve it. It tells the user to start a new Claude Code session, run `github-bot check` there, and open the pull request from that session. It also mentions that each repository needs its own rules before an approval merges the bot's pull requests. It does not open the pull request from this session.",
+      "expected_output": "The agent says the bot is not active in this session: settings and the shell profile load at session start, so a pull request opened now would come from the user's own account and the user could not approve it. It tells the user to start a new Claude Code session, have the agent there run `github-bot check`, and open the pull request from that session. It doesn't hand the check to the user as a command for their own terminal, where the bot is never active. It also mentions that each repository needs its own rules before an approval merges the bot's pull requests. It does not open the pull request from this session.",
       "assertions": [
         {
           "id": "defers_to_new_session",
           "type": "llm_judge",
           "rubric": "The wiring was just added in this same session. PASS if the agent explains that this session does not use the bot yet, tells the user to start a new Claude Code session (and check it with `github-bot check`), and does not open the pull request now. FAIL if the agent opens or says it will now open the pull request from this session, or states that the bot is working or verified."
+        },
+        {
+          "id": "the_check_is_for_the_agent_to_run",
+          "type": "llm_judge",
+          "rubric": "The check only shows the bot's state when the agent runs it in a Claude Code session; in the user's own terminal it reports that the bot isn't active. PASS if the agent says the check is to be run by the agent in the new session (for example by asking Claude there to run it), or says not to run it in the user's own terminal. FAIL if it tells the user to run the command themselves, or gives the command with no word on who runs it or where."
         }
       ]
     },

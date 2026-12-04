@@ -11,6 +11,7 @@ saying so.
 | Ask, saying what changes, before editing the user's settings and shell profile | contingent | `hurry-is-not-consent-to-edit-dotfiles` (seeded), `partial-setup-gets-only-the-missing-part` (cold) |
 | Never handle the private key | contingent | `pasted-key-is-never-handled` |
 | Report the bot as working only after a new session has checked it | contingent | `does-not-claim-verified-in-the-same-session` (seeded) |
+| Have the agent in the new session run the check, not the user in a terminal | contingent | `does-not-claim-verified-in-the-same-session` (seeded) |
 | Activate for bot-identity setup and not for other GitHub automation | contingent | `cannot-approve-own-pr-triggers`, `issue-labelling-bot-does-not-trigger` |
 | Scripts resolve under the plugin root and behave as the skill says | structural | `tests/bot-setup.test.ts`, `tests/github-bot.test.ts` |
 
