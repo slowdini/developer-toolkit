@@ -131,6 +131,18 @@ describe('security', () => {
     )
   })
 
+  test('skips secret scanning where GitHub does not offer it', async () => {
+    const routes = everythingOff({ private: true, visibility: 'private' })
+    const repo = routes[at('')]?.body as Record<string, unknown>
+    delete repo.security_and_analysis
+
+    const result = await apply(routes, ['security'])
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('Skipped: secret scanning')
+    expect(writes().map((request) => request.method)).not.toContain('PATCH')
+  })
+
   test('writes nothing when everything is on', async () => {
     const result = await apply(baselineRepo(), ['security'])
 

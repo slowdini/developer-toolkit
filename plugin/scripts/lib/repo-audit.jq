@@ -7,6 +7,8 @@
 # couldn't be told from here. `fix` is set only when `ok` is false: a repo-apply
 # command, "file" for a change that goes through a pull request, or "manual: ...".
 
+include "workflows";
+
 def failed: type == "object" and has("error");
 def missing: failed and .error == 404;
 def of($type): map(select(.type == $type));
@@ -39,10 +41,6 @@ def listed: map("`\(.)`") | join(", ");
     any(.bypass_mode == "always"
       and ((.actor_type == "RepositoryRole" and .actor_id == 5) or .actor_type == "OrganizationAdmin"));
 
-  def job_names:
-    [$texts[] | split("\n")[]
-      | (capture("^\\s+name:\\s*[\"']?(?<n>[^\"'#]+?)[\"']?\\s*(#.*)?$").n),
-        (capture("^  (?<n>[A-Za-z0-9_-]+):\\s*$").n)];
   def uses($action): test("(solo-developer-toolkit|\\.)/actions/" + $action + "@?");
 
   def days_left($date):
@@ -62,7 +60,7 @@ def listed: map("`\(.)`") | join(", ");
 | ([$rd[] | select(.type == "pull_request" or .type == "required_status_checks")] | bypasses) as $default_bypass
 | ([$in.classic | to_entries[] | select(.value | failed | not) | .key]) as $classic
 | ([$in.classic[] | select(failed and (missing | not))] | length > 0) as $classic_hidden
-| ((($default_checks + $main_checks) | unique) - job_names) as $unnamed
+| ((($default_checks + $main_checks) | unique) - ($workflows | job_names)) as $unnamed
 | ([["release-pr.yml", "open-release-pr"], ["release.yml", "publish-release"]]
     | map(. as [$file, $action]
       | select(($workflows[$file] // "") | uses($action) | not)

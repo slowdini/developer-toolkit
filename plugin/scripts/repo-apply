@@ -43,7 +43,7 @@ field() {
 
 apply_ruleset() {
   local which=$1 branch other file name baseline list here elsewhere picked error id=""
-  local existing=null plan create count body verb
+  local existing=null plan create count body verb added unreported
   case $which in
     default)
       branch=$default other=main file=default-branch.json
@@ -96,6 +96,17 @@ apply_ruleset() {
     echo "The ruleset \"$name\" already matches the baseline."
     return 0
   fi
+
+  # A required check that no job reports stays pending forever, and then nothing merges.
+  added=$(field "$plan" '.added_checks | tojson')
+  if [ "$added" != '[]' ]; then
+    unreported=$(workflows "$repo" "$default" | jq -r -L "$HERE/lib" --argjson added "$added" \
+      'include "workflows"; $added - job_names | map("`\(.)`") | join(", ")') \
+      || die "couldn't read the workflows of $repo"
+    [ -z "$unreported" ] \
+      || die "no workflow on \`$default\` has a job named $unreported, so that check would never report and no pull request could merge. Add the job first, or name a job that is there."
+  fi
+
   if [ "$create" = true ]; then verb=create; else verb=update; fi
   if [ -n "$DRY_RUN" ]; then
     echo "Would $verb the ruleset \"$name\":"
@@ -184,8 +195,12 @@ apply_security() {
   turn_on "Dependabot alerts" "$alerts" PUT "repos/$repo/vulnerability-alerts"
   turn_on "Dependabot security updates" "$(field "$fixes" '.enabled == true')" \
     PUT "repos/$repo/automated-security-fixes"
-  turn_on "secret scanning and push protection" "$scanning" PATCH "repos/$repo" \
-    '{"security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}'
+  if [ "$(field "$repo_json" '.security_and_analysis == null')" = true ]; then
+    echo "Skipped: secret scanning and push protection, which GitHub doesn't offer on this repository. A private repository needs a paid plan for them."
+  else
+    turn_on "secret scanning and push protection" "$scanning" PATCH "repos/$repo" \
+      '{"security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}'
+  fi
   if [ "$(field "$repo_json" '.private == true')" = true ]; then
     echo "Skipped: private vulnerability reporting, which is for public repositories."
   else

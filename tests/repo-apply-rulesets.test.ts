@@ -114,15 +114,22 @@ describe('ruleset default', () => {
   })
 
   test('requires the checks it is given', async () => {
-    await apply(covering('dev', []), ['ruleset', 'default', '--check', 'Checks', '--check', 'Lint'])
+    await apply(covering('dev', []), [
+      'ruleset',
+      'default',
+      '--check',
+      'Checks',
+      '--check',
+      'Release guard',
+    ])
 
     const body = sent(writes()[0])
-    expect(contexts(body)).toEqual(['Checks', 'Lint'])
+    expect(contexts(body)).toEqual(['Checks', 'Release guard'])
     expect(rule(body, 'required_status_checks').parameters).toMatchObject({
       strict_required_status_checks_policy: false,
       required_status_checks: [
         { context: 'Checks', integration_id: 15368 },
-        { context: 'Lint', integration_id: 15368 },
+        { context: 'Release guard', integration_id: 15368 },
       ],
     })
   })
@@ -259,6 +266,23 @@ describe('ruleset default', () => {
     expect(writes()).toEqual([])
   })
 
+  test('refuses to require a check that no workflow job is named after', async () => {
+    for (const dryRun of [[], ['--dry-run']]) {
+      const result = await apply(covering('dev', []), [
+        ...dryRun,
+        'ruleset',
+        'default',
+        '--check',
+        'Lint',
+      ])
+
+      expect(result.code).toBe(1)
+      expect(result.stderr).toContain('`Lint`')
+      expect(result.stderr).toContain('no pull request could merge')
+    }
+    expect(writes()).toEqual([])
+  })
+
   test('says what it would do with --dry-run, and writes nothing', async () => {
     const result = await apply(covering('dev', []), ['--dry-run', 'ruleset', 'default'])
 
@@ -352,6 +376,21 @@ describe('ruleset main', () => {
     expect(
       rule(body, 'required_status_checks').parameters?.strict_required_status_checks_policy,
     ).toBe(false)
+  })
+
+  test('refuses while the workflows lack the jobs main would require', async () => {
+    const routes = covering('main', [])
+    routes[at('contents/.github/workflows?ref=dev')] = { body: [{ name: 'ci.yml', type: 'file' }] }
+    routes[at('contents/.github/workflows/ci.yml?ref=dev')] = {
+      text: 'name: CI\njobs:\n  test:\n    name: Checks\n    runs-on: ubuntu-latest\n',
+    }
+
+    const result = await apply(routes, ['ruleset', 'main'])
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('`Release guard`')
+    expect(result.stderr).not.toContain('`Checks`')
+    expect(writes()).toEqual([])
   })
 
   test('refuses while main is the default branch', async () => {

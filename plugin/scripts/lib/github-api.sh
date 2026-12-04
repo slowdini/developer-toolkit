@@ -26,6 +26,21 @@ is_error() {
   return 1
 }
 
+# Prints the workflows on branch $2 of repository $1 as one JSON object, file name to
+# text. It reads at most 30 files.
+workflows() {
+  local file text
+  get "repos/$1/contents/.github/workflows?ref=$2" \
+    | jq -r 'if type == "array"
+        then [.[] | select(.type == "file") | .name | select(test("^[A-Za-z0-9._-]+\\.ya?ml$"))] | .[:30][]
+        else empty end' \
+    | while IFS= read -r file; do
+      text=$(gh_user api "repos/$1/contents/.github/workflows/$file?ref=$2" \
+        -H "Accept: application/vnd.github.raw" 2>/dev/null) || continue
+      printf '%s' "$text" | jq -Rs -c --arg key "$file" '{key: $key, value: .}'
+    done | jq -s -c 'from_entries'
+}
+
 # Sends a request with method $1 to $2, with the JSON in $3 as its body when there is
 # one, and prints GitHub's answer. When GitHub refuses, it prints the reason on stderr
 # and returns 1.

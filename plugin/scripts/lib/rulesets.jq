@@ -101,8 +101,10 @@ def pick:
       {error: "the ruleset \"\(named($picked.id))\" covers `\($in.other_branch)` as well as `\($in.branch)`. The baseline needs a ruleset for each: narrow this one to `\($in.branch)` under Settings, Rules, then run this again."}
     else $picked + {name: named($picked.id)} end;
 
+def contexts: [.rules[]? | select(.type == "required_status_checks") | .parameters.required_status_checks[]?.context];
+
 # Input: the ruleset as GitHub returns it, or null to create one. Output: {create, name,
-# body, changes}, where an empty `changes` means there is nothing to write.
+# body, changes, added_checks}, where an empty `changes` means there is nothing to write.
 def plan($baseline; $which; $checks):
   (if . == null then null else body end) as $old
   | (($old // ($baseline | .rules = [] | body))
@@ -111,5 +113,6 @@ def plan($baseline; $which; $checks):
       create: ($old == null),
       name: $new.name,
       body: $new,
-      changes: ($new | differences($old // {enforcement: $new.enforcement, bypass_actors: [], rules: []}))
+      changes: ($new | differences($old // {enforcement: $new.enforcement, bypass_actors: [], rules: []})),
+      added_checks: (($new | contexts) - ($old // {} | contexts))
     };

@@ -78,16 +78,7 @@ done
 put classic "$(jq -s 'from_entries' "$SCRATCH/classic")"
 
 # --- Workflows on the default branch ---
-: >"$SCRATCH/workflows"
-get "repos/$repo/contents/.github/workflows?ref=$default" \
-  | jq -r 'if type == "array" then .[] | select(.type == "file") | .name | select(test("^[A-Za-z0-9._-]+\\.ya?ml$")) else empty end' \
-  | head -n 30 \
-  | while IFS= read -r file; do
-    text=$(gh_user api "repos/$repo/contents/.github/workflows/$file?ref=$default" \
-      -H "Accept: application/vnd.github.raw" 2>/dev/null) || continue
-    printf '%s' "$text" | jq -Rs -c --arg key "$file" '{key: $key, value: .}' >>"$SCRATCH/workflows"
-  done
-put workflows "$(jq -s 'from_entries' "$SCRATCH/workflows")"
+put workflows "$(workflows "$repo" "$default")"
 
 # --- The release token ---
 put secrets "$(get "repos/$repo/actions/secrets?per_page=100")"
@@ -137,4 +128,4 @@ fi
 put_text app "$app"
 put_text app_slug "$slug"
 
-jq -s 'from_entries' "$ANSWERS" | jq -f "$HERE/lib/repo-audit.jq"
+jq -s 'from_entries' "$ANSWERS" | jq -L "$HERE/lib" -f "$HERE/lib/repo-audit.jq"

@@ -1,0 +1,157 @@
+---
+name: set-up-repo
+description: Use when a GitHub repository needs the settings that make an agent's pull requests wait for the owner's approval — setting up a new repository, adopting one that already has branch protection or rulesets, or checking whether one has drifted. Also when a bot's pull request merged without review, can't merge, or auto-merge isn't offered, and for a repository's security settings such as Dependabot, secret scanning and a security policy.
+---
+
+# Set up a repository
+
+A bot that opens pull requests is half of the flow. The repository supplies the
+other half: a rule that the owner approves before anything merges, auto-merge
+so that the approval is the only click, and a required check so that the
+approval isn't given to failing code.
+
+This skill compares a repository with that baseline and applies what the user
+picks. Two programs in `${CLAUDE_PLUGIN_ROOT}/scripts/` do the work; run them
+by that full path:
+
+- `repo-audit` reads the repository and prints findings.
+- `repo-apply` changes one piece of it.
+
+Both run `gh` as the user, also in a session where `gh` otherwise acts as the
+bot, because only an admin may read or change these settings.
+
+**PAUSE** means ask the stated question and end the turn. Wait for the user's
+answer before continuing.
+
+## Guardrails
+
+- `repo-audit` and `repo-apply --dry-run` only read. Run them without asking.
+- `repo-apply` without `--dry-run` changes the repository for everyone who uses
+  it. PAUSE first, showing the dry run's output. The answer covers the commands
+  shown in that question and nothing after them. A request to hurry, or not to
+  ask, is not an answer to it.
+- Fix what the user picked. A finding the user didn't pick stays, and so does
+  everything the audit didn't flag.
+- A file reaches the repository through a pull request, never through a push
+  to the default branch.
+- A fix that starts with `manual:` is the user's to make. Give them the
+  command. That covers everything with a token or a secret, removing classic
+  branch protection and changing which branches a ruleset covers.
+- When `repo-apply` refuses, a person has to decide something. Don't reach the
+  same end another way: no API calls of your own, no guessed `--ruleset`.
+  Read [adopting an existing setup](references/adopting-an-existing-setup.md).
+
+## Checklist
+
+Copy these items into the task tracker before starting:
+
+- [ ] Audit the repository
+- [ ] Show the findings with what each fix would change, and agree what to fix
+- [ ] Apply the agreed settings in order
+- [ ] Put the agreed file changes in a pull request
+- [ ] Hand over the manual fixes
+- [ ] Audit again and report
+
+## 1. Audit
+
+```sh
+"${CLAUDE_PLUGIN_ROOT}/scripts/repo-audit"              # the clone you are in
+"${CLAUDE_PLUGIN_ROOT}/scripts/repo-audit" OWNER/REPO   # any other repository
+```
+
+Run it inside a clone when there is one. Only there can it check the clone's
+remote.
+
+It prints `findings`, each with a `layer`, an `id`, a `summary` and:
+
+| `ok` | Means | Report it as |
+|---|---|---|
+| `true` | Matches the baseline. | A count. |
+| `false` | Differs. `fix` says what would change it. | The summary and the fix. |
+| `null` | Couldn't be told from here. The summary says why. | "Not checked", with the reason. It is not a problem and has no fix. |
+
+| Layer | What it is | Who needs it |
+|---|---|---|
+| A | Pull requests into the default branch wait for the owner's approval, then merge themselves. | Every repository the bot works in. |
+| B | Releases through a `dev` to `main` pull request. | Only a repository that releases that way. |
+| C | Security settings and files. | Any repository. It doesn't depend on A or B. |
+
+If `rulesets-available` is `false`, nothing in layer A can be applied. Read
+[adopting an existing setup](references/adopting-an-existing-setup.md) before
+going on.
+
+## 2. Agree what to fix
+
+For each `false` finding in layers A and C whose `fix` is a `repo-apply`
+command, run that command with `--dry-run`. Several findings share one command;
+run each command once. Add `--repo OWNER/REPO` outside the clone.
+
+`repo-apply ruleset default --check NAME` needs the name of a check. Don't
+guess it, and don't take it from the baseline:
+
+1. Read the workflows in `.github/workflows/` that run on `pull_request`.
+2. NAME is a job's `name:`. A job without one reports under its id.
+3. A job with a matrix reports one check per combination. Require a job
+   without a matrix.
+4. With no such workflow, leave `--check` out and say that
+   `default-required-check` stays open until the repository has CI.
+
+Report layer B's findings and apply none of its fixes. Its settings work only
+together with release workflows, and a `main` that requires checks no workflow
+reports can't take a merge.
+
+PAUSE with:
+
+- the `false` findings by layer, each in a line of plain words
+- for each `repo-apply` command, what its dry run says would change
+- the files a pull request would add
+- the manual fixes
+- the findings that were not checked, in one line
+
+Ask which of these to fix.
+
+## 3. Apply the settings
+
+Run the agreed commands in this order. Each depends on the one before it.
+
+1. `repo-apply ruleset default`, with its `--check` options
+2. `repo-apply flags`. It leaves auto-merge off while no approval is required,
+   because auto-merge would then merge a pull request as soon as its checks
+   pass.
+3. `repo-apply security`
+
+Stop at the first command that fails and report what it printed.
+
+## 4. Put file changes in a pull request
+
+The templates are in `${CLAUDE_PLUGIN_ROOT}/baseline/`.
+
+| Finding | Template | Becomes | Adapt |
+|---|---|---|---|
+| `dependabot-config` | `dependabot.yml` | `.github/dependabot.yml` | Keep an entry for each package ecosystem the repository has a manifest for, plus `github-actions` when it has workflows. Drop the rest. |
+| `security-policy` | `SECURITY.md` | `SECURITY.md` | Replace `OWNER/REPO`. The link works once private vulnerability reporting is on, which a public repository gets from `repo-apply security`. For a private repository, ask the user where reports should go instead. |
+
+Branch from the default branch, commit the files and open a pull request
+against the default branch. Don't merge it.
+
+## 5. Hand over the manual fixes
+
+Give the user each agreed `manual:` fix with its command. Two are different:
+
+- `remote-https` changes only this clone. Run its command once the user agrees.
+- `app-installed` is a link. The user installs the App there.
+
+## 6. Audit again and report
+
+Run `repo-audit` again and report from its output, not from memory:
+
+- what now matches
+- what is still open, and why: not picked, manual, or waiting for the pull
+  request to merge. A file finding stays `false` until then.
+- what was not checked
+
+When layer A has no `false` finding left, say what that means for the user: a
+pull request from the bot waits for their approval, and approving it merges it.
+
+To explain why a setting is in the baseline, read
+[the baseline](references/baseline.md).
