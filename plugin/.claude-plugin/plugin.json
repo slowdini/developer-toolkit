@@ -1,6 +1,6 @@
 {
   "name": "solo-developer-toolkit",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Lets an agent open pull requests as a GitHub App bot that you approve, cuts releases through a dev-to-main release pull request, and sets up the repository rules both need.",
   "author": {
     "name": "slowdini"
