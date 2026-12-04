@@ -24,6 +24,9 @@ Branch from `dev` and open pull requests against it. `main` is the release branc
 ## Scripts
 
 - Write for bash 3.2, which is what macOS ships. Depend only on `git`, `gh`, `jq`, `openssl` and `curl`.
+- A step may use another program, as `bot-setup create-app` uses `python3`, only when the script checks for it first and the skill gives a way to do the step without it.
+- A secret never goes on a command line, where every user on the machine can read it. Pass it on stdin or through a pipe.
+- Bash turns `set -e` off inside `if`, `&&`, `||` and `$(...)` used as a condition. A function that is called there checks each step that can fail itself.
 - Keep platform differences behind small functions, so a Linux backend is one function away.
 - A script never prints a token or a private key, and never falls back to the user's own credentials when the bot's fail.
 - Write the test first. Tests run the real script through `tests/helpers/sandbox.ts`, which gives it a throwaway `HOME` and stub programs. `gh`, `curl` and `security` fail until a test stubs them, so no test reaches the network or the Keychain.

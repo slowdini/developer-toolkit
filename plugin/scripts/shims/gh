@@ -1,0 +1,49 @@
+#!/bin/bash
+# Stands in front of gh on PATH in Claude Code sessions. In a repository that commits as
+# the bot, gh runs with the bot's token; everywhere else it runs untouched.
+#
+# SDT_GH_AS_USER=1 skips the bot token, for the few calls that need the user's own
+# rights, such as changing repository settings.
+
+# This file's real location, followed through any symlinks to it.
+self=${BASH_SOURCE[0]}
+case $self in
+  */*) ;;
+  *) self=./$self ;;
+esac
+while [ -L "$self" ]; do
+  target=$(readlink "$self")
+  case $target in
+    /*) self=$target ;;
+    *) self=${self%/*}/$target ;;
+  esac
+done
+here=$(cd "${self%/*}" && pwd -P)
+
+# The real gh is the first one on PATH that is neither this file nor another copy of
+# it. Two copies, such as an installed plugin and a checkout, would otherwise hand the
+# call back and forth forever.
+real=""
+IFS=: read -ra dirs <<<"$PATH"
+for dir in "${dirs[@]}"; do
+  [ -n "$dir" ] && [ -x "$dir/gh" ] && [ ! -d "$dir/gh" ] || continue
+  [ "$dir/gh" -ef "$self" ] && continue
+  physical=$(cd "$dir" 2>/dev/null && pwd -P) || continue
+  [ "${physical##*/}" = shims ] && [ -e "$physical/../github-bot" ] && continue
+  real=$dir/gh
+  break
+done
+if [ -z "$real" ]; then
+  echo "gh: no gh on PATH behind the solo-developer-toolkit shim" >&2
+  exit 127
+fi
+
+if [ -z "${SDT_GH_AS_USER:-}" ] \
+  && [[ $(git config user.email 2>/dev/null) == *'[bot]@users.noreply.github.com' ]]; then
+  # No fallback: a failed token must not turn into a call made as the user. Nor may an
+  # empty one, which gh treats as no token at all.
+  token=$("$here/../github-bot" token) && [ -n "$token" ] || exit 1
+  GH_TOKEN=$token exec "$real" "$@"
+fi
+
+exec "$real" "$@"
