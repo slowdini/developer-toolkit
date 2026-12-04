@@ -112,10 +112,9 @@ install the App on that account, and wire again.
 PAUSE first, saying what `wire` changes:
 
 - It adds one git include per owner to `env` in Claude Code's `settings.json`.
-- It appends one line to the shell profile that puts a `gh` wrapper first on
-  `PATH`. The wrapper is on `PATH` in the user's own terminal too, where it
-  passes every call straight to `gh`: git commits as the bot only in Claude
-  Code sessions.
+- It appends one line to the shell profile that defines a `gh` function. The
+  function is in the user's own terminal too, where it passes every call
+  straight to `gh`: git commits as the bot only in Claude Code sessions.
 - It keeps a backup of each file it changes, named `*.sdt-backup-<time>`.
 - The user's git identity and `gh` login stay as they are.
 

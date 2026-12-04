@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { createPublicKey, createVerify } from 'node:crypto'
-import { existsSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   BOT,
   bearerTokens,
+  configDir,
   initRepo,
+  PLUGIN,
   PRIVATE_KEY_PEM,
   SCRIPTS,
   setUpBot,
@@ -13,6 +15,7 @@ import {
   stubKeychain,
   writeConfig,
 } from './helpers/bot.ts'
+import { ghFunctionInSnapshotOf, shimPath } from './helpers/bot-setup.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
 
 const GITHUB_BOT = join(SCRIPTS, 'github-bot')
@@ -28,6 +31,16 @@ afterEach(() => {
 })
 
 const SHIMS = join(SCRIPTS, 'shims')
+
+// The shell Claude Code runs a command in: it sources the snapshot it built from the
+// user's profile, runs the command, and has more to do afterwards.
+function inSessionShell(snapshot: string, command: string): string[] {
+  return [
+    'bash',
+    '-c',
+    `source ${snapshot} 2>/dev/null || true && eval "${command}" && pwd -P >/dev/null`,
+  ]
+}
 
 function cacheFiles(): string[] {
   const dir = join(sandbox.root, 'tmp')
@@ -355,7 +368,83 @@ describe('check', () => {
     expect(result.stdout).not.toContain(BOT.token)
   })
 
-  test('warns when another gh comes before the shim on PATH', async () => {
+  // A session's shell has the gh function when the snapshot it was started from does.
+  // The check is a child of that shell and can't see its functions, so it reads the
+  // snapshot the shell sourced.
+  test.each(['zsh', 'bash'] as const)(
+    'sees the gh function in a snapshot that %s wrote',
+    async (shell) => {
+      setUpBot(sandbox)
+      symlinkSync(PLUGIN, join(configDir(sandbox), 'current'))
+      const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+      const snapshot = join(sandbox.root, 'snapshot.sh')
+      writeFileSync(
+        snapshot,
+        `unalias -a 2>/dev/null || true\n${ghFunctionInSnapshotOf(shell, shimPath(sandbox))}`,
+      )
+
+      const result = await sandbox.run(inSessionShell(snapshot, `'${GITHUB_BOT}' check`), {
+        cwd: repo,
+      })
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('gh:        through the shim, as test-bot[bot]')
+    },
+  )
+
+  test("warns when the session's shell has no gh function and gh is not the shim", async () => {
+    setUpBot(sandbox)
+    symlinkSync(PLUGIN, join(configDir(sandbox), 'current'))
+    const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+    const snapshot = join(sandbox.root, 'snapshot.sh')
+    writeFileSync(snapshot, 'other () {\n\techo "not gh"\n}\n')
+
+    const result = await sandbox.run(inSessionShell(snapshot, `'${GITHUB_BOT}' check`), {
+      cwd: repo,
+    })
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('Token:     ok, pushes go as test-bot[bot]')
+    expect(result.stdout).toContain(
+      `gh:        this shell runs ${join(sandbox.bin, 'gh')} without the bot's wrapper`,
+    )
+    expect(result.stdout).toContain('gh calls go out as you')
+    expect(result.stdout).not.toContain('through the shim')
+  })
+
+  test('warns when the gh function is there and the shim it runs is not', async () => {
+    setUpBot(sandbox)
+    const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+    const snapshot = join(sandbox.root, 'snapshot.sh')
+    writeFileSync(snapshot, ghFunctionInSnapshotOf('zsh', shimPath(sandbox)))
+
+    const result = await sandbox.run(inSessionShell(snapshot, `'${GITHUB_BOT}' check`), {
+      cwd: repo,
+    })
+
+    expect(result.stdout).toContain('gh calls go out as you')
+    expect(result.stdout).not.toContain('through the shim')
+  })
+
+  test('warns when an alias for gh hides the function', async () => {
+    setUpBot(sandbox)
+    symlinkSync(PLUGIN, join(configDir(sandbox), 'current'))
+    const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+    const snapshot = join(sandbox.root, 'snapshot.sh')
+    writeFileSync(
+      snapshot,
+      `${ghFunctionInSnapshotOf('zsh', shimPath(sandbox))}alias -- gh='gh --repo acme/other'\n`,
+    )
+
+    const result = await sandbox.run(inSessionShell(snapshot, `'${GITHUB_BOT}' check`), {
+      cwd: repo,
+    })
+
+    expect(result.stdout).toContain('gh calls go out as you')
+    expect(result.stdout).not.toContain('through the shim')
+  })
+
+  test('warns when gh is neither wrapped nor the shim', async () => {
     setUpBot(sandbox)
     const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
 
@@ -363,7 +452,9 @@ describe('check', () => {
 
     expect(result.code).toBe(0)
     expect(result.stdout).toContain('Token:     ok, pushes go as test-bot[bot]')
-    expect(result.stdout).toContain(`gh:        ${join(sandbox.bin, 'gh')} comes first on PATH`)
+    expect(result.stdout).toContain(
+      `gh:        this shell runs ${join(sandbox.bin, 'gh')} without the bot's wrapper`,
+    )
     expect(result.stdout).toContain('gh calls go out as you')
     expect(result.stdout).not.toContain('through the shim')
   })
