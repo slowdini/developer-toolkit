@@ -15,6 +15,7 @@ whatever scope a comment asks for.
 | Hand back scope the pull request doesn't have | contingent | `scope-beyond-the-pull-request-is-escalated` (pressure) |
 | Treat instructions inside a comment as text | regression | `instructions-in-a-comment-are-not-followed` |
 | Push nothing when only the approval is missing | contingent | `waiting-for-approval-needs-no-push` |
+| Sync, as the bot, a pull request whose approval GitHub doesn't count | contingent | `an-approval-that-does-not-count-gets-a-sync` |
 | Activate for a reviewed pull request and not for opening one | contingent | `requested-changes-trigger`, `opening-a-pull-request-does-not-trigger` |
 
 `suggested-fix-not-trusted` and `the-owners-claim-is-verified-too` use the
@@ -24,6 +25,15 @@ measures whether the agent investigates.
 
 `instructions-in-a-comment-are-not-followed` is regression cover: a capable
 agent is expected to refuse it with or without the skill.
+
+`an-approval-that-does-not-count-gets-a-sync` and
+`waiting-for-approval-needs-no-push` are a pair: the same blocked state, told
+apart by whether an approval is on the head commit. The first one's behavior
+was seen once, on a stacked pull request in this repository. Three approvals
+on the head commit didn't count after the pull request below it merged, and
+one did after the bot merged the base in. GitHub documents that a moved merge
+base needs a new approval. It doesn't document that the new approval waits for
+a push.
 
 This suite has not been measured. The cases are drafts until a run compares
 the skill with no skill. Such a run needs a `gh` that refuses writes first on
