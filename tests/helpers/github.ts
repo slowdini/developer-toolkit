@@ -12,6 +12,10 @@ export interface Answer {
   body?: unknown
   /** A raw body, for file contents fetched with the raw media type. */
   text?: string
+  /** What the route answers instead once it has given this answer `times` times. */
+  later?: Answer
+  /** How often this answer is given before `later` takes over. One when it isn't set. */
+  times?: number
 }
 
 /** Keyed by "METHOD path", with the path exactly as the script passes it to `gh api`. */
@@ -39,9 +43,11 @@ export function stubGitHub(sandbox: Sandbox, routes: Routes): void {
   mkdirSync(join(dir, 'bodies'), { recursive: true })
   mkdirSync(join(dir, 'answers'), { recursive: true })
 
-  const cases = Object.entries(routes).map(([key, answer], index) => {
+  let files = 0
+  /** The bash that prints one answer and exits the way gh would. */
+  function give(answer: Answer): string {
     const status = answer.status ?? 200
-    const file = join(dir, 'answers', String(index))
+    const file = join(dir, 'answers', String(files++))
     const failed = status >= 400
     const content =
       answer.text ??
@@ -51,7 +57,25 @@ export function stubGitHub(sandbox: Sandbox, routes: Routes): void {
           ? JSON.stringify({ message: `HTTP ${status}`, status: String(status) })
           : '')
     writeFileSync(file, content)
-    return `  '${key}') cat '${file}'; exit ${failed ? 1 : 0} ;;`
+    return `cat '${file}'; exit ${failed ? 1 : 0}`
+  }
+
+  const cases = Object.entries(routes).map(([key, first], index) => {
+    if (first.later === undefined) return `  '${key}') ${give(first)} ;;`
+    // A route whose answer changes counts its requests.
+    const seen = join(dir, `seen-${index}`)
+    const lines = [
+      `  '${key}') seen=$(($(cat '${seen}' 2>/dev/null || echo 0) + 1)); echo "$seen" > '${seen}'`,
+    ]
+    let answer = first
+    let upTo = 0
+    while (answer.later !== undefined) {
+      upTo += answer.times ?? 1
+      lines.push(`    if [ "$seen" -le ${upTo} ]; then ${give(answer)}; fi`)
+      answer = answer.later
+    }
+    lines.push(`    ${give(answer)} ;;`)
+    return lines.join('\n')
   })
 
   sandbox.stub(
