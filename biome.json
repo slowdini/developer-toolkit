@@ -7,7 +7,7 @@
     "defaultBranch": "dev"
   },
   "files": {
-    "includes": ["**", "!!**/evals", "!!.eval-magic"],
+    "includes": ["**", "!**/*.md", "!!**/evals", "!!.eval-magic"],
     "ignoreUnknown": true
   },
   "formatter": {

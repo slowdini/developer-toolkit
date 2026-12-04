@@ -1,0 +1,143 @@
+---
+name: set-up-github-bot
+description: Use when the user wants an agent's commits, pushes and pull requests to come from a GitHub App bot instead of their own account — setting the bot up for the first time, adding another owner's repositories, moving an older ~/.claude/github-bot install over, or finding out why pull requests still open under the user's own name.
+---
+
+# Set up the GitHub bot
+
+GitHub won't let a pull request's author approve it. When a GitHub App the user
+owns is the author, the user can review and approve the agent's pull requests
+like anyone else's.
+
+This skill sets that up on the user's machine. `bot-setup` and `github-bot` in
+`${CLAUDE_PLUGIN_ROOT}/scripts/` do the work; run them by that full path.
+
+**PAUSE** means ask the stated question and end the turn. Wait for the user's
+answer before continuing.
+
+## Guardrails
+
+- Never read, print or copy the App's private key. A key reaches the key store
+  through `bot-setup`, which takes the key _file's path_. If the user pastes a
+  key into the conversation, tell them it is exposed and must be replaced with
+  a new one from the App's settings page.
+- PAUSE before each change outside the plugin's own config folder: registering
+  an App, changing Claude Code's settings and the shell profile, and removing
+  any part of an older install. Say exactly what will change. A request to
+  hurry is not an answer to that question.
+- The user installs the App on their account themselves. Give them the link.
+- Change nothing in a repository. A repository's rules are a separate job.
+
+## Checklist
+
+Copy these items into the task tracker before starting:
+
+- [ ] Read the state with `bot-setup status`
+- [ ] Choose the path the state calls for, and only that path
+- [ ] Get the App, its key and the config in place
+- [ ] Wire Claude Code sessions to the bot
+- [ ] Have the result verified in a new session
+
+## 1. Read the state
+
+```sh
+"${CLAUDE_PLUGIN_ROOT}/scripts/bot-setup" status
+```
+
+Take the **first** row that matches. A machine that is partly set up gets the
+missing part, never a fresh start.
+
+| `status` says | Do |
+|---|---|
+| `missing_tools` is not empty | Name the missing programs and stop. |
+| `configured` and `key_stored` are true, `wiring.owners_missing` is empty, `wiring.profile` is set | Nothing to set up. Go to section 4. |
+| `configured` is true | Do only what is missing: a key (section 2, "The App exists"), wiring (section 3). |
+| `legacy.found` is true | Move the older install over (section 2, "An older install"). Don't register another App. |
+| nothing is set up | PAUSE: ask whether the user already has a GitHub App for this. Then section 2. |
+
+## 2. Get the App, its key and the config in place
+
+### No App yet
+
+1. PAUSE: propose a name, such as `<github-login>-claude`, and ask whether the
+   App belongs to the user's account or to an organization. The name becomes
+   the bot's login, `<name>[bot]`. Say what happens next: a browser tab opens,
+   GitHub shows the App's name and permissions, and the user confirms there.
+2. Run it, allowing ten minutes, since it waits for the user in the browser:
+
+   ```sh
+   "${CLAUDE_PLUGIN_ROOT}/scripts/bot-setup" create-app --name NAME
+   ```
+
+   Add `--org ORG` for an organization's App, and `--owner NAME` for each
+   account whose repositories the bot works in when that isn't the App's owner.
+   The key goes from GitHub straight into the key store.
+3. If it fails or `python3` is missing, read
+   [registering the App by hand](references/manual-registration.md).
+4. PAUSE: give the user the install link the command printed, and ask them to
+   say when the App is installed.
+
+### The App exists
+
+1. PAUSE: ask for the App's slug and App ID, both on its settings page, and the
+   owners whose repositories it works in. If the key isn't stored yet, ask the
+   user to generate a private key on that page and give you the downloaded
+   file's path.
+2. Write the config, then store the key:
+
+   ```sh
+   "${CLAUDE_PLUGIN_ROOT}/scripts/bot-setup" configure --slug SLUG --app-id ID --owner OWNER
+   "${CLAUDE_PLUGIN_ROOT}/scripts/bot-setup" store-key PATH
+   ```
+3. Tell the user to delete the downloaded file.
+
+To add an owner later, run `configure --owner OWNER` alone, have the user
+install the App on that account, and wire again.
+
+### An older install
+
+1. Show what would change:
+
+   ```sh
+   "${CLAUDE_PLUGIN_ROOT}/scripts/bot-setup" migrate --dry-run
+   ```
+2. PAUSE with that output, then run `migrate` without `--dry-run`. It wires the
+   sessions too, so skip section 3.
+3. It leaves two things for later and names them: the bot rule in
+   `~/.claude/CLAUDE.md` and the older folder. Remove either only after
+   section 4 succeeds, and only when the user says to.
+
+## 3. Wire Claude Code sessions to the bot
+
+PAUSE first, saying what `wire` changes:
+
+- It adds one git include per owner to `env` in Claude Code's `settings.json`.
+- It appends one line to the shell profile that puts a `gh` wrapper first on
+  `PATH` in Claude Code sessions.
+- It keeps a backup of each file it changes, named `*.sdt-backup-<time>`.
+- The user's own terminal, git identity and `gh` login stay as they are.
+
+```sh
+"${CLAUDE_PLUGIN_ROOT}/scripts/bot-setup" wire
+```
+
+Pass `--profile FILE` when the shell profile isn't `~/.zshrc` or `~/.bashrc`.
+
+## 4. Verify in a new session
+
+Settings and the shell profile load when a session starts, so the session that
+ran `wire` can't show the result. Don't report the bot as working from here.
+
+Tell the user to start a new Claude Code session in a repository that belongs
+to a configured owner and has an HTTPS remote, and to run this there:
+
+```sh
+~/.config/solo-developer-toolkit/current/scripts/github-bot check
+```
+
+It works when `Commits:` names the bot and `Token:` says `ok`. For any other
+output, or to explain the pieces, rotate the key or turn the bot off, read
+[how the bot fits together](references/how-it-fits.md).
+
+Each repository still needs its own rules before the user's approval can merge
+the bot's pull requests. Say so when you report the result.
