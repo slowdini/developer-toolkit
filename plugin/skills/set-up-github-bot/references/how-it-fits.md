@@ -14,7 +14,7 @@ something unexpected, or to rotate the key or turn the bot off.
 | `current` | Same folder | A link to the installed plugin. The plugin's own folder changes with every update, and this link is refreshed at each session start. |
 | `github-bot` | The plugin's `scripts/` | Turns the key into installation tokens, which last an hour, and caches each for 50 minutes. Serves as git's credential helper. |
 | `GIT_CONFIG_*` | `env` in Claude Code's `settings.json` | Includes `bot.gitconfig` in Claude Code sessions, only where a remote matches `https://github.com/<owner>/**`. |
-| `gh` shim | The plugin's `scripts/shims/`, first on `PATH` in Claude Code sessions | Runs `gh` with the bot's token in a repository that commits as the bot, and untouched everywhere else. |
+| `gh` shim | The plugin's `scripts/shims/`, first on `PATH` in every shell | Runs `gh` with the bot's token in a repository that commits as the bot, and untouched everywhere else. Git commits as the bot only in Claude Code sessions, so in the user's own terminal the shim passes every call on. |
 | Session-start hook | The plugin | In a bot repository, tells the agent that `open-pr` opens pull requests and `address-pr-feedback` acts on what comes back, and not to merge. |
 
 Every decision follows from one check: does a remote match a configured owner?
@@ -25,10 +25,11 @@ because it reads the identity git reports.
 
 | It says | Cause | Fix |
 |---|---|---|
-| `Commits:` names the user, and a `Wiring:` line follows | The remote is right, but this session doesn't include the bot's git config. It started before `wire` ran | Start a new session. If that changes nothing, run `bot-setup wire`. |
+| `Commits:` names the user, and `Wiring:` says this shell isn't a Claude Code session | The check ran in the user's own terminal, where the bot is off on purpose | Nothing to fix. The agent runs the check, in a session. |
+| `Commits:` names the user, and `Wiring:` says the session doesn't include the bot's git config | The remote is right, but the session started before `wire` ran | Start a new session. If that changes nothing, run `bot-setup wire`. |
 | `Commits:` names the user, and a `Remote:` line follows | The remote isn't a plain `https://github.com/<owner>/` URL. It is an SSH URL, carries a user name, or spells the owner with different capitals, and git matches the URL letter for letter | Run the `git remote set-url` command that line gives. |
 | `Commits:` names the user, and neither line follows | The remote's owner isn't configured | Add the owner with `bot-setup configure --owner` and `wire` again. |
-| `gh: <path> comes first on PATH` | Another `gh` is ahead of the shim. Git pushes as the bot while `gh` opens pull requests as the user | Run `bot-setup wire` and start a new session. If it stays, something later in the shell profile puts another folder first on `PATH`. |
+| `gh: <path> comes first on PATH` | Another `gh` is ahead of the shim. Git pushes as the bot while `gh` opens pull requests as the user | Run `bot-setup wire` and start a new session. `wire` also replaces the line an earlier version wrote, which waited for a variable Claude Code sets too late. If it stays, something later in the shell profile puts another folder first on `PATH`. |
 | `Key: missing from the key store` | No key was stored, or the service name in the config differs from the one the key was stored under | Store a key with `bot-setup store-key`. |
 | `... isn't installed on <repo>` | The App isn't installed on that account, or not on that repository | The user installs it at `https://github.com/apps/<slug>/installations/new`. |
 | `Token: not used here` | Expected in a repository of an owner that isn't configured | Nothing. |

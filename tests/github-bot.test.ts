@@ -404,10 +404,25 @@ describe('check', () => {
     setUpBot(sandbox)
     const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git')
 
-    const result = await sandbox.run([GITHUB_BOT, 'check'], { cwd: repo })
+    const result = await sandbox.run([GITHUB_BOT, 'check'], {
+      cwd: repo,
+      env: { CLAUDECODE: '1' },
+    })
 
     expect(result.stdout).toContain('Commits:   A Human <human@example.com>')
     expect(result.stdout).toContain("Wiring:    this session doesn't include the bot's git config")
+  })
+
+  test("says the bot isn't active in a shell that is not a Claude Code session", async () => {
+    setUpBot(sandbox)
+    const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git')
+
+    const result = await sandbox.run([GITHUB_BOT, 'check'], { cwd: repo })
+
+    expect(result.stdout).toContain('Commits:   A Human <human@example.com>')
+    expect(result.stdout).toContain("Wiring:    this shell isn't a Claude Code session")
+    expect(result.stdout).toContain('ask the agent to run this check')
+    expect(result.stdout).not.toContain('bot-setup wire')
   })
 
   test('never prints credentials that are embedded in the remote URL', async () => {
