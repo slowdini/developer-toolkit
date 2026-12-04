@@ -14,6 +14,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Subprocess } from 'bun'
 
 const SYSTEM_PATH = ['/usr/bin', '/bin', '/usr/sbin', '/sbin']
 const DENIED_BY_DEFAULT = ['gh', 'curl', 'security']
@@ -41,6 +42,8 @@ export interface Sandbox {
   /** The argument list of every call made to a stubbed program, oldest first. */
   calls(name: string): string[][]
   run(command: string[], options?: RunOptions): Promise<RunResult>
+  /** Like run, but returns the running process, for a program a test has to talk to. */
+  spawn(command: string[], options?: RunOptions): Subprocess<'ignore' | Uint8Array, 'pipe', 'pipe'>
   cleanup(): void
 }
 
@@ -86,10 +89,10 @@ export function createSandbox(): Sandbox {
     throw new Error(`${program} is not on the sandbox PATH`)
   }
 
-  async function run(command: string[], options: RunOptions = {}): Promise<RunResult> {
+  function spawn(command: string[], options: RunOptions = {}) {
     const [program, ...args] = command
-    if (program === undefined) throw new Error('run needs a command')
-    const child = Bun.spawn([resolve(program), ...args], {
+    if (program === undefined) throw new Error('spawn needs a command')
+    return Bun.spawn([resolve(program), ...args], {
       cwd: options.cwd ?? home,
       // Nothing is inherited, so this session's git identity and tokens can't leak in.
       env: {
@@ -98,12 +101,18 @@ export function createSandbox(): Sandbox {
         XDG_CONFIG_HOME: join(home, '.config'),
         TMPDIR: temp,
         GIT_CONFIG_NOSYSTEM: '1',
+        // The Keychain code path runs against the stub on every platform, CI's Linux included.
+        SDT_KEYSTORE: 'keychain',
         ...options.env,
       },
       stdin: options.stdin === undefined ? 'ignore' : new TextEncoder().encode(options.stdin),
       stdout: 'pipe',
       stderr: 'pipe',
     })
+  }
+
+  async function run(command: string[], options: RunOptions = {}): Promise<RunResult> {
+    const child = spawn(command, options)
     const [stdout, stderr, code] = await Promise.all([
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
@@ -123,6 +132,7 @@ export function createSandbox(): Sandbox {
     stub,
     calls,
     run,
+    spawn,
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   }
 }

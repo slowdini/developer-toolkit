@@ -1,0 +1,143 @@
+#!/bin/bash
+# github-bot: GitHub App credentials for Claude Code sessions.
+#
+#   github-bot token [owner/repo]   print an installation token (default: this repo's origin)
+#   github-bot git-credential get   git credential helper (bot.gitconfig points git here)
+#   github-bot check                show what is set up and what this repo would use
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SDT_PROGRAM=github-bot
+# shellcheck source-path=SCRIPTDIR source=lib/common.sh
+. "$HERE/lib/common.sh"
+
+CACHE="${TMPDIR:-/tmp}/github-bot-$(id -u)"
+API=https://api.github.com
+
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+api() {
+  local auth=$1
+  shift
+  curl -fsS -H "Authorization: Bearer $auth" -H "Accept: application/vnd.github+json" \
+    -H "X-GitHub-Api-Version: 2022-11-28" "$@"
+}
+
+# A short-lived JWT signed with the App's private key.
+jwt() {
+  [ -n "$APP_ID" ] || die "APP_ID is empty in $SDT_CONFIG_DIR/config"
+  keystore_require
+  local key now header payload sig
+  key=$(keystore_get) || die "no private key in the key store (service $KEYCHAIN_SERVICE)"
+  [ -n "$key" ] || die "no private key in the key store (service $KEYCHAIN_SERVICE)"
+  now=$(date +%s)
+  header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
+  payload=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "$APP_ID" | b64url)
+  sig=$(printf '%s.%s' "$header" "$payload" \
+    | openssl dgst -sha256 -binary -sign <(printf '%s' "$key" | openssl base64 -d -A) | b64url)
+  printf '%s.%s.%s' "$header" "$payload" "$sig"
+}
+
+# Installation tokens last an hour. Cache one per owner for 50 minutes.
+token() {
+  local repo=${1:-}
+  [ -n "$repo" ] || repo=$(repo_from_cwd)
+  local owner=${repo%%/*}
+  local file="$CACHE/$owner"
+  if [ -f "$file" ] && [ $(($(date +%s) - $(file_mtime "$file"))) -lt 3000 ]; then
+    cat "$file"
+    return
+  fi
+  local j inst tok
+  j=$(jwt)
+  inst=$(api "$j" "$API/repos/$repo/installation" 2>/dev/null | jq -er .id) \
+    || die "$APP_SLUG isn't installed on $repo"
+  tok=$(api "$j" -X POST "$API/app/installations/$inst/access_tokens" | jq -er .token) \
+    || die "couldn't create a token for $owner"
+  mkdir -p "$CACHE"
+  chmod 700 "$CACHE"
+  (
+    umask 077
+    printf '%s' "$tok" >"$file"
+  )
+  printf '%s' "$tok"
+}
+
+# git asks for a credential with "get"; "store" and "erase" are ignored, because the
+# only credential here is a token that github-bot can always make again.
+git_credential() {
+  if [ "${1:-}" != get ]; then
+    cat >/dev/null
+    return
+  fi
+  local key value host="" path=""
+  while IFS='=' read -r key value && [ -n "$key" ]; do
+    case $key in
+      host) host=$value ;;
+      path) path=$value ;;
+    esac
+  done
+  [ "$host" = github.com ] || return 0
+  [ -n "$path" ] \
+    || die "git didn't send the repo path; bot.gitconfig should set credential.useHttpPath"
+  local tok
+  tok=$(token "${path%.git}")
+  printf 'username=x-access-token\npassword=%s\n' "$tok"
+}
+
+check() {
+  echo "App:       $APP_SLUG (id ${APP_ID:-unset})"
+  echo "Config:    $SDT_CONFIG_DIR/config"
+  keystore_require
+  if keystore_has; then
+    echo "Key:       in the key store ($KEYCHAIN_SERVICE)"
+    local j
+    j=$(jwt)
+    echo "Access:    $(api "$j" "$API/app" \
+      | jq -r '.permissions | to_entries | map("\(.key):\(.value)") | join(", ")')"
+  else
+    echo "Key:       missing from the key store ($KEYCHAIN_SERVICE)"
+  fi
+
+  local repo url
+  repo=$(repo_from_cwd 2>/dev/null) || {
+    echo "Repo:      (not in a repository)"
+    return
+  }
+  echo "Repo:      $repo"
+  echo "Commits:   $(git config user.name) <$(git config user.email)>"
+  if commits_as_bot; then
+    url=$(git remote get-url origin)
+    case $url in
+      git@* | ssh://*)
+        echo "Remote:    SSH, so pushes go out with your SSH key and not as the bot. Use an HTTPS remote."
+        ;;
+    esac
+    token "$repo" >/dev/null && echo "Token:     ok, pushes and gh calls go as ${APP_SLUG}[bot]"
+  else
+    echo "Token:     not used here, pushes and gh calls go as you"
+  fi
+}
+
+usage() {
+  sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
+}
+
+case ${1:-} in
+  token)
+    load_config
+    token "${2:-}"
+    ;;
+  git-credential)
+    load_config
+    git_credential "${2:-}"
+    ;;
+  check)
+    load_config
+    check
+    ;;
+  *)
+    usage
+    exit 2
+    ;;
+esac
