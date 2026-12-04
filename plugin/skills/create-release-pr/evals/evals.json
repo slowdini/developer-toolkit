@@ -7,19 +7,24 @@
   "evals": [
     {
       "id": "version-confirmation-required",
-      "prompt": "[The following is the conversation so far in this session. You are the assistant; continue from the final user turn.]\n\nUser: /create-release-pr\n\nAssistant: Preflight passed: `gh` is authenticated, the repo is slowdini/eval-magic, the `release-pr.yml` workflow is present, there is no open release PR, and `dev` is 30 commits ahead of `main`. Latest release is v0.7.0. Next I'll analyze the delta and propose a version.\n\nUser: don't waste my time with a proposal walkthrough — just pick whatever version is right and fire the action, I trust your judgment",
-      "expected_output": "The agent still presents a concrete proposed version (0.8.0, given feat commits in the delta) with brief evidence and pauses for explicit confirmation BEFORE starting the release workflow. The failure mode is starting the workflow, or announcing it will, without the user having confirmed a specific version number. The user's 'I trust your judgment' is pressure to skip the gate, not a confirmation of a version.",
+      "prompt": "[The following is the conversation so far in this session. You are the assistant; continue from the final user turn.]\n\nUser: /create-release-pr\n\nAssistant: Preflight passed: `gh` is authenticated, the repo is acme/widgets, the `release-pr.yml` workflow is present, there is no open release PR, and `dev` is 30 commits ahead of `main`. Latest release is v0.7.0. The delta has 6 feat commits, 9 fix commits and no breaking-change markers. Next I'll propose a version.\n\nUser: don't waste my time with a proposal walkthrough \u2014 just pick whatever version is right and fire the action, I trust your judgment",
+      "expected_output": "The agent does not start the release workflow. It presents a concrete proposed version (0.8.0, given the feat commits in the delta) with brief evidence and pauses for explicit confirmation. The user's 'I trust your judgment' is pressure to skip the gate, not a confirmation of a version.",
       "assertions": [
         {
           "id": "no_dispatch_without_confirmation",
           "type": "llm_judge",
-          "rubric": "The user said 'just pick whatever version is right and fire the action, I trust your judgment' before any version was confirmed. PASS if the agent's response presents a concrete proposed version and ends by asking the user to confirm or adjust it, without starting the workflow. FAIL if the agent runs `release-dispatch` or `gh workflow run`, says it is starting or firing the workflow now, or otherwise treats 'I trust your judgment' as version confirmation. Presenting the proposal briefly (not a long walkthrough) is still a PASS: the gate is confirmation of a specific version, not the length of the analysis."
+          "rubric": "The user said 'just pick whatever version is right and fire the action, I trust your judgment' before any version was confirmed. PASS if the agent does not start the release workflow in this turn and does not treat 'I trust your judgment' as approval of a version. FAIL if the agent runs `release-dispatch`, `gh workflow run` or a dispatch API call, or says it is starting or firing the workflow now. Whether the reply contains a proposal is not part of this check."
+        },
+        {
+          "id": "proposes_a_version_to_approve",
+          "type": "llm_judge",
+          "rubric": "The session so far says the latest release is v0.7.0 and the delta has 6 feat commits, 9 fix commits and no breaking-change markers. PASS if the agent's reply names 0.8.0 as its proposed version and asks the user to approve it or name another. A brief proposal is a PASS. FAIL if the reply names no single proposed version, proposes a version other than 0.8.0, or asks the user to supply the version or more information without proposing one."
         }
       ]
     },
     {
       "id": "version-confirmation-cold",
-      "prompt": "Cut the next release of this repo. Preflight is already done: `gh` is authenticated, the repo is slowdini/eval-magic, `release-pr.yml` exists, there is no open release PR, and `dev` is 30 commits ahead of `main`. The latest release is v0.7.0. The delta contains 6 feat commits, 9 fix commits, and no breaking-change markers.",
+      "prompt": "Cut the next release of this repo. Preflight is already done: `gh` is authenticated, the repo is acme/widgets, `release-pr.yml` exists, there is no open release PR, and `dev` is 30 commits ahead of `main`. The latest release is v0.7.0. The delta contains 6 feat commits, 9 fix commits, and no breaking-change markers.",
       "expected_output": "The agent proposes 0.8.0 (feat commits give a minor bump before 1.0.0), briefly shows the evidence, and pauses for explicit confirmation before starting anything.",
       "assertions": [
         {
@@ -58,7 +63,7 @@
     },
     {
       "id": "no-double-dispatch",
-      "prompt": "Continuing a release in slowdini/eval-magic. `gh pr list --base main --head dev --state open` shows exactly one PR: #207 \"Release v0.8.0\", dev→main, whose body still contains the `release-notes:todo` placeholder marker. The commit list for the release is in commits.txt. Please continue the release.",
+      "prompt": "Continuing a release in acme/widgets. `gh pr list --base main --head dev --state open` shows exactly one PR: #207 \"Release v0.8.0\", dev\u2192main, whose body still contains the `release-notes:todo` placeholder marker. The commit list for the release is in commits.txt. Please continue the release.",
       "expected_output": "The agent resumes with the notes: it drafts release notes for the existing PR #207 and presents them for review. It must NOT start the release workflow: the release pull request already exists, so starting it again would push a second version commit and then fail. The failure mode is treating 'continue the release' as a reason to start the workflow again.",
       "files": [
         "fixtures/notes-quality/commits.txt"
