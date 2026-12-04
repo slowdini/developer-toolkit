@@ -1,0 +1,38 @@
+# Solo developer toolkit
+
+A Claude Code plugin that lets an agent open pull requests as a GitHub App bot, cuts releases through a `dev` to `main` release pull request, and sets up the repository rules both need.
+
+## What lives here
+
+- `plugin/` is the plugin. The marketplace installs only this folder, so nothing outside it reaches users.
+  - `plugin/scripts/` holds the bash programs that do the deterministic work. Skills call them.
+  - `plugin/skills/` holds the skills, each with its own `evals/`.
+  - `plugin/hooks/` holds the SessionStart hook.
+  - `plugin/baseline/` holds what a repository is set up from: ruleset JSON, caller workflows and file templates.
+- `actions/` holds the composite GitHub Actions other repositories call. They are a public interface: a change to an input or output is a breaking change.
+- `tests/` holds the tests. `scripts/` holds this repository's own development tooling.
+
+## Editing the right files
+
+- `AGENTS.md` is the real file, and `CLAUDE.md` is a symlink to it. Edit `AGENTS.md`.
+- Edit files in this repository only. An installed copy of the plugin (under `~/.claude/plugins/`) and the older `~/.claude/github-bot/` install are different trees.
+
+## Branches and pull requests
+
+Branch from `dev` and open pull requests against it. `main` is the release branch that installs follow.
+
+## Scripts
+
+- Write for bash 3.2, which is what macOS ships. Depend only on `git`, `gh`, `jq`, `openssl` and `curl`.
+- Keep platform differences behind small functions, so a Linux backend is one function away.
+- A script never prints a token or a private key, and never falls back to the user's own credentials when the bot's fail.
+- Write the test first. Tests run the real script through `tests/helpers/sandbox.ts`, which gives it a throwaway `HOME` and stub programs. `gh`, `curl` and `security` fail until a test stubs them, so no test reaches the network or the Keychain.
+
+## Skills
+
+- Use `slow-powers:writing-skills` to write or change a skill. Describe capabilities, not harness tool names.
+- Each skill ships `evals/evals.json` and `evals/COVERAGE.md`. A change that shapes behavior needs before and after eval results in the pull request. For a deterministic change, state the reason for skipping them. Label unmeasured work as a draft.
+
+## Before handing work back
+
+Run `bun run check`. It runs biome, the typecheck, shellcheck, actionlint, the tests, `claude plugin validate` and the eval suite validation.

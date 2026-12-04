@@ -1,0 +1,18 @@
+{
+  "name": "solo-developer-toolkit",
+  "description": "Tooling for a solo developer working with an agent: bot-authored pull requests, release pull requests and repository setup.",
+  "owner": {
+    "name": "slowdini"
+  },
+  "plugins": [
+    {
+      "name": "solo-developer-toolkit",
+      "source": {
+        "source": "git-subdir",
+        "url": "slowdini/solo-developer-toolkit",
+        "path": "plugin",
+        "ref": "main"
+      }
+    }
+  ]
+}

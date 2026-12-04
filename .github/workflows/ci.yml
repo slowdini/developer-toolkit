@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Rulesets require this job by its name, so renaming it blocks every pull request.
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install dev tools
+        run: bun install --frozen-lockfile
+
+      - name: Lint and format
+        run: bun run lint:ci
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Lint the shell scripts
+        run: bun run lint:shell
+
+      - name: Lint the workflows
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+        run: |
+          bash <(curl -fsSL "https://raw.githubusercontent.com/rhysd/actionlint/v$ACTIONLINT_VERSION/scripts/download-actionlint.bash") "$ACTIONLINT_VERSION" "$RUNNER_TEMP"
+          "$RUNNER_TEMP/actionlint"
+
+      - name: Run the tests
+        run: bun test
+
+      # DISABLE_UPDATES must stay unset here: with it set, the installer skips
+      # installing the claude command.
+      - name: Install Claude Code
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # DISABLE_UPDATES keeps the installed Claude Code from updating itself mid-run.
+      - name: Validate the marketplace and the plugin
+        env:
+          DISABLE_UPDATES: "1"
+        run: |
+          claude --version
+          bun run validate
+
+      - name: Install eval-magic
+        env:
+          EVAL_MAGIC_INSTALL_DIR: ${{ runner.temp }}/eval-magic
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf \
+            https://github.com/slowdini/eval-magic/releases/latest/download/eval-magic-installer.sh | sh
+          echo "$RUNNER_TEMP/eval-magic/bin" >> "$GITHUB_PATH"
+
+      - name: Validate the eval suites
+        run: bun run evals:validate

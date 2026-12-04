@@ -1,0 +1,23 @@
+{
+  "name": "solo-developer-toolkit",
+  "private": true,
+  "description": "Development tooling for the solo-developer-toolkit Claude Code plugin, which lives in plugin/. Installs get only plugin/, so none of this reaches plugin users.",
+  "license": "MIT",
+  "scripts": {
+    "check": "bun run lint && bun run typecheck && bun run lint:shell && bun run lint:actions && bun test && bun run validate && bun run evals:validate",
+    "fix": "biome check --write .",
+    "lint": "biome check .",
+    "lint:ci": "biome ci .",
+    "lint:shell": "scripts/lint-shell.sh",
+    "lint:actions": "actionlint",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "validate": "claude plugin validate --strict . && claude plugin validate --strict plugin",
+    "evals:validate": "scripts/evals-validate.sh"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  }
+}
