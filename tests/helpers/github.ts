@@ -123,46 +123,10 @@ export function rulesFor(ruleset: Ruleset): unknown[] {
   }))
 }
 
-const CI_YML = `name: CI
-on:
-  pull_request:
-    branches: [dev, main]
-jobs:
-  checks:
-    name: Checks
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-  release-guard:
-    name: Release guard
-    if: github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: slowdini/solo-developer-toolkit/actions/release-guard@v0
-`
-
-const RELEASE_PR_YML = `name: Release PR
-on:
-  workflow_dispatch:
-jobs:
-  open:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: slowdini/solo-developer-toolkit/actions/open-release-pr@v0
-        with:
-          token: \${{ secrets.RELEASE_PR_TOKEN }}
-`
-
-const RELEASE_YML = `name: Release
-on:
-  push:
-    branches: [main]
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: slowdini/solo-developer-toolkit/actions/publish-release@v0
-`
+/** A caller workflow as the toolkit installs it. */
+function baselineWorkflow(file: string): string {
+  return readFileSync(join(PLUGIN, 'baseline', 'workflows', file), 'utf8')
+}
 
 /**
  * The routes of a public repository that matches all three layers of the baseline:
@@ -207,9 +171,13 @@ export function baselineRepo(): Routes {
         { name: 'release.yml', type: 'file' },
       ],
     },
-    [at('contents/.github/workflows/ci.yml?ref=dev')]: { text: CI_YML },
-    [at('contents/.github/workflows/release-pr.yml?ref=dev')]: { text: RELEASE_PR_YML },
-    [at('contents/.github/workflows/release.yml?ref=dev')]: { text: RELEASE_YML },
+    [at('contents/.github/workflows/ci.yml?ref=dev')]: { text: baselineWorkflow('ci.yml') },
+    [at('contents/.github/workflows/release-pr.yml?ref=dev')]: {
+      text: baselineWorkflow('release-pr.yml'),
+    },
+    [at('contents/.github/workflows/release.yml?ref=dev')]: {
+      text: baselineWorkflow('release.yml'),
+    },
     [at('actions/secrets?per_page=100')]: {
       body: { total_count: 1, secrets: [{ name: 'RELEASE_PR_TOKEN' }] },
     },

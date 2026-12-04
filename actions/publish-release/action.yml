@@ -1,0 +1,39 @@
+name: Publish release
+description: >-
+  Tags the version that reached the release branch and publishes its GitHub
+  release, with the merged pull request's body as the notes. Does nothing when
+  the version is tagged already.
+
+inputs:
+  version-command:
+    description: A shell command that prints the version of the checked-out code, as X.Y.Z.
+    required: true
+  title:
+    description: The release's title. {tag} stands for the tag, such as v1.2.3.
+    default: "{tag}"
+  token:
+    description: A token that can create releases. The workflow's own token works, with contents write.
+    default: ${{ github.token }}
+
+outputs:
+  tag:
+    description: The version's tag, such as v1.2.3.
+    value: ${{ steps.publish.outputs.tag }}
+  version:
+    description: The version, such as 1.2.3.
+    value: ${{ steps.publish.outputs.version }}
+  is-new:
+    description: "'true' when this run published the release, 'false' when the version was tagged already."
+    value: ${{ steps.publish.outputs.is-new }}
+
+runs:
+  using: composite
+  steps:
+    - name: Tag and publish the release
+      id: publish
+      shell: bash
+      env:
+        VERSION_COMMAND: ${{ inputs.version-command }}
+        TITLE: ${{ inputs.title }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: '"$GITHUB_ACTION_PATH/publish.sh"'
