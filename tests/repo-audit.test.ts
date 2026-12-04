@@ -208,6 +208,10 @@ describe('the bot pull request flow', () => {
     expect(finding(report, 'rulesets-available').ok).toBe(false)
     expect(finding(report, 'default-approval').ok).toBeNull()
     expect(finding(report, 'main-ruleset').ok).toBeNull()
+    for (const id of ['main-no-bypass', 'release-bump-can-push']) {
+      expect(finding(report, id).ok).toBeNull()
+      expect(finding(report, id).summary).toContain("rulesets aren't available")
+    }
   })
 
   test('checks the remote of the clone it runs in, and whether the App is installed', async () => {
@@ -304,11 +308,11 @@ describe('the release flow', () => {
 
     const { report } = await audit(routes)
 
-    expect(notOk(report)).toEqual(
-      expect.arrayContaining(['release-workflows', 'shared-actions', 'unused-secrets']),
-    )
+    expect(notOk(report)).toEqual(expect.arrayContaining(['release-workflows', 'unused-secrets']))
     expect(finding(report, 'release-workflows').summary).toContain('release-pr.yml')
     expect(finding(report, 'release-workflows').fix).toBe('file')
+    // Nothing to say about how the release workflows are written while there are none.
+    expect(finding(report, 'shared-actions').ok).toBeNull()
   })
 
   test('flags release workflows that carry their own copy of the logic', async () => {
@@ -336,15 +340,26 @@ describe('the release flow', () => {
     expect(finding(report, 'check-names').summary).toContain('Checks')
   })
 
-  test('flags a missing release token, and one with no recorded expiry', async () => {
+  test('flags a missing release token, and leaves its expiry alone', async () => {
     const routes = baselineRepo()
     routes[at('actions/secrets?per_page=100')] = { body: { total_count: 0, secrets: [] } }
     delete routes[at('actions/variables/RELEASE_PR_TOKEN_EXPIRES')]
 
     const { report } = await audit(routes)
 
-    expect(notOk(report)).toEqual(['release-token', 'release-token-expiry'])
+    expect(notOk(report)).toEqual(['release-token'])
     expect(finding(report, 'release-token').fix).toStartWith('manual')
+    expect(finding(report, 'release-token-expiry').ok).toBeNull()
+  })
+
+  test('flags a release token with no recorded expiry', async () => {
+    const routes = baselineRepo()
+    delete routes[at('actions/variables/RELEASE_PR_TOKEN_EXPIRES')]
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual(['release-token-expiry'])
+    expect(finding(report, 'release-token-expiry').fix).toContain('RELEASE_PR_TOKEN_EXPIRES')
   })
 
   test('flags a release token that expires within 14 days, and not one that has longer', async () => {
@@ -428,13 +443,30 @@ describe('the security baseline', () => {
     const routes = baselineRepo()
     const repo = routes[at('')]?.body as Record<string, unknown>
     delete repo.security_and_analysis
+    repo.permissions = { admin: false }
     routes[at('actions/permissions/workflow')] = { status: 403 }
 
     const { report } = await audit(routes)
 
     expect(finding(report, 'secret-scanning').ok).toBeNull()
+    expect(finding(report, 'secret-scanning').summary).toContain('admins only')
     expect(finding(report, 'workflow-token-read-only').ok).toBeNull()
     expect(notOk(report)).toEqual([])
+  })
+
+  test('says secret scanning needs a paid plan when GitHub leaves it out for an admin', async () => {
+    const routes = baselineRepo()
+    const repo = routes[at('')]?.body as Record<string, unknown>
+    delete repo.security_and_analysis
+    repo.private = true
+    repo.visibility = 'private'
+
+    const { report } = await audit(routes)
+
+    for (const id of ['secret-scanning', 'push-protection']) {
+      expect(finding(report, id).ok).toBeNull()
+      expect(finding(report, id).summary).toContain('paid plan')
+    }
   })
 })
 

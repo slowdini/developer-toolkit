@@ -1,0 +1,49 @@
+#!/bin/bash
+# Calls to the GitHub API made as you, through gh. Source it after common.sh; don't run it.
+#
+# None of these functions exits, so each can be used where bash has `set -e` switched
+# off: in a condition or inside $(...).
+
+# GETs $1 and prints the answer as JSON: the body, {"ok":true} for an empty one, or
+# {"error":STATUS} for an HTTP error. It never fails, so every answer can be recorded.
+get() {
+  local body status
+  if body=$(gh_user api "$1" 2>/dev/null); then
+    if [ -n "$body" ]; then printf '%s' "$body"; else printf '{"ok":true}'; fi
+  else
+    status=$(printf '%s' "$body" | jq -r '.status // empty' 2>/dev/null) || status=""
+    case $status in
+      '' | *[!0-9]*) status=0 ;;
+    esac
+    printf '{"error":%s}' "$status"
+  fi
+}
+
+is_error() {
+  case $1 in
+    '{"error":'*) return 0 ;;
+  esac
+  return 1
+}
+
+# Sends a request with method $1 to $2, with the JSON in $3 as its body when there is
+# one, and prints GitHub's answer. When GitHub refuses, it prints the reason on stderr
+# and returns 1.
+send() {
+  local method=$1 path=$2 body=${3:-} answer message status
+  if [ -n "$body" ]; then
+    answer=$(printf '%s' "$body" | gh_user api -X "$method" "$path" --input - 2>/dev/null) && {
+      printf '%s' "$answer"
+      return 0
+    }
+  else
+    answer=$(gh_user api -X "$method" "$path" 2>/dev/null) && {
+      printf '%s' "$answer"
+      return 0
+    }
+  fi
+  message=$(printf '%s' "$answer" | jq -r '.message // empty' 2>/dev/null) || message=""
+  status=$(printf '%s' "$answer" | jq -r '.status // empty' 2>/dev/null) || status=""
+  echo "$SDT_PROGRAM: GitHub refused $method $path: ${message:-it gave no reason}${status:+ (HTTP $status)}" >&2
+  return 1
+}

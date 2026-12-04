@@ -69,11 +69,15 @@ def listed: map("`\(.)`") | join(", ");
       | "`\($file)` doesn't use the shared `\($action)` action")
     + (if ($texts | any(uses("release-guard"))) then [] else ["no workflow uses the shared `release-guard` action"] end)
   ) as $not_shared
+| ((["release-pr.yml", "release.yml"] - ($workflows | keys)) | length == 2) as $no_release_workflows
 | ([$in.secrets.secrets[]?.name]) as $secrets
 | ($secrets | map(select(. as $secret | $texts | any(test("secrets\\." + $secret + "([^A-Za-z0-9_]|$)")) | not))) as $unused
+| ($secrets | index("RELEASE_PR_TOKEN") != null) as $has_token
 | ($in.expires.value // null) as $expires
 | (if $expires == null then null else days_left($expires) end) as $days
 | ($repo.security_and_analysis // null) as $analysis
+| (if $repo.permissions.admin == true then "isn't offered here. A private repository needs a paid plan for it"
+   else "is visible to admins only" end) as $hidden
 
 | {
     repo: $name,
@@ -167,13 +171,15 @@ def listed: map("`\(.)`") | join(", ");
         "repo-apply ruleset main"),
       finding("B"; "main-no-bypass";
         (if $no_rulesets or $main_bypass == null then null else ($main_bypass | all(length == 0)) end);
-        (if $no_rulesets or $main_bypass == null then "Not checked: the bypass list of `main`'s ruleset is visible to admins only."
+        (if $no_rulesets then "Not checked: rulesets aren't available."
+         elif $main_bypass == null then "Not checked: the bypass list of `main`'s ruleset is visible to admins only."
          elif ($main_bypass | all(length == 0)) then "Nobody can bypass the rules on `main`."
          else "Someone can bypass the rules on `main`, so a release can skip its checks." end);
         "repo-apply ruleset main"),
       finding("B"; "release-bump-can-push";
         (if $no_rulesets or $default_bypass == null then null else ($default_bypass | all(admin_always)) end);
-        (if $no_rulesets or $default_bypass == null then "Not checked: the bypass list of `\($default)`'s ruleset is visible to admins only."
+        (if $no_rulesets then "Not checked: rulesets aren't available."
+         elif $default_bypass == null then "Not checked: the bypass list of `\($default)`'s ruleset is visible to admins only."
          elif ($default_bypass | all(admin_always)) then "A repository admin can push to `\($default)`, which the release workflow does for its version bump."
          else "No admin bypass on `\($default)`, so the release workflow can't push its version bump." end);
         "repo-apply ruleset default"),
@@ -184,8 +190,9 @@ def listed: map("`\(.)`") | join(", ");
            else "Missing from `.github/workflows` on `\($default)`: \($absent | listed)." end);
         "file"),
       finding("B"; "shared-actions";
-        ($not_shared | length == 0);
-        (if ($not_shared | length) == 0 then "The release workflows call the toolkit's shared actions."
+        (if $no_release_workflows then null else ($not_shared | length == 0) end);
+        (if $no_release_workflows then "Not checked: there are no release workflows yet."
+         elif ($not_shared | length) == 0 then "The release workflows call the toolkit's shared actions."
          else "The release logic lives in this repository's own workflows: \($not_shared | join("; "))." end);
         "file"),
       finding("B"; "check-names";
@@ -198,8 +205,9 @@ def listed: map("`\(.)`") | join(", ");
          else "The `RELEASE_PR_TOKEN` secret isn't set, so the release workflow can't push or open its pull request." end);
         "manual: create a fine-grained token for this repository with read and write on Contents and Pull requests, then run gh secret set RELEASE_PR_TOKEN in your own terminal"),
       finding("B"; "release-token-expiry";
-        ($days != null and $days >= 14);
-        (if $expires == null then "The `RELEASE_PR_TOKEN_EXPIRES` variable isn't set, so nothing warns before the token runs out."
+        (if $has_token then ($days != null and $days >= 14) else null end);
+        (if ($has_token | not) then "Not checked: there is no release token yet."
+         elif $expires == null then "The `RELEASE_PR_TOKEN_EXPIRES` variable isn't set, so nothing warns before the token runs out."
          elif $days == null then "`RELEASE_PR_TOKEN_EXPIRES` is `\($expires)`, which isn't a date like 2027-01-31."
          elif $days < 0 then "The release token ran out on \($expires)."
          elif $days < 14 then "The release token runs out on \($expires), in \($days) days."
@@ -227,12 +235,12 @@ def listed: map("`\(.)`") | join(", ");
         "repo-apply security"),
       finding("C"; "secret-scanning";
         (if $analysis == null then null else $analysis.secret_scanning.status == "enabled" end);
-        (if $analysis == null then "Not checked: secret scanning is visible to admins only."
+        (if $analysis == null then "Not checked: secret scanning \($hidden)."
          elif $analysis.secret_scanning.status == "enabled" then "Secret scanning is on." else "Secret scanning is off." end);
         "repo-apply security"),
       finding("C"; "push-protection";
         (if $analysis == null then null else $analysis.secret_scanning_push_protection.status == "enabled" end);
-        (if $analysis == null then "Not checked: push protection is visible to admins only."
+        (if $analysis == null then "Not checked: push protection \($hidden)."
          elif $analysis.secret_scanning_push_protection.status == "enabled" then "Push protection is on."
          else "Push protection is off, so a pushed secret isn't stopped." end);
         "repo-apply security"),

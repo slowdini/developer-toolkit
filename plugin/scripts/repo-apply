@@ -1,0 +1,310 @@
+#!/bin/bash
+# repo-apply: brings one piece of a GitHub repository up to the toolkit's baseline.
+#
+#   repo-apply [--repo owner/repo] [--dry-run] <piece>
+#
+#   ruleset default [--check NAME]... [--ruleset ID]
+#                         pull requests into the default branch need the owner's approval
+#   ruleset main [--ruleset ID]
+#                         main takes release pull requests only, as merge commits
+#   flags                 auto-merge and deleting merged branches
+#   security              Dependabot, secret scanning and a read-only workflow token
+#   default-branch NAME   make NAME the default branch, creating it first if needed
+#
+# Each piece changes only what differs, so running it again does nothing. --dry-run says
+# what would change and changes nothing. repo-audit names the piece that fixes a finding.
+#
+# These are settings only an admin may change, so it runs gh as you, not as the bot.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SDT_PROGRAM="repo-apply"
+# shellcheck source-path=SCRIPTDIR source=lib/common.sh
+. "$HERE/lib/common.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/github-api.sh
+. "$HERE/lib/github-api.sh"
+
+BASELINE="$HERE/../baseline"
+
+usage() {
+  sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
+}
+
+need() {
+  [ $# -ge 2 ] || die "$1 needs a value"
+}
+
+# Prints the value of jq expression $2 in JSON $1.
+field() {
+  printf '%s' "$1" | jq -r "$2"
+}
+
+# --- ruleset ---
+
+apply_ruleset() {
+  local which=$1 branch other file name baseline list here elsewhere picked error id=""
+  local existing=null plan create count body verb
+  case $which in
+    default)
+      branch=$default other=main file=default-branch.json
+      ;;
+    main)
+      [ "$default" != main ] \
+        || die "main is the default branch here. The release flow works on dev and keeps main for releases: run repo-apply default-branch dev first."
+      branch=main other=$default file=main.json
+      ;;
+  esac
+  baseline=$(cat "$BASELINE/rulesets/$file") || die "couldn't read the baseline ruleset"
+  name=$(field "$baseline" .name)
+
+  list=$(get "repos/$repo/rulesets?includes_parents=false&per_page=100")
+  ! is_error "$list" \
+    || die "rulesets aren't available on $repo. A private repository needs a paid plan to have them."
+  here=$(get "repos/$repo/rules/branches/$branch")
+  ! is_error "$here" || here='[]'
+  elsewhere='[]'
+  if [ "$other" != "$branch" ]; then
+    elsewhere=$(get "repos/$repo/rules/branches/$other")
+    ! is_error "$elsewhere" || elsewhere='[]'
+  fi
+
+  picked=$(printf '%s' "$list" | jq -L "$HERE/lib" \
+    --argjson here "$here" --argjson other "$elsewhere" --arg name "$name" \
+    --arg branch "$branch" --arg other_branch "$other" --arg forced "$RULESET_ID" \
+    'include "rulesets";
+     {list: ., here: $here, other: $other, name: $name, branch: $branch,
+      other_branch: $other_branch, forced: (if $forced == "" then null else ($forced | tonumber) end)}
+     | pick') || die "couldn't make sense of the rulesets of $repo"
+  error=$(field "$picked" '.error // empty')
+  [ -z "$error" ] || die "$error"
+  id=$(field "$picked" '.id // empty')
+  if [ -n "$id" ]; then
+    existing=$(get "repos/$repo/rulesets/$id")
+    ! is_error "$existing" || die "couldn't read ruleset $id of $repo"
+  fi
+
+  plan=$(printf '%s' "$existing" | jq -L "$HERE/lib" \
+    --argjson baseline "$baseline" --argjson checks "$CHECKS" --arg which "$which" \
+    'include "rulesets"; plan($baseline; $which; $checks)') \
+    || die "couldn't work out the changes to the ruleset"
+  name=$(field "$plan" .name)
+  create=$(field "$plan" .create)
+  count=$(field "$plan" '.changes | length')
+  body=$(field "$plan" '.body | tojson')
+
+  if [ "$create" != true ] && [ "$count" -eq 0 ]; then
+    echo "The ruleset \"$name\" already matches the baseline."
+    return 0
+  fi
+  if [ "$create" = true ]; then verb=create; else verb=update; fi
+  if [ -n "$DRY_RUN" ]; then
+    echo "Would $verb the ruleset \"$name\":"
+  elif [ "$create" = true ]; then
+    send POST "repos/$repo/rulesets" "$body" >/dev/null || exit 1
+    echo "Created the ruleset \"$name\":"
+  else
+    send PUT "repos/$repo/rulesets/$id" "$body" >/dev/null || exit 1
+    echo "Updated the ruleset \"$name\":"
+  fi
+  field "$plan" '.changes[] | "  - \(.)"'
+}
+
+# --- flags ---
+
+apply_flags() {
+  local rules approval auto delete body='{}' turning="" note="" answer
+  auto=$(field "$repo_json" '.allow_auto_merge == true')
+  delete=$(field "$repo_json" '.delete_branch_on_merge == true')
+  rules=$(get "repos/$repo/rules/branches/$default")
+  ! is_error "$rules" || rules='[]'
+  approval=$(field "$rules" \
+    'any(.[]; .type == "pull_request" and (.parameters.required_approving_review_count // 0) >= 1)')
+
+  # Auto-merge without a required approval merges a pull request as soon as its checks
+  # pass, so it goes on only once the approval rule is there.
+  if [ "$auto" != true ]; then
+    if [ "$approval" = true ]; then
+      body=$(field "$body" '.allow_auto_merge = true | tojson')
+      turning="auto-merge"
+    else
+      note="Left auto-merge off: no rule requires an approval on \`$default\` yet, so a pull request would merge as soon as its checks pass. Run repo-apply ruleset default, then this again."
+    fi
+  elif [ "$approval" != true ]; then
+    note="Auto-merge is on and no rule requires an approval on \`$default\`, so a pull request merges as soon as its checks pass. Run repo-apply ruleset default."
+  fi
+  if [ "$delete" != true ]; then
+    body=$(field "$body" '.delete_branch_on_merge = true | tojson')
+    turning="${turning:+$turning, }deleting merged branches"
+  fi
+
+  if [ -z "$turning" ]; then
+    [ -n "$note" ] || echo "Auto-merge and deleting merged branches are already on."
+  elif [ -n "$DRY_RUN" ]; then
+    echo "Would turn on: $turning."
+  else
+    answer=$(send PATCH "repos/$repo" "$body") || exit 1
+    if [ "$approval" = true ] && [ "$auto" != true ] \
+      && [ "$(field "$answer" '.allow_auto_merge == true')" != true ]; then
+      die "GitHub left auto-merge off. A private repository needs a paid plan to have it."
+    fi
+    echo "Turned on: $turning."
+  fi
+  [ -z "$note" ] || echo "$note"
+}
+
+# --- security ---
+
+FAILED=""
+
+# Turns on the setting named $1 unless $2 says it is on, with the request that follows.
+turn_on() {
+  local name=$1 state=$2
+  shift 2
+  if [ "$state" = true ]; then
+    echo "Already on: $name."
+  elif [ -n "$DRY_RUN" ]; then
+    echo "Would turn on: $name."
+  elif send "$@" >/dev/null; then
+    echo "Turned on: $name."
+  else
+    FAILED="${FAILED:+$FAILED; }$name"
+  fi
+}
+
+apply_security() {
+  local alerts fixes reporting workflow scanning
+  alerts=$(get "repos/$repo/vulnerability-alerts")
+  fixes=$(get "repos/$repo/automated-security-fixes")
+  workflow=$(get "repos/$repo/actions/permissions/workflow")
+  scanning=$(field "$repo_json" '.security_and_analysis
+    | .secret_scanning.status == "enabled" and .secret_scanning_push_protection.status == "enabled"')
+
+  # Security updates build on the alerts, so the alerts go first.
+  if is_error "$alerts"; then alerts=false; else alerts=true; fi
+  turn_on "Dependabot alerts" "$alerts" PUT "repos/$repo/vulnerability-alerts"
+  turn_on "Dependabot security updates" "$(field "$fixes" '.enabled == true')" \
+    PUT "repos/$repo/automated-security-fixes"
+  turn_on "secret scanning and push protection" "$scanning" PATCH "repos/$repo" \
+    '{"security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}'
+  if [ "$(field "$repo_json" '.private == true')" = true ]; then
+    echo "Skipped: private vulnerability reporting, which is for public repositories."
+  else
+    reporting=$(get "repos/$repo/private-vulnerability-reporting")
+    turn_on "private vulnerability reporting" "$(field "$reporting" '.enabled == true')" \
+      PUT "repos/$repo/private-vulnerability-reporting"
+  fi
+  turn_on "a read-only workflow token that can't approve pull requests" \
+    "$(field "$workflow" '.default_workflow_permissions == "read" and .can_approve_pull_request_reviews != true')" \
+    PUT "repos/$repo/actions/permissions/workflow" \
+    '{"default_workflow_permissions":"read","can_approve_pull_request_reviews":false}'
+
+  [ -z "$FAILED" ] || die "GitHub didn't turn on: $FAILED"
+}
+
+# --- default-branch ---
+
+apply_default_branch() {
+  local want=$1 sha answer
+  if [ "$default" = "$want" ]; then
+    echo "\`$want\` is the default branch already."
+    return 0
+  fi
+  if is_error "$(get "repos/$repo/branches/$want")"; then
+    if [ -n "$DRY_RUN" ]; then
+      echo "Would create \`$want\` from \`$default\`."
+    else
+      sha=$(field "$(get "repos/$repo/git/ref/heads/$default")" '.object.sha // empty')
+      [ -n "$sha" ] || die "couldn't read the head of \`$default\`"
+      send POST "repos/$repo/git/refs" \
+        "$(jq -n -c --arg ref "refs/heads/$want" --arg sha "$sha" '{ref: $ref, sha: $sha}')" \
+        >/dev/null || exit 1
+      echo "Created \`$want\` from \`$default\`."
+    fi
+  fi
+  if [ -n "$DRY_RUN" ]; then
+    echo "Would make \`$want\` the default branch."
+    return 0
+  fi
+  answer=$(send PATCH "repos/$repo" "$(jq -n -c --arg branch "$want" '{default_branch: $branch}')") \
+    || exit 1
+  [ "$(field "$answer" '.default_branch // empty')" = "$want" ] \
+    || die "GitHub didn't make \`$want\` the default branch"
+  echo "\`$want\` is the default branch. A ruleset for the default branch covers it from here on, and no longer covers \`$default\`."
+  echo "Still to do by hand: in each clone, git fetch origin && git switch $want. Open pull requests keep targeting \`$default\` until they are retargeted."
+}
+
+# --- Arguments ---
+
+repo="" DRY_RUN="" piece="" what="" checks="" RULESET_ID=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --repo)
+      need "$@"
+      repo=$2
+      shift 2
+      ;;
+    --check)
+      need "$@"
+      checks="$checks$2"$'\n'
+      shift 2
+      ;;
+    --ruleset)
+      need "$@"
+      RULESET_ID=$2
+      shift 2
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    -*) die "unknown option: $1" ;;
+    *)
+      if [ -z "$piece" ]; then
+        piece=$1
+      elif [ -z "$what" ]; then
+        what=$1
+      else
+        die "too many arguments: $1"
+      fi
+      shift
+      ;;
+  esac
+done
+
+case "$piece $what" in
+  "ruleset default" | "ruleset main" | "flags " | "security ") ;;
+  "default-branch "?*)
+    [[ $what =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "not a branch name this takes: $what"
+    ;;
+  *)
+    usage
+    exit 2
+    ;;
+esac
+[ -z "$checks" ] || [ "$piece $what" = "ruleset default" ] \
+  || die "--check goes with ruleset default. The ruleset for main always requires Checks and Release guard."
+[ -z "$RULESET_ID" ] || [ "$piece" = ruleset ] || die "--ruleset goes with ruleset"
+[[ $RULESET_ID =~ ^[0-9]*$ ]] || die "--ruleset takes the number of a ruleset"
+CHECKS=$(printf '%s' "$checks" | jq -R . | jq -s -c 'map(select(. != ""))')
+
+[ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
+valid_repo "$repo" || die "not a GitHub repository name: $repo"
+
+repo_json=$(get "repos/$repo")
+! is_error "$repo_json" \
+  || die "couldn't read $repo as you. Check that gh is signed in (gh auth status) and that the repository exists."
+[ "$(field "$repo_json" '.permissions.admin == true')" = true ] \
+  || die "the account gh is signed in with isn't an admin of $repo, and these settings take one"
+default=$(field "$repo_json" '.default_branch // empty')
+[[ $default =~ ^[A-Za-z0-9._/-]+$ ]] || die "couldn't tell the default branch of $repo"
+
+case $piece in
+  ruleset) apply_ruleset "$what" ;;
+  flags) apply_flags ;;
+  security) apply_security ;;
+  default-branch) apply_default_branch "$what" ;;
+esac

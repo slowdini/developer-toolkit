@@ -14,28 +14,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SDT_PROGRAM="repo-audit"
 # shellcheck source-path=SCRIPTDIR source=lib/common.sh
 . "$HERE/lib/common.sh"
-
-# GETs $1 and prints the answer as JSON: the body, {"ok":true} for an empty one, or
-# {"error":STATUS} for an HTTP error. It never fails, so every answer can be recorded.
-get() {
-  local body status
-  if body=$(gh_user api "$1" 2>/dev/null); then
-    if [ -n "$body" ]; then printf '%s' "$body"; else printf '{"ok":true}'; fi
-  else
-    status=$(printf '%s' "$body" | jq -r '.status // empty' 2>/dev/null) || status=""
-    case $status in
-      '' | *[!0-9]*) status=0 ;;
-    esac
-    printf '{"error":%s}' "$status"
-  fi
-}
-
-is_error() {
-  case $1 in
-    '{"error":'*) return 0 ;;
-  esac
-  return 1
-}
+# shellcheck source-path=SCRIPTDIR source=lib/github-api.sh
+. "$HERE/lib/github-api.sh"
 
 # Records JSON $2, or the text $2 with put_text, under key $1.
 put() {
