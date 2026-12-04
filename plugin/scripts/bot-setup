@@ -435,6 +435,7 @@ case $command in
   wire) wire "$@" ;;
   unwire) unwire "$@" ;;
   migrate) migrate "$@" ;;
+  -h | --help) usage ;;
   *)
     usage
     exit 2

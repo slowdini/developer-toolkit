@@ -26,6 +26,6 @@ The cases give the agent the audit's output in the prompt, and the scripts'
 behavior against GitHub is covered by the tests, which run them against a
 stubbed `gh`.
 
-The three release-flow cases have not been measured. They are drafts until a
-run compares the skill with no skill. No case fills in a version command for a
+This suite has not been measured. The cases are drafts until a run compares
+the skill with no skill. No case fills in a version command for a
 real manifest: the example commands in the reference were run by hand.

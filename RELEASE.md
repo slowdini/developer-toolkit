@@ -1,0 +1,63 @@
+# Releases
+
+Work merges into `dev`, the default branch. It reaches users when a release merges `dev` into `main`: the marketplace installs the plugin from `main`.
+
+## How it works
+
+- **The version lives in `plugin/.claude-plugin/plugin.json`.** Every release raises it. The **Release guard** check fails a pull request into `main` whose version isn't newer than the latest `v*` tag.
+- **A merge into `main` is the release.** `.github/workflows/release.yml` tags the merge commit `vX.Y.Z` and publishes a GitHub release.
+- **The major version tag moves with each release.** Other repositories call the actions as `slowdini/solo-developer-toolkit/actions/NAME@v0`, so a release reaches them at once.
+
+## Choosing the version
+
+The actions in `actions/` are an interface that other repositories call. A change that removes or renames an input or an output, or changes what one means, needs a new major version, and with it a new major tag that callers move to when they choose.
+
+Everything else follows semantic versioning as usual: a new skill, script command or action input is a minor version, and a fix is a patch.
+
+A change to `plugin/baseline/` breaks nobody, since repositories copy those files when they are set up. It does show as a difference in their next audit, so the release notes say what changed.
+
+## Cutting a release
+
+In a Claude Code session with the plugin, ask for a release: the `create-release-pr` skill does steps 1 and 2 and stops for you at each decision. By hand:
+
+1. Run the **Release PR** workflow with the new version, either from the Actions tab or from a shell:
+
+   ```bash
+   gh workflow run release-pr.yml -f version=X.Y.Z
+   ```
+
+   It raises the version on `dev`, pushes that commit, and opens a `dev` → `main` pull request titled "Release vX.Y.Z".
+
+2. Replace the placeholder in that pull request's body with the release notes. The body becomes the GitHub release's notes. If the placeholder is left in, the release uses GitHub's generated notes instead.
+3. Once **Checks** and **Release guard** pass, merge the pull request. `main` takes merge commits only: a squash or rebase merge would give `main` commits that `dev` doesn't have, and the next release pull request would conflict.
+4. `release.yml` tags `vX.Y.Z`, publishes the release and moves the major version tag.
+
+Afterwards, `plugin/scripts/release-check` reports whether each of those steps happened.
+
+`dev` doesn't need `main` merged back into it afterwards. `main` only gains merge commits, whose content `dev` already has.
+
+## Hotfixes
+
+To ship a fix without releasing everything on `dev`:
+
+1. Branch `hotfix/<name>` from `main`.
+2. Make the fix and raise the version in `plugin/.claude-plugin/plugin.json` in the same branch.
+3. Open a pull request into `main` and merge it. The release is tagged as usual.
+4. Merge `main` into `dev`, so `dev` has the fix and the new version.
+
+## What the flow depends on
+
+`plugin/scripts/repo-audit` checks all of this, and `repo-apply` sets up the rulesets.
+
+- **Default branch:** `dev`.
+- **Ruleset on `dev`:**
+  - Requires a pull request with one approval, and the **Checks** status check.
+  - Blocks force pushes and deletion.
+  - Repository admins can bypass it, which lets the Release PR workflow push its version commit.
+- **Ruleset on `main`:**
+  - Requires a pull request merged with a merge commit, and the **Checks** and **Release guard** status checks.
+  - Blocks force pushes and deletion.
+  - Nobody can bypass it.
+- Neither ruleset requires a branch to be up to date before merging.
+- **`RELEASE_PR_TOKEN` secret:** a fine-grained personal access token limited to this repository, with read and write access to Contents and Pull requests. The Release PR workflow pushes and opens its pull request with it, because pushes and pull requests made with the default `GITHUB_TOKEN` don't trigger CI.
+- **`RELEASE_PR_TOKEN_EXPIRES` variable:** the date the token runs out, as `YYYY-MM-DD`. GitHub doesn't show a secret's expiry, so this is what warns before the release workflow stops working. Set it again whenever the token is renewed.

@@ -1,12 +1,91 @@
 # Solo developer toolkit
 
-A Claude Code plugin for one developer working with an agent on open source repositories.
+A Claude Code plugin for one developer working with an agent on GitHub repositories. The agent opens pull requests as a GitHub App bot, you approve them, and a release is a pull request from `dev` into `main`.
 
-It is being built. Nothing is released yet, and the pieces below land one at a time:
+## What it does
 
-- **Bot-authored pull requests.** The agent commits, pushes and opens pull requests as a GitHub App you own. GitHub won't let a pull request's author approve it, so with the bot as the author you review and approve the agent's work like anyone else's, and your approval merges it.
-- **Release pull requests.** Work lands on `dev`. A release is a `dev` to `main` pull request whose body becomes the release notes. The logic lives in shared GitHub Actions in this repository, so a fix reaches every repository that uses them.
-- **Repository setup and audit.** Rulesets, repository settings, workflows and security settings, applied from nothing or adapted from what a repository already has.
+- **Bot-authored pull requests.** The agent commits, pushes and opens pull requests as a GitHub App you own. GitHub doesn't let anyone approve their own pull request, so with the bot as the author you review the agent's work like anyone else's, and your approval merges it.
+- **Release pull requests.** Work lands on `dev`. A release is a `dev` to `main` pull request whose body becomes the release notes. Merging it tags the version and publishes the GitHub release.
+- **Repository setup.** Rulesets, repository settings, workflows and security settings, applied to a new repository or adapted to what a repository already has. An audit shows where a repository differs before anything changes.
+- **Housekeeping.** A check that a release went all the way through, and cleanup of the branches and worktrees that merged pull requests leave behind.
+
+## Requirements
+
+- macOS. The bot's private key is kept in the Keychain.
+- `git`, `jq`, `openssl`, `curl`, and `gh` logged in as you (`gh auth login`), with admin rights on the repositories you set up.
+- `python3` to register the GitHub App in one step. Without it, the setup skill walks through registering it by hand.
+- Rulesets, which GitHub offers on public repositories and on private ones in a paid plan.
+
+## Install
+
+```bash
+claude plugin marketplace add slowdini/solo-developer-toolkit
+```
+
+```bash
+claude plugin install solo-developer-toolkit@solo-developer-toolkit
+```
+
+Installs follow the `main` branch, which only changes with a release.
+
+## Getting started
+
+Each step is a skill. Ask for it in your own words, or name it, as in `/solo-developer-toolkit:set-up-github-bot`.
+
+1. **Set up the bot, once per machine.** `set-up-github-bot` registers a GitHub App or adopts one you already have, stores its key, and wires Claude Code sessions so that git and `gh` act as the bot in your repositories.
+2. **Set up each repository.** `set-up-repo` audits the repository and applies what you pick. Nothing changes before you have seen what would. It has three layers, and each can be taken alone:
+   - the pull request flow: one required approval, a required check, auto-merge
+   - the release flow: `dev` as the default branch, the three workflows, rules for `main`
+   - security: Dependabot, secret scanning, private vulnerability reporting
+3. **Work.** In a repository that commits as the bot, the agent is told at the start of each session which skills handle pull requests there.
+
+## Skills
+
+| Skill | Use it to |
+|---|---|
+| `set-up-github-bot` | Give the agent a bot identity, from nothing or from an existing GitHub App |
+| `set-up-repo` | Audit a repository's rules and settings, and bring them to the baseline |
+| `open-pr` | Open a pull request as the bot and leave merging to your approval |
+| `address-pr-feedback` | Answer review comments, fix failing checks and resolve conflicts on a pull request the bot opened |
+| `create-release-pr` | Propose the next version, open the release pull request and write its notes |
+| `verify-release` | Confirm that a release was tagged and published, with its notes, everywhere it should be |
+| `clean-up-branches` | Find and delete merged branches and leftover worktrees |
+
+The skills call programs in [`plugin/scripts/`](plugin/scripts), which do the work that has one right answer. Each prints its usage with `--help`.
+
+## The release flow
+
+1. Pull requests merge into `dev`.
+2. `create-release-pr` starts the **Release PR** workflow, which raises the version on `dev` and opens a `dev` to `main` pull request.
+3. You replace the placeholder in its body with the release notes and merge it.
+4. The **Release** workflow tags the merge commit `vX.Y.Z` and publishes the GitHub release.
+
+The logic is in three GitHub Actions in this repository, so a fix reaches every repository that calls them:
+
+| Action | What it does |
+|---|---|
+| [`release-guard`](actions/release-guard/action.yml) | Fails a pull request into `main` that doesn't come from `dev` or `hotfix/*`, or doesn't raise the version |
+| [`open-release-pr`](actions/open-release-pr/action.yml) | Raises the version and opens the release pull request |
+| [`publish-release`](actions/publish-release/action.yml) | Tags the version and publishes the release with the pull request's body as its notes |
+
+A repository calls them at the major version tag:
+
+```yaml
+- uses: slowdini/solo-developer-toolkit/actions/publish-release@v0
+  with:
+    version-command: jq -r .version package.json
+```
+
+[`plugin/baseline/workflows/`](plugin/baseline/workflows) has the three workflows a repository is set up from, and [`plugin/baseline/RELEASE.md`](plugin/baseline/RELEASE.md) describes the flow for people who don't use the toolkit.
+
+## Limits
+
+- **The bot is a guardrail, not a sandbox.** Your own `gh` login stays on the machine, and a command that runs without the bot's token acts as you, with your admin rights. The toolkit's scripts do that on purpose to read and change repository settings.
+- **Only the agent's shell acts as the bot.** A button in a desktop app that opens, merges or auto-merges a pull request acts as you.
+- **HTTPS remotes only.** A repository cloned over SSH commits and pushes as you.
+- **The release workflow needs a token you create.** It is a fine-grained personal access token, stored as the `RELEASE_PR_TOKEN` secret. It expires, and the audit warns two weeks before.
+- **The bot can't start or rerun a workflow.** `create-release-pr` starts the release workflow as you, and a rerun is yours to do.
+- **Evaluation is partial.** `create-release-pr` was measured against the skill it replaces. The other skills' eval suites are drafts. Each skill's `evals/COVERAGE.md` says what was measured.
 
 ## Development
 
@@ -18,7 +97,7 @@ bun install
 bun run check
 ```
 
-`bun run check` needs `shellcheck`, `actionlint`, `claude` and `eval-magic` on your `PATH`. Open pull requests against `dev`, the default branch. [AGENTS.md](AGENTS.md) has the conventions.
+`bun run check` needs `shellcheck`, `actionlint`, `claude` and `eval-magic` on your `PATH`. Open pull requests against `dev`, the default branch. [AGENTS.md](AGENTS.md) has the conventions and [RELEASE.md](RELEASE.md) has how a release is cut.
 
 ## License
 
