@@ -1,0 +1,42 @@
+name: Open release PR
+description: >-
+  Raises the version on the working branch, pushes that commit and opens the
+  release pull request. Run it in a checkout of the working branch made with
+  the same token.
+
+inputs:
+  version:
+    description: The version to release, as X.Y.Z.
+    required: true
+  version-command:
+    description: A shell command that prints the version of the checked-out code, as X.Y.Z.
+    required: true
+  bump-command:
+    description: A shell command that writes the new version into the code. It gets the version as $VERSION.
+    required: true
+  token:
+    description: >-
+      A token that can push to the working branch and open pull requests. A
+      personal access token, because a push or pull request made with the
+      workflow's own token doesn't trigger CI.
+    required: true
+  base:
+    description: The release branch.
+    default: main
+  head:
+    description: The working branch.
+    default: dev
+
+runs:
+  using: composite
+  steps:
+    - name: Raise the version and open the release pull request
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        VERSION_COMMAND: ${{ inputs.version-command }}
+        BUMP_COMMAND: ${{ inputs.bump-command }}
+        GH_TOKEN: ${{ inputs.token }}
+        BASE: ${{ inputs.base }}
+        HEAD: ${{ inputs.head }}
+      run: '"$GITHUB_ACTION_PATH/open.sh"'

@@ -9,7 +9,7 @@
     "lint": "biome check .",
     "lint:ci": "biome ci .",
     "lint:shell": "scripts/lint-shell.sh",
-    "lint:actions": "actionlint",
+    "lint:actions": "actionlint .github/workflows/*.yml plugin/baseline/workflows/*.yml",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "validate": "claude plugin validate --strict . && claude plugin validate --strict plugin",

@@ -1,0 +1,23 @@
+name: Release guard
+description: >-
+  Fails a pull request into the release branch unless it comes from a branch
+  releases come from and raises the version above the latest release.
+
+inputs:
+  version-command:
+    description: A shell command that prints the version of the checked-out code, as X.Y.Z.
+    required: true
+  allowed-heads:
+    description: The branches a release may come from, separated by spaces. Glob patterns work.
+    default: dev hotfix/*
+
+runs:
+  using: composite
+  steps:
+    - name: Check the source branch and the version
+      shell: bash
+      env:
+        HEAD_REF: ${{ github.head_ref }}
+        ALLOWED_HEADS: ${{ inputs.allowed-heads }}
+        VERSION_COMMAND: ${{ inputs.version-command }}
+      run: '"$GITHUB_ACTION_PATH/guard.sh"'

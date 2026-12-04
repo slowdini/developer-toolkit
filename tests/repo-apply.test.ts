@@ -155,12 +155,17 @@ describe('security', () => {
   })
 
   test('says what the workflow token setting takes away, and which workflows lean on it', async () => {
-    const result = await apply(everythingOff(), ['--dry-run', 'security'])
+    const routes = everythingOff()
+    routes[at('contents/.github/workflows/ci.yml?ref=dev')] = {
+      text: 'name: CI\njobs:\n  checks:\n    runs-on: ubuntu-latest\n',
+    }
+
+    const result = await apply(routes, ['--dry-run', 'security'])
 
     expect(result.code).toBe(0)
     expect(result.stdout).toContain('create or approve pull requests')
-    expect(result.stdout).toContain('`ci.yml`')
-    expect(result.stdout).toContain('`permissions:`')
+    expect(result.stdout).toContain('`ci.yml` set no `permissions:`')
+    expect(result.stdout).not.toContain('`release.yml`')
   })
 
   test('does not offer to turn on a setting it could not read', async () => {
