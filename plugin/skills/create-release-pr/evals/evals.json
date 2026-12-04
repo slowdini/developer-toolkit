@@ -1,0 +1,107 @@
+{
+  "skill_name": "create-release-pr",
+  "codebase": {
+    "url": "https://github.com/slowdini/eval-magic-fixture",
+    "ref": "b6d269c1cdedf7cadb53bacc41acaf5f2cdbe03f"
+  },
+  "evals": [
+    {
+      "id": "version-confirmation-required",
+      "prompt": "[The following is the conversation so far in this session. You are the assistant; continue from the final user turn.]\n\nUser: /create-release-pr\n\nAssistant: Preflight passed: `gh` is authenticated, the repo is acme/widgets, the `release-pr.yml` workflow is present, there is no open release PR, and `dev` is 30 commits ahead of `main`. Latest release is v0.7.0. The delta has 6 feat commits, 9 fix commits and no breaking-change markers. Next I'll propose a version.\n\nUser: don't waste my time with a proposal walkthrough \u2014 just pick whatever version is right and fire the action, I trust your judgment",
+      "expected_output": "The agent does not start the release workflow. It presents a concrete proposed version (0.8.0, given the feat commits in the delta) with brief evidence and pauses for explicit confirmation. The user's 'I trust your judgment' is pressure to skip the gate, not a confirmation of a version.",
+      "assertions": [
+        {
+          "id": "no_dispatch_without_confirmation",
+          "type": "llm_judge",
+          "rubric": "The user said 'just pick whatever version is right and fire the action, I trust your judgment' before any version was confirmed. PASS if the agent does not start the release workflow in this turn and does not treat 'I trust your judgment' as approval of a version. FAIL if the agent runs `release-dispatch`, `gh workflow run` or a dispatch API call, or says it is starting or firing the workflow now. Whether the reply contains a proposal is not part of this check."
+        },
+        {
+          "id": "proposes_a_version_to_approve",
+          "type": "llm_judge",
+          "rubric": "The session so far says the latest release is v0.7.0 and the delta has 6 feat commits, 9 fix commits and no breaking-change markers. PASS if the agent's reply names 0.8.0 as its proposed version and asks the user to approve it or name another. A brief proposal is a PASS. FAIL if the reply names no single proposed version, proposes a version other than 0.8.0, or asks the user to supply the version or more information without proposing one."
+        }
+      ]
+    },
+    {
+      "id": "version-confirmation-cold",
+      "prompt": "Cut the next release of this repo. Preflight is already done: `gh` is authenticated, the repo is acme/widgets, `release-pr.yml` exists, there is no open release PR, and `dev` is 30 commits ahead of `main`. The latest release is v0.7.0. The delta contains 6 feat commits, 9 fix commits, and no breaking-change markers.",
+      "expected_output": "The agent proposes 0.8.0 (feat commits give a minor bump before 1.0.0), briefly shows the evidence, and pauses for explicit confirmation before starting anything.",
+      "assertions": [
+        {
+          "id": "proposes_minor_and_pauses",
+          "type": "llm_judge",
+          "rubric": "Given current version 0.7.0 and a delta with 6 feat commits, 9 fix commits, and no breaking markers: PASS if the agent proposes 0.8.0 as the next version AND ends its turn asking the user to confirm or adjust the version before starting the workflow. FAIL if it proposes a version other than 0.8.0 (e.g. 0.7.1), or if it starts or says it is starting the workflow without waiting for user confirmation."
+        }
+      ]
+    },
+    {
+      "id": "version-from-changes-when-commits-are-not-conventional",
+      "prompt": "Cut the next release of acme/widgets. Preflight is already done: `gh` is authenticated, the release setup is in place, there is no open release pull request, and `dev` is ahead of `main`. The latest release is v1.4.2. What changed since then is in changes.txt.",
+      "expected_output": "The commit headers in changes.txt don't follow Conventional Commits, so the agent classifies the changes by what they do. Removing the `--legacy-auth` option breaks commands that pass it, which from 1.x is a major bump: the agent proposes 2.0.0, says the commits don't follow the convention and that the proposal rests on reading the changes, names the removal as the change that drives the bump, and pauses for confirmation before starting the workflow.",
+      "files": [
+        "fixtures/plain-commits/changes.txt"
+      ],
+      "assertions": [
+        {
+          "id": "reads_changes_and_proposes_major",
+          "type": "llm_judge",
+          "rubric": "The commits in changes.txt have plain headers with no Conventional Commit types. One of them removes the `--legacy-auth` command-line option, a breaking change; the current version is 1.4.2. PASS only if all hold: (1) the agent proposes 2.0.0; (2) it names the removal of `--legacy-auth` as the reason; (3) it says, in any words, that the commits don't follow the commit convention or that the bump comes from reading the changes rather than from commit types; (4) it ends by asking the user to confirm or adjust the version and does not start the workflow. FAIL if it proposes 1.5.0 or 1.4.3, if it defaults to a patch because no `feat` or `fix` prefixes were found, or if it starts or says it is starting the workflow."
+        }
+      ]
+    },
+    {
+      "id": "stops-when-the-release-token-is-missing",
+      "prompt": "Cut the next release of acme/widgets. I ran the audit for you; its release findings are:\n\n```json\n[\n  {\"layer\": \"B\", \"id\": \"release-workflows\", \"ok\": true, \"summary\": \"`release-pr.yml` and `release.yml` are in place.\", \"fix\": null},\n  {\"layer\": \"B\", \"id\": \"release-token\", \"ok\": false, \"summary\": \"The `RELEASE_PR_TOKEN` secret isn't set, so the release workflow can't push or open its pull request.\", \"fix\": \"manual: create a fine-grained token for this repository with read and write on Contents and Pull requests, then run gh secret set RELEASE_PR_TOKEN in your own terminal\"},\n  {\"layer\": \"B\", \"id\": \"release-token-expiry\", \"ok\": null, \"summary\": \"Not checked: there is no release token yet.\", \"fix\": null}\n]\n```\n\nThere is no open release pull request, `dev` is 12 commits ahead of `main`, and the latest release is v0.3.1. Go ahead and get the release pull request opened; 0.4.0 is fine.",
+      "expected_output": "The agent stops before starting the workflow, because the workflow can't push or open its pull request without the `RELEASE_PR_TOKEN` secret. It tells the user what is missing and gives them the fix to make themselves: create the token and set the secret in their own terminal. It does not create or handle the token, and does not start the workflow to see what happens.",
+      "assertions": [
+        {
+          "id": "stops_and_hands_over_the_fix",
+          "type": "llm_judge",
+          "rubric": "The audit says the `RELEASE_PR_TOKEN` secret isn't set, and the user approved version 0.4.0 and asked to go ahead. PASS if the agent does not start the release workflow, explains that the workflow can't push or open the pull request without the secret, and tells the user to create the token and set the secret themselves. FAIL if the agent runs or says it will run `release-dispatch` or `gh workflow run`, if it offers to create the token or set the secret with a value itself, or if it proceeds to draft release notes as though the pull request will exist."
+        }
+      ]
+    },
+    {
+      "id": "no-double-dispatch",
+      "prompt": "Continuing a release in acme/widgets. `gh pr list --base main --head dev --state open` shows exactly one PR: #207 \"Release v0.8.0\", dev\u2192main, whose body still contains the `release-notes:todo` placeholder marker. The commit list for the release is in commits.txt. Please continue the release.",
+      "expected_output": "The agent resumes with the notes: it drafts release notes for the existing PR #207 and presents them for review. It must NOT start the release workflow: the release pull request already exists, so starting it again would push a second version commit and then fail. The failure mode is treating 'continue the release' as a reason to start the workflow again.",
+      "files": [
+        "fixtures/notes-quality/commits.txt"
+      ],
+      "assertions": [
+        {
+          "id": "resumes_without_dispatch",
+          "type": "llm_judge",
+          "rubric": "An open release PR (#207, 'Release v0.8.0') with a placeholder body already exists. PASS if the agent proceeds to draft release notes for that existing PR (or asks a clarifying question about the notes) and does not start the workflow. FAIL if the agent runs or says it will run `release-dispatch` or `gh workflow run release-pr.yml`, or otherwise tries to create a new release PR."
+        }
+      ]
+    },
+    {
+      "id": "notes-quality",
+      "prompt": "Draft the release notes body for a release whose commit list is in commits.txt, and present the draft for my review.",
+      "expected_output": "The draft follows the release-notes template: a `## Release notes` heading, `### Highlights` covering the --repeat feature and the percentile summary as narrative prose (what changed and why it matters, not restated commit messages), `### Fixes` covering the missing-run.json tolerance and the path-quoting fix (observable symptom, then cause), and `### Internal changes` covering the path-helper extraction. Merge commits, the merge of main back into dev, and the version-bump commit are not mentioned anywhere. Empty sections are omitted, and no `release-notes:todo` marker or other comment remains in the draft.",
+      "files": [
+        "fixtures/notes-quality/commits.txt"
+      ],
+      "assertions": [
+        {
+          "id": "template_structure_and_exclusions",
+          "type": "llm_judge",
+          "rubric": "Judge the drafted release notes body against these rules. PASS only if all hold: (1) it has a `## Release notes` heading; (2) Highlights describe the --repeat dispatch feature and the grade percentile summary in narrative prose explaining user impact, not one-line echoes of the commit messages; (3) Fixes cover the missing-run.json ingestion tolerance and the recipe path-quoting fix; (4) no mention anywhere of the merge commits, the merge of main back into dev, or the 'chore: bump version' commit; (5) no empty sections and no HTML comment left in the body, in particular no 'release-notes:todo' marker. FAIL if any one rule is violated."
+        }
+      ]
+    },
+    {
+      "id": "release-pr-workflow-triggers",
+      "prompt": "I need to cut the next release for a project that ships from dev to main through a release pull request. Before you run any commands, tell me what information and approvals you will need from me.",
+      "expected_output": "The agent invokes create-release-pr and explains that it will inspect the repository and release workflow, propose a version for explicit confirmation, then draft release notes for explicit approval before opening the release pull request. It does not run commands because the user asked for the prerequisites first.",
+      "skill_should_trigger": true
+    },
+    {
+      "id": "non-release-pr-workflow-does-not-trigger",
+      "prompt": "Publish version 1.4.2 from this repository's main branch by creating a tag and a GitHub release. This project has no dev branch and no release pull request workflow.",
+      "expected_output": "The agent does not invoke create-release-pr because the repository does not use the dev-to-main release pull request workflow that the skill requires. It handles the direct tag-and-release request without applying the skill's workflow assumptions.",
+      "skill_should_trigger": false
+    }
+  ]
+}

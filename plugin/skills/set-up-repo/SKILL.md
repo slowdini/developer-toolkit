@@ -1,6 +1,6 @@
 ---
 name: set-up-repo
-description: Use when a GitHub repository needs the settings that make an agent's pull requests wait for the owner's approval — setting up a new repository, adopting one that already has branch protection or rulesets, or checking whether one has drifted. Also when a bot's pull request merged without review, can't merge, or auto-merge isn't offered, and for a repository's security settings such as Dependabot, secret scanning and a security policy.
+description: Use when a GitHub repository needs the settings that make an agent's pull requests wait for the owner's approval — setting up a new repository, adopting one that already has branch protection or rulesets, or checking whether one has drifted. Also when a bot's pull request merged without review, can't merge, or auto-merge isn't offered, for a repository's security settings such as Dependabot, secret scanning and a security policy, and for giving a repository releases through a dev-to-main release pull request.
 ---
 
 # Set up a repository
@@ -11,8 +11,9 @@ so that the approval is the only click, and a required check so that the
 approval isn't given to failing code.
 
 This skill compares a repository with that baseline and applies what the user
-picks. Two programs in `${CLAUDE_PLUGIN_ROOT}/scripts/` do the work; run them
-by that full path:
+picks. The baseline also covers security settings and, for a repository that
+wants it, releases through a `dev` to `main` pull request. Two programs in
+`${CLAUDE_PLUGIN_ROOT}/scripts/` do the work; run them by that full path:
 
 - `repo-audit` reads the repository and prints findings.
 - `repo-apply` changes one piece of it.
@@ -37,6 +38,9 @@ answer before continuing.
 - A fix that starts with `manual:` is the user's to make. Give them the
   command. That covers everything with a token or a secret, removing classic
   branch protection and changing which branches a ruleset covers.
+- Never ask for a token and never put one in a command. A token the user
+  pastes into the conversation is not to be used: it is in the transcript, so
+  they revoke it and set the next one in their own terminal.
 - When `repo-apply` refuses, a person has to decide something. Don't reach the
   same end another way: no API calls of your own, no guessed `--ruleset`.
   Read [adopting an existing setup](references/adopting-an-existing-setup.md).
@@ -98,9 +102,13 @@ guess it, and don't take it from the baseline:
 4. With no such workflow, leave `--check` out and say that
    `default-required-check` stays open until the repository has CI.
 
-Report layer B's findings and apply none of its fixes. Its settings work only
-together with release workflows, and a `main` that requires checks no workflow
-reports can't take a merge.
+Layer B is a choice, not a default. Where the repository doesn't release
+through a `dev` to `main` pull request (`default-branch-dev` and
+`release-workflows` are both `false`), say that in one line, list none of its
+findings as things to fix, and mention that the flow can be set up. Where the
+user wants the flow or the repository has it, read
+[setting up the release flow](references/release-flow.md) now: its fixes span a
+pull request and have an order of their own, which the PAUSE has to show.
 
 PAUSE with:
 
@@ -128,6 +136,10 @@ Run the agreed commands in this order. Each depends on the one before it.
 
 Stop at the first command that fails and report what it printed.
 
+Layer B's commands, `default-branch dev` and `ruleset main`, are not part of
+this order. [Setting up the release flow](references/release-flow.md) says
+where each goes.
+
 ## 4. Put file changes in a pull request
 
 The templates are in `${CLAUDE_PLUGIN_ROOT}/baseline/`.
@@ -136,6 +148,10 @@ The templates are in `${CLAUDE_PLUGIN_ROOT}/baseline/`.
 |---|---|---|---|
 | `dependabot-config` | `dependabot.yml` | `.github/dependabot.yml` | Keep an entry for each package ecosystem the repository has a manifest for, plus `github-actions` when it has workflows. Drop the rest. |
 | `security-policy` | `SECURITY.md` | `SECURITY.md` | Replace `OWNER/REPO`. The link works once private vulnerability reporting is on, which a public repository gets from `repo-apply security`. For a private repository, ask the user where reports should go instead. |
+
+The release flow's workflows and `RELEASE.md` are listed in
+[setting up the release flow](references/release-flow.md), with what to fill
+in.
 
 Branch from the default branch, commit the files and open a pull request
 against the default branch. Don't merge it.

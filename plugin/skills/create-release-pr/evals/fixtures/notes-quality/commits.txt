@@ -1,0 +1,12 @@
+Commit list for the release (compare main...dev, newest first):
+
+Merge pull request #212 from slowdini/feat/204-run-repeat
+feat(run): add --repeat to dispatch the same eval N times
+feat(grade): add percentile summary to the aggregate report
+Merge pull request #211 from slowdini/fix/208-partial-ingest
+fix(ingest): tolerate missing run.json in partial results
+refactor(core): extract shared path helpers from ingest and grade
+fix(dispatch): quote paths with spaces in generated recipes
+docs: refresh README quickstart
+chore: bump version to 0.8.0
+Merge pull request #210 from slowdini/main
