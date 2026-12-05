@@ -301,7 +301,9 @@ describe('the release flow', () => {
     const { report } = await audit(routes)
 
     expect(notOk(report)).toEqual(['shared-actions'])
-    expect(finding(report, 'shared-actions').summary).toContain('release.yml')
+    expect(finding(report, 'shared-actions').summary).toContain(
+      'no workflow uses the shared `publish-release` action',
+    )
   })
 
   test('flags a required check that no workflow job is named after', async () => {

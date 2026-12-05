@@ -89,13 +89,21 @@ def listed: map("`\(.)`") | join(", ");
 | ([$in.classic | to_entries[] | select(.value | failed | not) | .key]) as $classic
 | ([$in.classic[] | select(unread)] | length > 0) as $classic_hidden
 | (($rd + $rm | action_contexts | unique) as $required | $workflows | unreported($required)) as $unnamed
-| ([["release-pr.yml", "open-release-pr"], ["release.yml", "publish-release"]]
-    | map(. as [$file, $action]
-      | select(($workflows[$file] // "") | uses($action) | not)
-      | "`\($file)` doesn't use the shared `\($action)` action")
-    + (if ($texts | any(uses("release-guard"))) then [] else ["no workflow uses the shared `release-guard` action"] end)
+  # release-dispatch starts `release-pr.yml` by that name, so the name is part of the
+  # flow. Nothing starts the publishing workflow by name: it is the one that calls
+  # `publish-release`, whatever its file is called, since another tool may own
+  # `release.yml`. Only where no workflow calls the action is `release.yml` taken for a
+  # publishing workflow the repository wrote itself.
+| ([$workflows | to_entries[] | select(.value | uses("publish-release")) | .key] | sort) as $publishing
+| ((if ($workflows["release-pr.yml"] // "" | uses("open-release-pr")) then []
+    else ["`release-pr.yml` doesn't use the shared `open-release-pr` action"] end)
+    + (["publish-release", "release-guard"]
+      | map(select(. as $action | $texts | any(uses($action)) | not)
+        | "no workflow uses the shared `\(.)` action"))
   ) as $not_shared
-| (["release-pr.yml", "release.yml"] - ($workflows | keys)) as $absent
+| ((["release-pr.yml"] - ($workflows | keys))
+    + (if ($publishing | length) > 0 or ($workflows | has("release.yml")) then [] else ["release.yml"] end)
+  ) as $absent
 | ($in.secrets | failed) as $secrets_unread
 | ([$in.secrets.secrets[]?.name]) as $secrets
 | ($secrets | map(select(. as $secret | $texts | any(reads($secret)) | not))) as $unused
@@ -237,7 +245,8 @@ def listed: map("`\(.)`") | join(", ");
       finding("B"; "release-workflows";
         (if $workflows_unread then null else ($absent | length == 0) end);
         (if $workflows_unread then $no_workflows
-         elif ($absent | length) == 0 then "`release-pr.yml` and `release.yml` are in place."
+         elif ($absent | length) == 0 then
+           "`release-pr.yml` and \(if ($publishing | length) > 0 then $publishing | listed else "`release.yml`" end) are in place."
          else "Missing from `.github/workflows` on `\($default)`: \($absent | listed)." end);
         "file"),
       finding("B"; "shared-actions";
