@@ -29,6 +29,12 @@ on_main() {
   gh_user api "repos/$repo/contents/$1?ref=main" -H "Accept: application/vnd.github.raw" 2>/dev/null
 }
 
+# Reads workflows as a JSON object, file name to text, and prints the name of the first
+# one that publishes a release, or nothing.
+publishing() {
+  jq -r -L "$HERE/lib" 'include "workflows"; publishing | first // empty' 2>/dev/null
+}
+
 repo="" version=""
 while [ $# -gt 0 ]; do
   case $1 in
@@ -59,11 +65,26 @@ repo_json=$(get "repos/$repo")
 default=$(printf '%s' "$repo_json" | jq -r '.default_branch // empty')
 [[ $default =~ ^[A-Za-z0-9._/-]+$ ]] || die "couldn't tell the default branch of $repo"
 
+# --- The workflow on main that publishes the release ---
+# It is the one that calls the shared publish-release action: `release.yml` as the
+# toolkit installs it, or a file of another name where another tool owns that one.
+# Where no workflow calls the action, `release.yml` is taken for the repository's own.
+workflow_file=release.yml
+workflow=$(on_main ".github/workflows/$workflow_file") || workflow=""
+found=$(printf '%s' "$workflow" | jq -Rs --arg file "$workflow_file" '{($file): .}' | publishing) || found=""
+if [ -z "$found" ]; then
+  all=$(workflows "$repo" main)
+  found=$(printf '%s' "$all" | publishing) || found=""
+  if [ -n "$found" ]; then
+    workflow_file=$found
+    workflow=$(printf '%s' "$all" | jq -r --arg file "$found" '.[$file]')
+  fi
+fi
+
 # --- The version on main ---
-# The release workflow names the command that prints it. Only the plain form
+# That workflow names the command that prints it. Only the plain form
 # `jq -r .path FILE` is run here, on the file as it is on main; anything else would
 # need a checkout.
-workflow=$(on_main .github/workflows/release.yml) || workflow=""
 command=$(printf '%s\n' "$workflow" \
   | sed -n 's/^[[:space:]]*version-command:[[:space:]]*//p' | sed -n 1p)
 manifest_version=""
@@ -130,7 +151,8 @@ trap 'rm -rf "$SCRATCH"' EXIT
 {
   printf '%s\n' "$tags" "$releases" "$covers" "$back"
   jq -n --arg repo "$repo" --arg default "$default" --arg version "$target" \
-    --arg manifest_version "$manifest_version" --arg registry "$registry" \
+    --arg manifest_version "$manifest_version" --arg workflow "$workflow_file" \
+    --arg registry "$registry" \
     --arg registry_name "$registry_name" --arg registry_version "$registry_version" \
     '$ARGS.named'
 } >"$SCRATCH/answers"

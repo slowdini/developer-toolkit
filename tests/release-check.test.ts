@@ -19,6 +19,7 @@ interface Report {
   repo: string
   version: string
   tag: string
+  workflow: string
   findings: Finding[]
 }
 
@@ -278,6 +279,65 @@ describe('what it can and cannot tell', () => {
 
     expect(result.code).toBe(1)
     expect(githubRequests(sandbox)).toEqual([])
+  })
+})
+
+describe('the workflow that publishes the release', () => {
+  const RELEASE = at('contents/.github/workflows/release.yml?ref=main')
+  const LISTING = at('contents/.github/workflows?ref=main')
+  /** A `release.yml` that belongs to another tool: it builds when a tag is pushed. */
+  const ANOTHER_TOOLS =
+    'name: Release\non:\n  push:\n    tags: ["v*"]\njobs:\n  build:\n    steps:\n      - run: dist build\n'
+
+  /** `main` is at 1.4.0, which has no tag, and another tool owns `release.yml`. */
+  function untagged(workflows: string[]): Routes {
+    const routes = released()
+    routes[at('contents/package.json?ref=main')] = {
+      text: JSON.stringify({ name: 'widgets', version: '1.4.0' }),
+    }
+    routes[RELEASE] = { text: ANOTHER_TOOLS }
+    routes[LISTING] = { body: workflows.map((name) => ({ name, type: 'file' })) }
+    return routes
+  }
+
+  test('is release.yml where that file calls the shared action', async () => {
+    const { report } = await check(released())
+
+    expect(report?.workflow).toBe('release.yml')
+    expect(githubRequests(sandbox).map((request) => request.path)).not.toContain(
+      `repos/${REPO}/contents/.github/workflows?ref=main`,
+    )
+  })
+
+  test('is the one that calls the shared action, where another tool owns release.yml', async () => {
+    const routes = untagged(['release.yml', 'tag-release.yml'])
+    routes[at('contents/.github/workflows/tag-release.yml?ref=main')] = { text: releaseWorkflow() }
+
+    const { report } = await check(routes)
+
+    expect(report?.workflow).toBe('tag-release.yml')
+    expect(report?.version).toBe('1.4.0')
+    expect(finding(report, 'version-tagged').ok).toBe(false)
+    expect(finding(report, 'version-tagged').fix).toContain('--workflow tag-release.yml')
+  })
+
+  test('is taken to be release.yml where no workflow calls the shared action', async () => {
+    const { report } = await check(untagged(['release.yml']))
+
+    expect(report?.workflow).toBe('release.yml')
+    expect(report?.version).toBe('1.3.0')
+    expect(finding(report, 'version-tagged').ok).toBeNull()
+  })
+
+  test('is taken to be release.yml where the workflows cannot be read', async () => {
+    const routes = untagged([])
+    routes[LISTING] = { status: 502 }
+
+    const { result, report } = await check(routes)
+
+    expect(result.stderr).toBe('')
+    expect(report?.workflow).toBe('release.yml')
+    expect(report?.version).toBe('1.3.0')
   })
 })
 
