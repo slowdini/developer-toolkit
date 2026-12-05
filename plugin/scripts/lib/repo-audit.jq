@@ -61,7 +61,6 @@ def listed: map("`\(.)`") | join(", ");
     any(.bypass_mode == "always"
       and ((.actor_type == "RepositoryRole" and .actor_id == 5) or .actor_type == "OrganizationAdmin"));
 
-  def uses($action): test("(solo-developer-toolkit|\\.)/actions/" + $action + "@?");
   def reads($secret):
     test("secrets\\." + $secret + "([^A-Za-z0-9_]|$)"; "i")
     or test("secrets\\[\\s*['\"]" + $secret + "['\"]\\s*\\]"; "i");
@@ -90,11 +89,9 @@ def listed: map("`\(.)`") | join(", ");
 | ([$in.classic[] | select(unread)] | length > 0) as $classic_hidden
 | (($rd + $rm | action_contexts | unique) as $required | $workflows | unreported($required)) as $unnamed
   # release-dispatch starts `release-pr.yml` by that name, so the name is part of the
-  # flow. Nothing starts the publishing workflow by name: it is the one that calls
-  # `publish-release`, whatever its file is called, since another tool may own
-  # `release.yml`. Only where no workflow calls the action is `release.yml` taken for a
-  # publishing workflow the repository wrote itself.
-| ([$workflows | to_entries[] | select(.value | uses("publish-release")) | .key] | sort) as $publishing
+  # flow. The publishing workflow is known by the action it calls. Only where no
+  # workflow calls it is `release.yml` taken for one the repository wrote itself.
+| ($workflows | publishing) as $publishing
 | ((if ($workflows["release-pr.yml"] // "" | uses("open-release-pr")) then []
     else ["`release-pr.yml` doesn't use the shared `open-release-pr` action"] end)
     + (["publish-release", "release-guard"]

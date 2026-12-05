@@ -1,4 +1,5 @@
-# What a repository's workflows can report. repo-audit and repo-apply include this file.
+# What a repository's workflows report and call. repo-audit, repo-apply and
+# release-check include this file.
 #
 # It reads the YAML line by line, which is enough for a workflow laid out the usual
 # way: each job a key of its own under `jobs:`, and what belongs to it indented below.
@@ -50,6 +51,15 @@ def reports($context):
       elif ($name | test("\\$\\{\\{")) then ($context | startswith($name | split("${{")[0]))
       elif .matrix then ($context == $name or ($context | startswith($name + " (")))
       else $context == $name end);
+
+# Whether a workflow's text calls the toolkit's shared action $action, from the
+# toolkit's repository or, in that repository itself, from its own folder.
+def uses($action): test("(solo-developer-toolkit|\\.)/actions/" + $action + "@?");
+
+# Input: the workflows as an object, file name to text. Output: the file names of those
+# that call `publish-release`, which makes them the ones that publish a release. Nothing
+# starts such a workflow by name, so it may have any: another tool may own `release.yml`.
+def publishing: [to_entries[] | select(.value | type == "string" and uses("publish-release")) | .key] | sort;
 
 # Input: the workflows as an object, file name to text. Output: those of the check
 # names in $contexts that no job reports.

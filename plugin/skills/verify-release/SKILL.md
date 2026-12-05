@@ -40,7 +40,8 @@ tag when it can't read that version. It runs `gh` as the user, also in a
 session where `gh` otherwise acts as the bot, because draft releases are
 visible only to someone who can push.
 
-It prints `{repo, version, tag, findings}`. If it fails instead, report its
+It prints `{repo, version, tag, workflow, findings}`. `workflow` is the file of
+the workflow that publishes the release. If it fails instead, report its
 message and stop: it says what it couldn't read.
 
 ## 2. Allow for a workflow that is still running
@@ -48,10 +49,11 @@ message and stop: it says what it couldn't read.
 The release workflow needs a minute or more after the merge, and a registry
 shows a new version a little after that. When `version-tagged`,
 `release-published` or `registry-version` is `false` and the pull request
-merged in the last few minutes, look at the run before reporting a failure:
+merged in the last few minutes, look at the run before reporting a failure.
+WORKFLOW is the report's `workflow`:
 
 ```sh
-gh run list --repo "$REPO" --workflow release.yml --limit 3
+gh run list --repo "$REPO" --workflow WORKFLOW --limit 3
 ```
 
 - Still running: wait with `gh run watch RUN_ID --repo "$REPO" --exit-status`,
