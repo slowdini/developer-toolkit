@@ -111,6 +111,15 @@ put the outline in a file, such as `.github/release-pr-body.md`, and name that
 file in `release-pr.yml` as the action's `body-file` input. The action puts the
 notes marker above it. Without the input the body is a short placeholder.
 
+The action commits the raised version as `Bump the version to X.Y.Z`. Where
+the repository's commits have a form of their own, give the action's
+`commit-message` input the message, with `{version}` where the version goes.
+In a repository that follows Conventional Commits:
+
+```yaml
+          commit-message: "chore: bump the version to {version}"
+```
+
 When the repository publishes somewhere besides GitHub, the publishing step
 goes into `release.yml` where its last comment says, guarded by
 `if: steps.release.outputs.is-new == 'true'`. Ask the user before adding one:
@@ -195,3 +204,15 @@ After the audit, say what the user can do now: cutting a release is
 `solo-developer-toolkit:create-release-pr`, and `RELEASE.md` describes the
 flow for anyone without the toolkit. Name what is still open. A release can't
 be cut while `release-token` is `false`.
+
+Say in a sentence or two how the version gets proposed: `create-release-pr`
+counts commit types where most commits in a release follow Conventional
+Commits, and reads the changes where they don't. Where this repository's
+commits don't follow the convention, add that adopting it is one line in the
+repository's agent instructions (`AGENTS.md` or `CLAUDE.md`), and that the
+choice is the user's. Write nothing into the repository for this without their
+yes. The commits' form shows in:
+
+```sh
+git log --no-merges --format=%s -20
+```
