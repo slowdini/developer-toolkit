@@ -235,6 +235,22 @@ describe('open-release-pr', () => {
     expect(ghCalls(sandbox, 'pr create')).toEqual([])
   })
 
+  test('stops at the first line of the bump command that fails', async () => {
+    const repo = await releaseRepo(sandbox)
+    stubReleaseGh(sandbox)
+
+    // The version is written, the next line fails and the last line passes.
+    const result = await open(repo, '1.3.0', {
+      BUMP_COMMAND: `${BUMP_COMMAND}\nfalse\ntouch ran-after-the-failure`,
+    })
+
+    expect(result.code).toBe(1)
+    expect(result.stdout).toContain('::error::The bump command failed')
+    expect(existsSync(join(repo.dir, 'ran-after-the-failure'))).toBe(false)
+    expect(await versionOnOrigin(repo)).toBe('1.2.0')
+    expect(ghCalls(sandbox, 'pr create')).toEqual([])
+  })
+
   test('uses the token it is given for every gh call', async () => {
     const repo = await releaseRepo(sandbox)
     stubReleaseGh(sandbox)
