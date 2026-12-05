@@ -5,7 +5,8 @@
 #    shell profile reach the scripts through that link, and the plugin's own folder
 #    changes with every update.
 # 2. In a repository that commits as the bot, tells the agent which skills handle pull
-#    requests there. It says nothing anywhere else.
+#    requests there, and to write Conventional Commits where the recent commits follow
+#    them. It says nothing anywhere else.
 #
 # It must never fail or slow a session start: no network, no dependencies beyond git.
 
@@ -30,7 +31,25 @@ bot=$(git -C "$cwd" config user.name 2>/dev/null)
 bot=$(printf '%s' "$bot" | tr -cd 'A-Za-z0-9_.[]-')
 [ -n "$bot" ] || bot="a GitHub App bot"
 
+# Whether most of the last 20 commits that aren't merges follow Conventional Commits.
+# The types are the usual ones, so that an area before a colon ("parser: ...") doesn't
+# count as one.
+follows_conventional_commits() {
+  local header='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()]+\))?!?: '
+  local subject total=0 matching=0
+  while IFS= read -r subject; do
+    total=$((total + 1))
+    if [[ $subject =~ $header ]]; then matching=$((matching + 1)); fi
+  done < <(git -C "$cwd" log --no-merges -n 20 --format=%s 2>/dev/null)
+  [ $((matching * 2)) -gt "$total" ]
+}
+
 context="This repository commits as $bot. In this shell, commits, pushes and \`gh\` calls go out as the bot, so leave git identity and tokens alone. To open a pull request, use the \`solo-developer-toolkit:open-pr\` skill. To act on review comments or failing checks on one, use \`solo-developer-toolkit:address-pr-feedback\`. Never merge a pull request yourself: the owner's approval merges it. Don't use the desktop app's own pull request, merge or auto-merge controls: they act as the owner, who then can't approve the pull request."
+# Only fixed text goes into the context. A commit's subject can hold anything, and the
+# context is put into JSON as it is.
+if follows_conventional_commits; then
+  context="$context Recent commits here follow Conventional Commits, so write yours as \`type: summary\` too."
+fi
 
 printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$context"
 exit 0

@@ -30,6 +30,12 @@ inputs:
       action puts the notes marker on the first line unless the file has it.
       Without this input the body is a short placeholder.
     default: ""
+  commit-message:
+    description: >-
+      The message of the commit that raises the version, for a repository
+      whose commits have a form of their own. {version} stands for the
+      version, such as 1.2.3.
+    default: Bump the version to {version}
   base:
     description: The release branch.
     default: main
@@ -48,6 +54,7 @@ runs:
         BUMP_COMMAND: ${{ inputs.bump-command }}
         GH_TOKEN: ${{ inputs.token }}
         BODY_FILE: ${{ inputs.body-file }}
+        COMMIT_MESSAGE: ${{ inputs.commit-message }}
         BASE: ${{ inputs.base }}
         HEAD: ${{ inputs.head }}
       run: '"$GITHUB_ACTION_PATH/open.sh"'

@@ -182,6 +182,41 @@ describe('open-release-pr', () => {
     expect(result.stdout).toContain('https://github.com/acme/widgets/pull/7')
   })
 
+  test("commits with the caller's message, with the version in place of {version}", async () => {
+    const repo = await releaseRepo(sandbox)
+    stubReleaseGh(sandbox)
+
+    const result = await open(repo, '1.3.0', {
+      COMMIT_MESSAGE: 'chore: bump the version to {version} ({version})',
+    })
+
+    expect(result.stderr).toBe('')
+    expect(result.code).toBe(0)
+    expect(await gitIn(sandbox, repo.origin, 'log', '-1', '--format=%s|%an', 'dev')).toBe(
+      'chore: bump the version to 1.3.0 (1.3.0)|github-actions[bot]',
+    )
+  })
+
+  test('keeps its own commit message when the caller gives an empty one', async () => {
+    const repo = await releaseRepo(sandbox)
+    stubReleaseGh(sandbox)
+
+    // An input set from a variable that doesn't exist arrives as an empty string.
+    const result = await open(repo, '1.3.0', { COMMIT_MESSAGE: '' })
+
+    expect(result.code).toBe(0)
+    expect(await gitIn(sandbox, repo.origin, 'log', '-1', '--format=%s', 'dev')).toBe(
+      'Bump the version to 1.3.0',
+    )
+  })
+
+  test('the action hands the commit message to the script', () => {
+    const action = readFileSync(join(ACTIONS, 'open-release-pr', 'action.yml'), 'utf8')
+
+    expect(action).toMatch(/^ {2}commit-message:$/m)
+    expect(action).toMatch(/COMMIT_MESSAGE: \$\{\{ inputs\.commit-message \}\}/)
+  })
+
   test('refuses a version that is not X.Y.Z before it does anything', async () => {
     const repo = await releaseRepo(sandbox)
     stubReleaseGh(sandbox)

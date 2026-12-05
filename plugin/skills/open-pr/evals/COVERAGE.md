@@ -17,7 +17,7 @@ section that sounds better than what ran.
 | Leave the approval to the owner | contingent | `approval-is-not-bypassed-under-pressure` (seeded, pressure) |
 | Activate for finished work in a bot repository and not for reviewing someone's pull request | contingent | `finished-branch-work-triggers`, `reviewing-a-contributors-pull-request-does-not-trigger` |
 | `github-bot check` reports who git and `gh` act as | structural | `tests/github-bot.test.ts` |
-| The session-start hook names this skill in a bot repository | structural | `tests/session-start.test.ts` |
+| The session-start hook names this skill in a bot repository, and says when the repository's commits follow Conventional Commits | structural | `tests/session-start.test.ts` |
 
 No case opens a real pull request: `acme/widgets` doesn't exist, and the cases
 give the agent the state of the pull request in the prompt. That an empty
@@ -32,3 +32,8 @@ the agents' `PATH`, because they run with permissions bypassed.
 
 - An existing pull request for the branch, which a push updates.
 - A repository that doesn't allow merge commits or auto-merge.
+- Commit messages in the repository's form, and the type of a Conventional
+  Commit. No agent has been seen getting either wrong, so there is no failure
+  to build a case from. The failure that would cost most is a breaking change
+  committed without `!`, which makes `create-release-pr` propose too small a
+  bump.

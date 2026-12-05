@@ -28,4 +28,7 @@ stubbed `gh`.
 
 This suite has not been measured. The cases are drafts until a run compares
 the skill with no skill. No case fills in a version command for a
-real manifest: the example commands in the reference were run by hand.
+real manifest: the example commands in the reference were run by hand. No case
+covers what the report on a finished release flow says about Conventional
+Commits: it is a suggestion, and nothing is written for it without the user's
+yes.
