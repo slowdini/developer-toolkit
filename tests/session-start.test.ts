@@ -42,10 +42,36 @@ async function commit(repo: string, ...subjects: string[]): Promise<void> {
   }
 }
 
-async function contextIn(repo: string): Promise<string> {
-  const result = await runHook(repo)
+async function contextIn(repo: string, pluginRoot?: string): Promise<string> {
+  const result = await runHook(repo, { pluginRoot })
   expect(result.code).toBe(0)
   return JSON.parse(result.stdout).hookSpecificOutput.additionalContext
+}
+
+const UPGRADE_SKILL = '`solo-developer-toolkit:upgrade-toolkit`'
+const RECORD = join('.github', 'solo-developer-toolkit.json')
+
+/** A plugin folder whose only content is the upgrade steps `ids` name. */
+function pluginWithSteps(...ids: string[]): string {
+  const plugin = join(sandbox.root, 'plugin-with-steps')
+  mkdirSync(join(plugin, 'upgrades'), { recursive: true })
+  for (const id of ids) {
+    writeFileSync(
+      join(plugin, 'upgrades', `${id}.md`),
+      '---\ntitle: A step\noptional: false\n---\n',
+    )
+  }
+  return plugin
+}
+
+/** Writes the record of reviewed upgrade steps into the working tree of `repo`. */
+function writeRecord(repo: string, text: string): void {
+  mkdirSync(join(repo, '.github'), { recursive: true })
+  writeFileSync(join(repo, RECORD), text)
+}
+
+function recordOf(...ids: string[]): string {
+  return `${JSON.stringify({ upgrades_reviewed: ids }, null, 2)}\n`
 }
 
 test('names the pull request skills in a repository that commits as the bot', async () => {
@@ -128,6 +154,116 @@ test('goes by the recent commits, not by the whole history', async () => {
   await commit(repo, ...older, ...newer)
 
   expect(await contextIn(repo)).toContain('Conventional Commits')
+})
+
+test('names the upgrade skill where the plugin has a step the record lacks', async () => {
+  writeConfig(sandbox)
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+  writeRecord(repo, recordOf('0001-first'))
+
+  const context = await contextIn(repo, pluginWithSteps('0001-first', '0002-second'))
+
+  expect(context).toContain(UPGRADE_SKILL)
+  expect(context).toContain('`solo-developer-toolkit:open-pr`')
+})
+
+test('says nothing about upgrades once the record names every step', async () => {
+  writeConfig(sandbox)
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+  writeRecord(repo, recordOf('0001-first', '0002-second'))
+
+  const context = await contextIn(repo, pluginWithSteps('0001-first', '0002-second'))
+
+  expect(context).not.toContain(UPGRADE_SKILL)
+})
+
+test('tells two steps that share a number apart', async () => {
+  writeConfig(sandbox)
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+  writeRecord(repo, recordOf('0004-hotfix'))
+
+  const context = await contextIn(repo, pluginWithSteps('0004-from-dev', '0004-hotfix'))
+
+  expect(context).toContain(UPGRADE_SKILL)
+})
+
+test('says nothing about upgrades in a repository that keeps no record', async () => {
+  writeConfig(sandbox)
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+
+  const context = await contextIn(repo, pluginWithSteps('0001-first'))
+
+  expect(context).not.toContain(UPGRADE_SKILL)
+})
+
+test('says nothing about upgrades when the file is not a record', async () => {
+  writeConfig(sandbox)
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+  writeRecord(repo, 'something else "entirely"\\ \n')
+
+  const result = await runHook(repo, { pluginRoot: pluginWithSteps('0001-first') })
+
+  expect(result.code).toBe(0)
+  const context: string = JSON.parse(result.stdout).hookSpecificOutput.additionalContext
+  expect(context).not.toContain(UPGRADE_SKILL)
+})
+
+test('says nothing about upgrades for a plugin that has no steps', async () => {
+  writeConfig(sandbox)
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+  writeRecord(repo, recordOf())
+
+  expect(await contextIn(repo, pluginWithSteps())).not.toContain(UPGRADE_SKILL)
+})
+
+test('counts a step the default branch records, on a branch that is older than the record', async () => {
+  writeConfig(sandbox)
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+  writeRecord(repo, recordOf('0001-first'))
+  await git(repo, 'add', '-A')
+  await commit(repo, 'Record the first upgrade')
+  await git(repo, 'switch', '-q', '-c', 'older-work')
+  await git(repo, 'switch', '-q', 'main')
+  writeRecord(repo, recordOf('0001-first', '0002-second'))
+  await git(repo, 'add', '-A')
+  await commit(repo, 'Record the second upgrade')
+  // The default branch as a fetch leaves it, without a network.
+  await git(repo, 'update-ref', 'refs/remotes/origin/main', 'main')
+  await git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+  await git(repo, 'switch', '-q', 'older-work')
+
+  const context = await contextIn(repo, pluginWithSteps('0001-first', '0002-second'))
+
+  expect(context).not.toContain(UPGRADE_SKILL)
+})
+
+test('counts a step the working tree records before the default branch does', async () => {
+  writeConfig(sandbox)
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+  writeRecord(repo, recordOf('0001-first'))
+  await git(repo, 'add', '-A')
+  await commit(repo, 'Record the first upgrade')
+  await git(repo, 'update-ref', 'refs/remotes/origin/main', 'main')
+  await git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+  await git(repo, 'switch', '-q', '-c', 'toolkit-upgrade')
+  writeRecord(repo, recordOf('0001-first', '0002-second'))
+
+  const context = await contextIn(repo, pluginWithSteps('0001-first', '0002-second'))
+
+  expect(context).not.toContain(UPGRADE_SKILL)
+})
+
+test('keeps the longest context it can print under 700 characters', async () => {
+  writeConfig(sandbox)
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+  await commit(repo, 'feat: add the parser', 'fix: keep the last line')
+  writeRecord(repo, recordOf())
+
+  const context = await contextIn(repo, pluginWithSteps('0001-first'))
+
+  expect(context).toContain('Conventional Commits')
+  expect(context).toContain(UPGRADE_SKILL)
+  expect(context.length).toBeLessThan(700)
 })
 
 test('still prints valid JSON when the config folder has a quote and a backslash in its name', async () => {

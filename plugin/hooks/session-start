@@ -5,8 +5,9 @@
 #    shell profile reach the scripts through that link, and the plugin's own folder
 #    changes with every update.
 # 2. In a repository that commits as the bot, tells the agent which skills handle pull
-#    requests there, and to write Conventional Commits where the recent commits follow
-#    them. It says nothing anywhere else.
+#    requests there, to write Conventional Commits where the recent commits follow
+#    them, and which skill takes up the upgrade steps the repository hasn't reviewed.
+#    It says nothing anywhere else.
 #
 # It must never fail or slow a session start: no network, no dependencies beyond git.
 
@@ -44,11 +45,34 @@ follows_conventional_commits() {
   [ $((matching * 2)) -gt "$total" ]
 }
 
+# Whether the plugin has an upgrade step that the repository's record of reviewed steps
+# doesn't name. The record counts as it is on the default branch when last fetched and
+# as it is in the working tree: a branch can be older than the one, and the upgrade's
+# own branch is ahead of it. A repository that keeps no record is told nothing.
+upgrade_steps_pending() {
+  local path=.github/solo-developer-toolkit.json top record file id
+  [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] || return 1
+  top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || return 1
+  record=$(git -C "$cwd" show "origin/HEAD:$path" 2>/dev/null)
+  record="$record$(cat "$top/$path" 2>/dev/null)"
+  [[ $record == *'"upgrades_reviewed"'* ]] || return 1
+  for file in "$CLAUDE_PLUGIN_ROOT"/upgrades/[0-9][0-9][0-9][0-9]-*.md; do
+    [ -f "$file" ] || continue
+    id=${file##*/}
+    id=${id%.md}
+    [[ $record == *"\"$id\""* ]] || return 0
+  done
+  return 1
+}
+
 context="This repository commits as $bot. In this shell, commits, pushes and \`gh\` calls go out as the bot, so leave git identity and tokens alone. To open a pull request, use the \`solo-developer-toolkit:open-pr\` skill. To act on review comments or failing checks on one, use \`solo-developer-toolkit:address-pr-feedback\`. Never merge a pull request yourself: the owner's approval merges it. Don't use the desktop app's own pull request, merge or auto-merge controls: they act as the owner, who then can't approve the pull request."
 # Only fixed text goes into the context. A commit's subject can hold anything, and the
 # context is put into JSON as it is.
 if follows_conventional_commits; then
   context="$context Recent commits here follow Conventional Commits, so write yours as \`type: summary\` too."
+fi
+if upgrade_steps_pending; then
+  context="$context Upgrade steps are pending: use \`solo-developer-toolkit:upgrade-toolkit\`."
 fi
 
 printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$context"
