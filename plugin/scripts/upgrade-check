@@ -1,0 +1,125 @@
+#!/bin/bash
+# upgrade-check: says what a repository has yet to take from the toolkit. It only reads.
+#
+#   upgrade-check [owner/repo]
+#
+# It compares the plugin that is running with the toolkit's latest release, and lists
+# the upgrade steps in the plugin that the repository hasn't reviewed. A repository
+# records the steps it has reviewed in .github/solo-developer-toolkit.json on its
+# default branch. It also names an upgrade pull request that is already open.
+#
+# The record may be in a private repository, so it runs gh as you.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SDT_PROGRAM="upgrade-check"
+# shellcheck source-path=SCRIPTDIR source=lib/common.sh
+. "$HERE/lib/common.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/github-api.sh
+. "$HERE/lib/github-api.sh"
+
+PLUGIN_ROOT="$(cd "$HERE/.." && pwd)"
+MANIFEST="$PLUGIN_ROOT/.claude-plugin/plugin.json"
+RECORD=.github/solo-developer-toolkit.json
+# The branch the upgrade pull request comes from, so that a second run finds the first.
+UPGRADE_BRANCH="toolkit-upgrade"
+
+usage() {
+  sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
+}
+
+semver() { [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+
+# Prints the record as it is on the default branch. Returns 1 where the repository has
+# none, and 2 when GitHub didn't say.
+read_record() {
+  local text status
+  if text=$(gh_user api "repos/$repo/contents/$RECORD?ref=$default" \
+    -H "Accept: application/vnd.github.raw" 2>/dev/null); then
+    printf '%s' "$text"
+    return 0
+  fi
+  status=$(printf '%s' "$text" | jq -r '.status // empty' 2>/dev/null) || status=""
+  [ "$status" != 404 ] || return 1
+  return 2
+}
+
+# Prints every step the plugin has, one JSON object to a line, in the order of their
+# names. A step's title and whether it is optional are the first lines of its file.
+plugin_steps() {
+  local file front title optional
+  for file in "$PLUGIN_ROOT"/upgrades/[0-9][0-9][0-9][0-9]-*.md; do
+    [ -f "$file" ] || continue
+    front=$(sed -n '2,/^---$/p' "$file")
+    title=$(printf '%s\n' "$front" | sed -n 's/^title:[[:space:]]*//p' | sed -n 1p)
+    optional=$(printf '%s\n' "$front" | sed -n 's/^optional:[[:space:]]*//p' | sed -n 1p)
+    jq -n -c --arg id "$(basename "$file" .md)" --arg title "$title" \
+      --arg optional "$optional" --arg file "$file" \
+      '{id: $id, title: $title, optional: ($optional == "true"), file: $file}'
+  done
+}
+
+repo=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    -*) die "unknown option: $1" ;;
+    *)
+      [ -z "$repo" ] || die "too many arguments: $1"
+      repo=$1
+      shift
+      ;;
+  esac
+done
+[ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
+valid_repo "$repo" || die "not a GitHub repository name: $repo"
+
+installed=$(jq -r '.version | strings' "$MANIFEST" 2>/dev/null) || installed=""
+semver "$installed" || die "couldn't read the plugin's own version from $MANIFEST"
+
+repo_json=$(get "repos/$repo")
+! is_error "$repo_json" \
+  || die "couldn't read $repo as you. Check that gh is signed in (gh auth status) and that the repository exists."
+default=$(printf '%s' "$repo_json" | jq -r '.default_branch // empty')
+[[ $default =~ ^[A-Za-z0-9._/-]+$ ]] || die "couldn't tell the default branch of $repo"
+
+# --- The toolkit's latest release ---
+latest=""
+toolkit_url=$(jq -r '.repository | strings' "$MANIFEST" 2>/dev/null) || toolkit_url=""
+if toolkit=$(github_repo "$toolkit_url"); then
+  answer=$(get "repos/$toolkit/releases/latest")
+  if ! is_error "$answer"; then
+    latest=$(printf '%s' "$answer" | jq -r '.tag_name | strings | sub("^v"; "")' 2>/dev/null) \
+      || latest=""
+    semver "$latest" || latest=""
+  fi
+fi
+
+# --- The steps the repository has reviewed ---
+recorded=false reviewed='[]'
+if text=$(read_record); then
+  reviewed=$(printf '%s' "$text" | jq -c '
+    if type == "object" then .upgrades_reviewed else null end
+    | select(type == "array" and all(.[]; type == "string"))' 2>/dev/null) || reviewed=""
+  [ -n "$reviewed" ] \
+    || die "couldn't make sense of $RECORD on \`$default\`. It has to be {\"upgrades_reviewed\": [\"STEP-ID\"]}."
+  recorded=true
+elif [ $? -ne 1 ]; then
+  recorded=null
+fi
+
+# --- An upgrade pull request that is already open ---
+pulls=$(get "repos/$repo/pulls?state=open&head=${repo%%/*}:$UPGRADE_BRANCH&per_page=1")
+open_pr=$(printf '%s' "$pulls" | jq -c '
+  if type == "array" then (.[0] // empty | {number, url: .html_url}) // null else null end')
+
+steps=$(plugin_steps | jq -s -c '.')
+
+jq -n --arg repo "$repo" --arg default "$default" --arg record "$RECORD" \
+  --arg installed "$installed" --arg latest "$latest" \
+  --argjson recorded "$recorded" --argjson reviewed "$reviewed" \
+  --argjson steps "$steps" --argjson open_pr "$open_pr" \
+  '$ARGS.named' | jq -f "$HERE/lib/upgrade-check.jq"
