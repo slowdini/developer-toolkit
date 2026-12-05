@@ -105,6 +105,12 @@ starting points:
 - A bump command can have several lines. The action stops at the first line
   that fails and commits nothing.
 
+A release workflow the repository already had may write an outline of its own
+into the release pull request's body, such as headings for the notes. Keep it:
+put the outline in a file, such as `.github/release-pr-body.md`, and name that
+file in `release-pr.yml` as the action's `body-file` input. The action puts the
+notes marker above it. Without the input the body is a short placeholder.
+
 When the repository publishes somewhere besides GitHub, the publishing step
 goes into `release.yml` where its last comment says, guarded by
 `if: steps.release.outputs.is-new == 'true'`. Ask the user before adding one:
