@@ -40,7 +40,7 @@ Work lands on `dev`. Merging `dev` into `main` is the release.
 | `main-not-strict` | Requiring `dev` to be up to date with `main` forces a merge back after every release. |
 | `main-no-bypass` | A release can't skip its checks. |
 | `release-bump-can-push` | The release workflow pushes its version commit to `dev` as the owner. |
-| `release-workflows`, `shared-actions` | The release logic lives in the toolkit's actions, so a fix reaches every repository. |
+| `release-workflows`, `shared-actions` | The release logic lives in the toolkit's actions, so a fix reaches every repository. `release-pr.yml` is known by its name, which `create-release-pr` starts it by. The workflow that publishes is the one that calls `publish-release`, under any file name. Where none does, `release.yml` counts as the repository's own. |
 | `check-names` | A required check that no job reports stays pending, and nothing merges. A check tied to another service isn't judged. |
 | `release-token`, `release-token-expiry` | The release workflow needs the owner's token, because a push made with the default workflow token doesn't trigger CI. GitHub doesn't show when a secret's token runs out, so a variable records it. |
 | `unused-secrets` | A secret nothing uses is a credential with no purpose. |
