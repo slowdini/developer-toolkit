@@ -152,9 +152,30 @@ describe('ruleset default', () => {
 
     const body = sent(writes()[0])
     expect(contexts(body)).toEqual(['test', 'Checks'])
+  })
+
+  test('stops requiring branches to be up to date, and says so in the dry run', async () => {
+    const existing = legacy(7, 'protect dev', [
+      {
+        type: 'required_status_checks',
+        parameters: {
+          strict_required_status_checks_policy: true,
+          required_status_checks: [{ context: 'test' }],
+        },
+      },
+    ])
+
+    const dryRun = await apply(covering('dev', [existing]), ['--dry-run', 'ruleset', 'default'])
+    expect(dryRun.stdout).toContain('strict_required_status_checks_policy becomes false')
+    expect(writes()).toEqual([])
+
+    await apply(covering('dev', [existing]), ['ruleset', 'default'])
+
+    const body = sent(writes()[0])
+    expect(contexts(body)).toEqual(['test'])
     expect(
       rule(body, 'required_status_checks').parameters?.strict_required_status_checks_policy,
-    ).toBe(true)
+    ).toBe(false)
   })
 
   test('writes nothing when the ruleset already matches', async () => {
