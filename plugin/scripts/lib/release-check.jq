@@ -1,7 +1,8 @@
 # Turns what release-check read into findings.
 #
-# Input: {repo, default, version, manifest_version, tags, releases, covers, back,
-# registry, registry_name, registry_version}. An answer of {"error": N} stands for an
+# Input: {repo, default, version, manifest_version, workflow, tags, releases, covers,
+# back, registry, registry_name, registry_version}. `workflow` is the file name of the
+# workflow that publishes the release. An answer of {"error": N} stands for an
 # HTTP error, and null for a question that wasn't asked.
 #
 # Each finding is {id, ok, summary, fix}. `ok` is true, false, or null when it couldn't
@@ -23,11 +24,12 @@ def plural($n; $word): "\($n) \($word)\(if $n == 1 then "" else "s" end)";
     | (.name | filled) // (.tag_name | filled) // "an untitled draft"]) as $drafts
 | ($release.body // "") as $notes
 | ($notes | test("<!-- release-notes:todo -->|Replace this paragraph")) as $placeholder
-| "manual: look at the release workflow's latest runs with gh run list --workflow release.yml --limit 3, and rerun the one that failed" as $rerun
+| "manual: look at the release workflow's latest runs with gh run list --workflow \($in.workflow) --limit 3, and rerun the one that failed" as $rerun
 | {
     repo: $in.repo,
     version: $in.version,
     tag: $tag,
+    workflow: $in.workflow,
     findings: [
       finding("version-tagged";
         (if $in.manifest_version == "" then null

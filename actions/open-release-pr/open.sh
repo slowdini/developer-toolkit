@@ -3,9 +3,10 @@
 # request. Merging that pull request is the release.
 #
 # Reads VERSION, VERSION_COMMAND, BUMP_COMMAND and GH_TOKEN from the environment, BASE
-# and HEAD when the branches aren't main and dev, and BODY_FILE when the repository has
-# its own outline for the pull request's body. Runs in a checkout of HEAD that can
-# push: one made with the release token, so that the push triggers CI.
+# and HEAD when the branches aren't main and dev, BODY_FILE when the repository has
+# its own outline for the pull request's body, and COMMIT_MESSAGE when its commits have
+# a form of their own. Runs in a checkout of HEAD that can push: one made with the
+# release token, so that the push triggers CI.
 set -euo pipefail
 
 # shellcheck source-path=SCRIPTDIR source=../lib/release.sh
@@ -15,6 +16,7 @@ VERSION=${VERSION:-}
 BASE=${BASE:-main}
 HEAD=${HEAD:-dev}
 BODY_FILE=${BODY_FILE:-}
+COMMIT_MESSAGE=${COMMIT_MESSAGE:-"Bump the version to {version}"}
 
 valid_version "$VERSION" \
   || fail "The version must be X.Y.Z, with no prefix or suffix. Got: ${VERSION:-nothing}"
@@ -48,9 +50,10 @@ read_version
 echo "Raised the version from $before to $VERSION."
 git diff --stat
 
+message=${COMMIT_MESSAGE//\{version\}/$VERSION}
 git -c user.name="github-actions[bot]" \
   -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-  commit -q -am "Bump the version to $VERSION" || fail "Couldn't commit the version change."
+  commit -q -am "$message" || fail "Couldn't commit the version change."
 git push -q origin "HEAD:$HEAD" || fail "Couldn't push the version change to $HEAD."
 
 # The marker is what tells publish-release that nobody has written the notes, so a body

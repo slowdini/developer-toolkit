@@ -88,6 +88,18 @@ gh pr list --head "$(git branch --show-current)" --state open --json number,url,
   request that goes red spends the owner's attention on unverified work.
 - Commit what belongs to the work. `git status --porcelain` shows the rest:
   leave those changes alone and name them in the report.
+- Write commit messages in the form the repository's recent commits use, which
+  `git log --no-merges --format=%s -15` shows. Where those are plain
+  sentences, add no type. Where most are Conventional Commits, pick the type
+  by what the change does for a user of the project, because
+  `solo-developer-toolkit:create-release-pr` counts the types to propose the
+  next version:
+  - `feat`: a user can do something they couldn't before.
+  - `fix`: something a user relies on works again.
+  - `!` before the colon, with any type: something a user relies on was
+    removed, was renamed or means something else.
+  - The type the repository uses for such work, such as `chore`, `docs` or
+    `test`: no user would notice the change.
 - `git push -u origin HEAD`. If the push is refused, report the message. A
   refusal that says a GitHub App may not create or update a workflow means the
   App lacks the Workflows permission, which the user adds in the App's
