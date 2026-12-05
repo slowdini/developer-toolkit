@@ -33,7 +33,9 @@ for other in "$CURRENT_VERSION" "$LATEST_RELEASE"; do
 done
 before=$CURRENT_VERSION
 
-VERSION="$VERSION" bash -c "$BUMP_COMMAND" || fail "The bump command failed: $BUMP_COMMAND"
+# -e ends a bump command of several lines at the first line that fails. Without it the
+# last line alone decides, and a half-done bump is committed.
+VERSION="$VERSION" bash -e -c "$BUMP_COMMAND" || fail "The bump command failed: $BUMP_COMMAND"
 read_version
 [ "$CURRENT_VERSION" = "$VERSION" ] \
   || fail "The bump command left the version at $CURRENT_VERSION, not $VERSION: $BUMP_COMMAND"

@@ -102,6 +102,8 @@ starting points:
   `release-check` can then read the version on `main` without a checkout.
 - If the version is in more than one file, the bump command writes all of them
   and the version command reads one.
+- A bump command can have several lines. The action stops at the first line
+  that fails and commits nothing.
 
 When the repository publishes somewhere besides GitHub, the publishing step
 goes into `release.yml` where its last comment says, guarded by
