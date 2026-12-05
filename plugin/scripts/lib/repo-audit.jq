@@ -82,7 +82,8 @@ def listed: map("`\(.)`") | join(", ");
 | ($rm | of("pull_request") | any(.parameters.allowed_merge_methods == ["merge"])) as $merge_only
 | ($rm | of("required_linear_history") | length > 0) as $linear
 | ($repo.allow_merge_commit == false) as $no_merge_commits
-| ($rm | of("required_status_checks") | any(.parameters.strict_required_status_checks_policy == true)) as $strict
+| ($rd | of("required_status_checks") | any(.parameters.strict_required_status_checks_policy == true)) as $default_strict
+| ($rm | of("required_status_checks") | any(.parameters.strict_required_status_checks_policy == true)) as $main_strict
 | ($rm | bypasses) as $main_bypass
 | ([$rd[] | select(.type == "pull_request" or .type == "required_status_checks")] | bypasses) as $default_bypass
 | ([$in.classic | to_entries[] | select(.value | failed | not) | .key]) as $classic
@@ -158,6 +159,11 @@ def listed: map("`\(.)`") | join(", ");
         ($default_checks | length > 0);
         "`\($default)` requires \($default_checks | listed) to pass."; "`\($default)` requires no status check, so a pull request can merge with failing CI.";
         "repo-apply ruleset default --check NAME, with the name of the CI job"),
+      rule_finding("A"; "default-not-strict"; $in.rules_default;
+        ($default_strict | not);
+        "`\($default)` doesn't require branches to be up to date.";
+        "`\($default)` requires branches to be up to date. A pull request then needs a push whenever another one merges first, and each push needs the owner's approval again.";
+        "repo-apply ruleset default"),
       finding("A"; "auto-merge";
         (if ($repo | has("allow_auto_merge") | not) then null
          elif $repo.allow_auto_merge != true then false
@@ -210,7 +216,7 @@ def listed: map("`\(.)`") | join(", ");
         "`main` requires \(if ($main_checks | length) == 0 then "no status checks" else ($main_checks | listed) end), not both `Checks` and `Release guard`.";
         "repo-apply ruleset main"),
       rule_finding("B"; "main-not-strict"; $in.rules_main;
-        ($strict | not);
+        ($main_strict | not);
         "`main` doesn't require branches to be up to date."; "`main` requires branches to be up to date. `dev` then has to merge `main` back after every release.";
         "repo-apply ruleset main"),
       finding("B"; "main-no-bypass";

@@ -174,6 +174,10 @@ The refusal is correct. Wait for the merge.
 When `default-required-check` is still `false`, this is also the moment for
 `repo-apply ruleset default --check Checks`: the job exists on `dev` now.
 
+From then until the first release reaches `main`, a `hotfix/*` branch cut from
+`main` can't merge into it: `main` still has the workflows from before, which
+report neither check. Say so in the report.
+
 Its other refusals are in
 [adopting an existing setup](adopting-an-existing-setup.md): a ruleset that
 covers both branches, rules no release could pass, a repository that doesn't
