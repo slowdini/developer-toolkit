@@ -12,7 +12,10 @@ inputs:
     description: A shell command that prints the version of the checked-out code, as X.Y.Z.
     required: true
   bump-command:
-    description: A shell command that writes the new version into the code. It gets the version as $VERSION.
+    description: >-
+      A shell command that writes the new version into the code. It gets the
+      version as $VERSION. When it has several lines, it stops at the first
+      line that fails.
     required: true
   token:
     description: >-
@@ -20,6 +23,13 @@ inputs:
       personal access token, because a push or pull request made with the
       workflow's own token doesn't trigger CI.
     required: true
+  body-file:
+    description: >-
+      A file in the checkout whose text becomes the release pull request's
+      body, for a repository that keeps its own outline for release notes. The
+      action puts the notes marker on the first line unless the file has it.
+      Without this input the body is a short placeholder.
+    default: ""
   base:
     description: The release branch.
     default: main
@@ -37,6 +47,7 @@ runs:
         VERSION_COMMAND: ${{ inputs.version-command }}
         BUMP_COMMAND: ${{ inputs.bump-command }}
         GH_TOKEN: ${{ inputs.token }}
+        BODY_FILE: ${{ inputs.body-file }}
         BASE: ${{ inputs.base }}
         HEAD: ${{ inputs.head }}
       run: '"$GITHUB_ACTION_PATH/open.sh"'

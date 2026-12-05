@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   ACTIONS,
@@ -231,6 +231,59 @@ describe('open-release-pr', () => {
     expect(result.code).toBe(1)
     expect(result.stdout).toContain('::error::')
     expect(result.stdout).toContain('1.2.0')
+    expect(await versionOnOrigin(repo)).toBe('1.2.0')
+    expect(ghCalls(sandbox, 'pr create')).toEqual([])
+  })
+
+  test('stops at the first line of the bump command that fails', async () => {
+    const repo = await releaseRepo(sandbox)
+    stubReleaseGh(sandbox)
+
+    // The version is written, the next line fails and the last line passes.
+    const result = await open(repo, '1.3.0', {
+      BUMP_COMMAND: `${BUMP_COMMAND}\nfalse\ntouch ran-after-the-failure`,
+    })
+
+    expect(result.code).toBe(1)
+    expect(result.stdout).toContain('::error::The bump command failed')
+    expect(existsSync(join(repo.dir, 'ran-after-the-failure'))).toBe(false)
+    expect(await versionOnOrigin(repo)).toBe('1.2.0')
+    expect(ghCalls(sandbox, 'pr create')).toEqual([])
+  })
+
+  test("opens the pull request with the caller's body under the marker", async () => {
+    const repo = await releaseRepo(sandbox)
+    stubReleaseGh(sandbox)
+    writeFileSync(join(repo.dir, 'release-body.md'), '## Release notes\n\n### Highlights\n')
+
+    const result = await open(repo, '1.3.0', { BODY_FILE: 'release-body.md' })
+
+    expect(result.stderr).toBe('')
+    expect(result.code).toBe(0)
+    expect(openedPrBody(sandbox)).toBe(`${PLACEHOLDER}\n## Release notes\n\n### Highlights\n`)
+  })
+
+  test('leaves a body file that already has the marker as it is', async () => {
+    const repo = await releaseRepo(sandbox)
+    stubReleaseGh(sandbox)
+    const body = `## Release notes\n\n${PLACEHOLDER}\n\n### Highlights\n`
+    writeFileSync(join(repo.dir, 'release-body.md'), body)
+
+    const result = await open(repo, '1.3.0', { BODY_FILE: 'release-body.md' })
+
+    expect(result.code).toBe(0)
+    expect(openedPrBody(sandbox)).toBe(body)
+  })
+
+  test('refuses a body file that is not there before it pushes anything', async () => {
+    const repo = await releaseRepo(sandbox)
+    stubReleaseGh(sandbox)
+
+    const result = await open(repo, '1.3.0', { BODY_FILE: 'release-body.md' })
+
+    expect(result.code).toBe(1)
+    expect(result.stdout).toContain('::error::')
+    expect(result.stdout).toContain('release-body.md')
     expect(await versionOnOrigin(repo)).toBe('1.2.0')
     expect(ghCalls(sandbox, 'pr create')).toEqual([])
   })

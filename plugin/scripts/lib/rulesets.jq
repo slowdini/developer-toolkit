@@ -25,8 +25,13 @@ def add_checks($names):
 
 # The default branch: pull requests that the owner approves. A required check is added
 # only by name, because a check that no workflow reports blocks every pull request.
+#
+# Branches needn't be up to date. Where they must be, a pull request needs a push
+# whenever another one merges first, and with a new approval required after each push,
+# the owner approves it again every time.
 def to_default($baseline; $checks):
   ($baseline | parameters("pull_request")) as $pull_request
+  | ($baseline | parameters("required_status_checks")) as $status_checks
   | .enforcement = "active"
   | reduce ($baseline.rules[] | select(.type != "required_status_checks")) as $rule (.; ensure_rule($rule))
   | with_parameters("pull_request";
@@ -39,6 +44,8 @@ def to_default($baseline; $checks):
       | with_parameters("required_status_checks";
           .required_status_checks = ((.required_status_checks // []) | add_checks($checks)))
     else . end
+  | with_parameters("required_status_checks";
+      .strict_required_status_checks_policy = $status_checks.strict_required_status_checks_policy)
   | .bypass_actors |= (
       if any(.[]; admin_role) then map(if admin_role then .bypass_mode = "always" else . end)
       else . + [$baseline.bypass_actors[] | select(admin_role)] end);

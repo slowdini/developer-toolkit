@@ -62,6 +62,7 @@ describe('an answer it could not read', () => {
       'default-last-push-approval',
       'default-protected',
       'default-required-check',
+      'default-not-strict',
       'auto-merge',
       'release-bump-can-push',
     ])

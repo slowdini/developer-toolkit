@@ -117,6 +117,17 @@ describe('the bot pull request flow', () => {
     expect(notOk(report)).toEqual(['default-last-push-approval'])
   })
 
+  test('flags a default branch that requires branches to be up to date', async () => {
+    const { report } = await audit(
+      withRules('default', (rules) => {
+        parameters(rules, 'required_status_checks').strict_required_status_checks_policy = true
+      }),
+    )
+
+    expect(notOk(report)).toEqual(['default-not-strict'])
+    expect(finding(report, 'default-not-strict').fix).toBe('repo-apply ruleset default')
+  })
+
   test('flags a default branch that can be deleted or force-pushed', async () => {
     const { report } = await audit(
       withRules('default', (rules) => rules.filter((rule) => rule.type !== 'non_fast_forward')),

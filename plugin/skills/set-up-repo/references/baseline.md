@@ -19,6 +19,7 @@ step.
 | `default-approval` | A pull request waits for one approval. Without it, auto-merge merges on green. |
 | `default-last-push-approval` | A push after the approval needs a new approval, so nothing merges that the owner hasn't seen. |
 | `default-required-check` | The approval can't merge code whose CI fails. |
+| `default-not-strict` | Where a branch must be up to date, a pull request needs a push whenever another one merges first, and each push needs a new approval. |
 | `auto-merge` | The bot sets auto-merge when it opens a pull request, so approving is the only click. |
 | `delete-branch-on-merge` | Merged branches don't pile up. |
 

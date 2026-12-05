@@ -74,7 +74,7 @@ change it would make, and that list is complete.
 The two pieces have opinions on different things:
 
 - `ruleset default` keeps a higher approval count and the other entries of the
-  bypass list.
+  bypass list. It stops requiring branches to be up to date.
 - `ruleset main` sets the approval count to 0 and empties the bypass list. The
   owner opens a release pull request and can't approve their own, and a release
   must not skip its checks.
