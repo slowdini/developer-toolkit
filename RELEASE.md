@@ -14,7 +14,7 @@ The actions in `actions/` are an interface that other repositories call. A chang
 
 Everything else follows semantic versioning as usual: a new skill, script command or action input is a minor version, and a fix is a patch.
 
-A change to `plugin/baseline/` breaks nobody, since repositories copy those files when they are set up. It does show as a difference in their next audit, so the release notes say what changed.
+A change to `plugin/baseline/` breaks nobody, since repositories copy those files when they are set up. Their audit doesn't show it either: it checks that a file is there, not what it says. So the change comes with an upgrade step in `plugin/upgrades/`, and the release notes name that step. [AGENTS.md](AGENTS.md#what-a-change-owes-existing-users) has the rule for every kind of change.
 
 ## Cutting a release
 
@@ -29,6 +29,8 @@ In a Claude Code session with the plugin, ask for a release: the `create-release
    It raises the version on `dev`, pushes that commit, and opens a `dev` → `main` pull request titled "Release vX.Y.Z".
 
 2. Replace the placeholder in that pull request's body with the release notes. The body becomes the GitHub release's notes. If the placeholder is left in, the release uses GitHub's generated notes instead.
+
+   The notes name each upgrade step the release adds under `plugin/upgrades/`, and say what it asks of a repository. The pull request's file list shows them.
 3. Once **Checks** and **Release guard** pass, merge the pull request. `main` takes merge commits only: a squash or rebase merge would give `main` commits that `dev` doesn't have, and the next release pull request would conflict.
 4. `release.yml` tags `vX.Y.Z`, publishes the release and moves the major version tag.
 
@@ -44,6 +46,8 @@ To ship a fix without releasing everything on `dev`:
 2. Make the fix and raise the version in `plugin/.claude-plugin/plugin.json` in the same branch.
 3. Open a pull request into `main` and merge it. The release is tagged as usual.
 4. Merge `main` into `dev`, so `dev` has the fix and the new version.
+
+A hotfix that asks something of existing users adds its upgrade step in the same branch, as any pull request does. Its number may repeat one that `dev` already uses: steps are told apart by their whole name.
 
 ## What the flow depends on
 

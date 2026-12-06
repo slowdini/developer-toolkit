@@ -9,6 +9,7 @@ A Claude Code plugin that lets an agent open pull requests as a GitHub App bot, 
   - `plugin/skills/` holds the skills, each with its own `evals/`.
   - `plugin/hooks/` holds the SessionStart hook.
   - `plugin/baseline/` holds what a repository is set up from: ruleset JSON, caller workflows and file templates.
+  - `plugin/upgrades/` holds the upgrade steps: what a repository set up by an earlier release does to adopt a later one.
 - `actions/` holds the composite GitHub Actions other repositories call. They are a public interface: a change to an input or output is a breaking change.
 - `tests/` holds the tests. `scripts/` holds this repository's own development tooling.
 
@@ -40,7 +41,30 @@ Branch from `dev` and open pull requests against it. `main` is the release branc
 
 ## Releases
 
-[RELEASE.md](RELEASE.md) has the flow. The version is in `plugin/.claude-plugin/plugin.json`, and only the release workflow changes it. A change that breaks an action's interface needs a new major version. A change to `plugin/baseline/` shows as a difference in every repository's next audit, so it goes into the release notes.
+[RELEASE.md](RELEASE.md) has the flow. The version is in `plugin/.claude-plugin/plugin.json`, and only the release workflow changes it. A change that breaks an action's interface needs a new major version.
+
+## What a change owes existing users
+
+A release reaches the people who already use the toolkit in one of four ways. Decide which one a change takes, and name it in the pull request under "For the release notes".
+
+| A change to | Reaches them | The pull request has |
+|---|---|---|
+| A skill, a script, the hook, or an action under the same major tag | On its own, with the plugin update or the moving major tag | Nothing more |
+| What `bot-setup` writes on the machine | When `bot-setup status` reports the earlier form as not wired | A test that gives `status` the earlier form |
+| A repository setting the baseline expects, or the major tag that callers pin | As a `repo-audit` finding with a fix | The finding and its test |
+| What a file in `plugin/baseline/` says, a new optional action input, or anything else a repository opts into | Through an upgrade step | A step file in `plugin/upgrades/` |
+
+`repo-audit` checks that a baseline file is there and which action it calls, never what it says. A change to one is invisible without a step.
+
+`tests/baseline.lock.json` holds a hash of every baseline file and every `action.yml`, and `tests/upgrades.test.ts` fails when one changes. Put the new hash there with what covers the change: `upgrade:ID`, `finding:ID`, or `none: REASON` where existing users have nothing to do.
+
+### Upgrade steps
+
+- A step is `plugin/upgrades/NNNN-short-name.md`. Its id is the file name without `.md`. The number orders the steps and does nothing else, so two steps may share one.
+- It starts with `title` and `optional`, then has three sections: "Applies to", "Check" and "Do". "Check" says how to tell that the step is already in place, because a repository may meet the same step twice.
+- A step changes files, through a pull request. It never calls the GitHub API: a setting belongs in `repo-audit`.
+- A released step keeps its name and its meaning, because repositories record the ids they have reviewed. A change that replaces a step deletes its file and adds another.
+- A repository keeps that record in `.github/solo-developer-toolkit.json`, as `{"upgrades_reviewed": ["ID"]}`. The format is an interface, like an action's inputs.
 
 ## Before handing work back
 
