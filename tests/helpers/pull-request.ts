@@ -1,0 +1,165 @@
+// A pull request as GitHub's GraphQL API describes it to pr-watch, to answer the stubbed
+// `gh api graphql` with.
+
+import type { Answer } from './github.ts'
+import { REPO } from './github.ts'
+
+/** The pull request's author, as GraphQL names a GitHub App: without `[bot]`. */
+export const BOT_LOGIN = 'widgets-bot'
+export const OWNER_LOGIN = 'owner'
+export const NUMBER = 41
+export const HEAD = 'abc1234abc1234abc1234abc1234abc1234abc12'
+export const URL = `https://github.com/${REPO}/pull/${NUMBER}`
+
+/** A time on one day, `minutes` after ten o'clock, in the form GitHub prints. */
+export function at(minutes: number): string {
+  return `2026-12-06T10:${String(minutes).padStart(2, '0')}:00Z`
+}
+
+export interface Review {
+  state: string
+  submittedAt: string | null
+  author: { login: string } | null
+}
+
+export interface Comment {
+  createdAt: string
+  author: { login: string } | null
+}
+
+export type Check =
+  | {
+      __typename: 'CheckRun'
+      name: string
+      status: string
+      conclusion: string | null
+      isRequired: boolean
+    }
+  | { __typename: 'StatusContext'; context: string; state: string; isRequired: boolean }
+
+export function review(state: string, minutes: number | null, login = OWNER_LOGIN): Review {
+  return { state, submittedAt: minutes === null ? null : at(minutes), author: { login } }
+}
+
+export function comment(minutes: number, login = BOT_LOGIN): Comment {
+  return { createdAt: at(minutes), author: { login } }
+}
+
+/** A finished check run, or a running one when `conclusion` is null. */
+export function check(name: string, conclusion: string | null, isRequired = false): Check {
+  return {
+    __typename: 'CheckRun',
+    name,
+    status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED',
+    conclusion,
+    isRequired,
+  }
+}
+
+export function status(context: string, state: string, isRequired = false): Check {
+  return { __typename: 'StatusContext', context, state, isRequired }
+}
+
+export interface PullRequest {
+  state: string
+  isDraft: boolean
+  reviewDecision: string | null
+  mergeable: string
+  mergeStateStatus: string
+  autoMerge: boolean
+  reviews: Review[]
+  /** What GitHub counts: each writer's newest approval or request. Worked out from `reviews` when it isn't given. */
+  opinionated?: Review[]
+  comments: Comment[]
+  /** null for a commit with no checks at all. */
+  checks: Check[] | null
+  /** The state GitHub sums the checks up as. */
+  rollup: string
+  /** True when the pull request has more checks than one page holds. */
+  moreChecks: boolean
+}
+
+function opinionated(reviews: Review[]): Review[] {
+  const newest = new Map<string, Review>()
+  for (const one of reviews) {
+    if (one.submittedAt === null || one.author === null) continue
+    if (one.state !== 'APPROVED' && one.state !== 'CHANGES_REQUESTED' && one.state !== 'DISMISSED')
+      continue
+    newest.set(one.author.login, one)
+  }
+  return [...newest.values()].filter((one) => one.state !== 'DISMISSED')
+}
+
+/**
+ * The answer for an open pull request from the bot that waits for the owner's approval,
+ * with auto-merge set and its one required check passing. A test changes what it is about.
+ */
+export function pullRequest(overrides: Partial<PullRequest> = {}): Answer {
+  const pr: PullRequest = {
+    state: 'OPEN',
+    isDraft: false,
+    reviewDecision: 'REVIEW_REQUIRED',
+    mergeable: 'MERGEABLE',
+    mergeStateStatus: 'BLOCKED',
+    autoMerge: true,
+    reviews: [],
+    comments: [],
+    checks: [check('Checks', 'SUCCESS', true)],
+    rollup: 'SUCCESS',
+    moreChecks: false,
+    ...overrides,
+  }
+  return {
+    body: {
+      data: {
+        repository: {
+          pullRequest: {
+            number: NUMBER,
+            url: URL,
+            state: pr.state,
+            isDraft: pr.isDraft,
+            reviewDecision: pr.reviewDecision,
+            mergeable: pr.mergeable,
+            mergeStateStatus: pr.mergeStateStatus,
+            headRefOid: HEAD,
+            author: { login: BOT_LOGIN },
+            autoMergeRequest: pr.autoMerge ? { enabledAt: at(0) } : null,
+            reviews: { nodes: pr.reviews },
+            latestOpinionatedReviews: { nodes: pr.opinionated ?? opinionated(pr.reviews) },
+            comments: { nodes: pr.comments },
+            statusCheckRollup:
+              pr.checks === null
+                ? null
+                : {
+                    state: pr.rollup,
+                    contexts: { pageInfo: { hasNextPage: pr.moreChecks }, nodes: pr.checks },
+                  },
+          },
+        },
+      },
+    },
+  }
+}
+
+/** What GitHub answers for a pull request number the repository doesn't have. */
+export function noSuchPullRequest(): Answer {
+  return {
+    status: 400,
+    body: {
+      data: { repository: { pullRequest: null } },
+      errors: [{ type: 'NOT_FOUND', path: ['repository', 'pullRequest'], message: 'Not found' }],
+    },
+  }
+}
+
+/** One answer per look, in order. The last one is given from then on. */
+export function looks(first: Answer, ...rest: Answer[]): Answer {
+  const [next, ...after] = rest
+  return next === undefined ? first : { ...first, later: looks(next, ...after) }
+}
+
+/** The same answer for `times` looks, then the rest. */
+export function repeated(answer: Answer, times: number, ...rest: Answer[]): Answer {
+  const [next, ...after] = rest
+  return next === undefined ? answer : { ...answer, times, later: looks(next, ...after) }
+}

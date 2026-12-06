@@ -35,6 +35,28 @@ error_status() {
   printf '%s' "$1" | jq -r '.error'
 }
 
+# Runs the GraphQL query $1 as you, with the arguments after it handed to gh as the
+# query's variables, and prints the answer: the body, or {"error":STATUS,"type":"TYPE"}
+# when gh fails. TYPE is what GitHub called the first error, such as NOT_FOUND, or
+# nothing. It never fails.
+graphql() {
+  local query=$1 body status type
+  shift
+  if body=$(gh_user api graphql "$@" -f query="$query" 2>/dev/null); then
+    printf '%s' "$body"
+  else
+    status=$(printf '%s' "$body" | jq -r '.status // empty' 2>/dev/null) || status=""
+    case $status in
+      '' | *[!0-9]*) status=0 ;;
+    esac
+    type=$(printf '%s' "$body" | jq -r '.errors[0].type // empty' 2>/dev/null) || type=""
+    case $type in
+      *[!A-Z_]*) type="" ;;
+    esac
+    printf '{"error":%s,"type":"%s"}' "$status" "$type"
+  fi
+}
+
 # Prints the workflows on branch $2 of repository $1 as one JSON object, file name to
 # text: {} when there are none, and {"error":STATUS} when they couldn't all be read. It
 # reads at most 30 files.
