@@ -7,6 +7,7 @@ const PROGRAMS = [
   'bot-setup',
   'branch-cleanup',
   'github-bot',
+  'pr-watch',
   'release-check',
   'release-dispatch',
   'repo-apply',

@@ -160,7 +160,8 @@ applicable, and turned down. Keep the ids that are already there, also where
 the plugin no longer has that step.
 
 **REQUIRED:** open the pull request with `solo-developer-toolkit:open-pr`. In
-its body, list each step with what was done about it.
+its body, list each step with what was done about it. Give section 7's report
+together with that skill's own, before its watch starts.
 
 ## 7. Report
 

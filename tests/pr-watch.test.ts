@@ -1,0 +1,234 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { type Answer, githubRequests, REPO } from './helpers/github.ts'
+import {
+  approvedState,
+  atOnce,
+  PR_WATCH,
+  report,
+  requested,
+  watch,
+  watchSandbox,
+} from './helpers/pr-watch.ts'
+import {
+  at,
+  check,
+  HEAD,
+  looks,
+  NUMBER,
+  noSuchPullRequest,
+  OWNER_LOGIN,
+  pullRequest,
+  repeated,
+  review,
+  status,
+  URL,
+} from './helpers/pull-request.ts'
+import type { Sandbox } from './helpers/sandbox.ts'
+
+const UNREACHABLE: Answer = { status: 502 }
+
+let sandbox: Sandbox
+
+beforeEach(() => {
+  sandbox = watchSandbox()
+})
+
+afterEach(() => {
+  sandbox.cleanup()
+})
+
+describe('pr-watch', () => {
+  describe('how it is called', () => {
+    test.each([
+      [['abc']],
+      [['0']],
+      [[]],
+      [['41', '42']],
+      [['--interval', 'soon', '41']],
+      [['--timeout', '-1', '41']],
+      [['--after', 'yesterday', '41']],
+      [['--ignore', 'approved', '41']],
+      [['--nonsense', '41']],
+    ])('refuses %j without asking GitHub', async (args) => {
+      const result = await sandbox.run([PR_WATCH, '--repo', REPO, ...args])
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toStartWith('pr-watch: ')
+      expect(sandbox.calls('gh')).toEqual([])
+    })
+
+    test('reads as the user, with one query for the pull request', async () => {
+      await watch(sandbox, pullRequest({ state: 'MERGED' }))
+
+      const requests = githubRequests(sandbox)
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.asUser).toBe(true)
+      expect(requests[0]?.hadToken).toBe(false)
+      expect(`${requests[0]?.method} ${requests[0]?.path}`).toBe('POST graphql')
+      const body = requests[0]?.body ?? ''
+      expect(body).toContain('owner=acme\n')
+      expect(body).toContain('name=widgets\n')
+      expect(body).toContain(`number=${NUMBER}\n`)
+      expect(body).toContain('query=')
+      expect(body).not.toContain('mutation')
+    })
+
+    test('hands the owner and the name over as text, and the number as a number', async () => {
+      await watch(sandbox, pullRequest({ state: 'MERGED' }))
+
+      const args = sandbox.calls('gh')[0] ?? []
+      const flagOf = (field: string) => args[args.indexOf(field) - 1]
+      expect(flagOf('owner=acme')).toBe('-f')
+      expect(flagOf('name=widgets')).toBe('-f')
+      expect(flagOf(`number=${NUMBER}`)).toBe('-F')
+    })
+
+    test('says so when the repository has no such pull request', async () => {
+      const result = await watch(sandbox, noSuchPullRequest())
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toContain(`no pull request ${NUMBER}`)
+    })
+
+    test("gives up at once when the first look can't read GitHub", async () => {
+      const result = await watch(sandbox, UNREACHABLE)
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toStartWith('pr-watch: ')
+      expect(githubRequests(sandbox)).toHaveLength(1)
+    })
+  })
+
+  describe('what it prints', () => {
+    test('one object that describes the pull request', async () => {
+      const result = await watch(
+        sandbox,
+        pullRequest({
+          ...requested,
+          reviews: [review('CHANGES_REQUESTED', 5)],
+          checks: [
+            check('Checks', 'FAILURE', true),
+            check('Lint', null),
+            status('deploy', 'SUCCESS'),
+          ],
+          rollup: 'FAILURE',
+        }),
+      )
+
+      expect(report(result)).toEqual({
+        event: 'changes-requested',
+        number: NUMBER,
+        url: URL,
+        head_oid: HEAD,
+        is_draft: false,
+        review_decision: 'CHANGES_REQUESTED',
+        merge_state: 'BLOCKED',
+        auto_merge: true,
+        reviews_through: at(5),
+        review: { author: OWNER_LOGIN, submitted_at: at(5) },
+        checks: {
+          failed: [{ name: 'Checks', conclusion: 'FAILURE', required: true }],
+          pending: ['Lint'],
+        },
+      })
+    })
+
+    test('says when auto-merge is off and when the pull request is a draft', async () => {
+      const result = report(
+        await watch(sandbox, pullRequest({ autoMerge: false, isDraft: true }), '--timeout', '0'),
+      )
+
+      expect(result.auto_merge).toBe(false)
+      expect(result.is_draft).toBe(true)
+      expect(result.review).toBeNull()
+      expect(result.reviews_through).toBeNull()
+    })
+  })
+
+  describe('the loop', () => {
+    test('waits --interval seconds between looks', async () => {
+      const waiting = pullRequest()
+      const merged = pullRequest({ state: 'MERGED' })
+
+      const result = await watch(sandbox, repeated(waiting, 2, merged), '--interval', '7')
+
+      expect(report(result).event).toBe('merged')
+      expect(githubRequests(sandbox)).toHaveLength(3)
+      expect(sandbox.calls('sleep')).toEqual([['7'], ['7']])
+    })
+
+    test('waits a minute between looks unless told otherwise', async () => {
+      await watch(sandbox, looks(pullRequest(), pullRequest({ state: 'MERGED' })))
+
+      expect(sandbox.calls('sleep')).toEqual([['60']])
+    })
+
+    test('--timeout 0 looks once and prints `timeout` when nothing needs doing', async () => {
+      const result = report(await watch(sandbox, pullRequest(), '--timeout', '0'))
+
+      expect(result.event).toBe('timeout')
+      expect(result.url).toBe(URL)
+      expect(githubRequests(sandbox)).toHaveLength(1)
+      expect(sandbox.calls('sleep')).toEqual([])
+    })
+
+    test('an event beats the timeout', async () => {
+      expect(await atOnce(sandbox, pullRequest({ state: 'MERGED' }))).toBe('merged')
+    })
+
+    test('looks again after a look that failed', async () => {
+      const merged = pullRequest({ state: 'MERGED' })
+
+      const result = await watch(sandbox, looks(pullRequest(), repeated(UNREACHABLE, 4, merged)))
+
+      expect(report(result).event).toBe('merged')
+      expect(githubRequests(sandbox)).toHaveLength(6)
+    })
+
+    test('gives up after five failed looks in a row', async () => {
+      const result = await watch(sandbox, looks(pullRequest(), UNREACHABLE))
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toContain('5 times in a row')
+      expect(githubRequests(sandbox)).toHaveLength(6)
+    })
+
+    test("an answer that isn't a pull request counts as a failed look", async () => {
+      const result = await watch(sandbox, looks(pullRequest(), { text: 'not json' }))
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(githubRequests(sandbox)).toHaveLength(6)
+    })
+
+    test('--ignore leaves an event out, and the ones after it still count', async () => {
+      const failing = pullRequest({
+        ...approvedState,
+        checks: [check('Checks', 'FAILURE', true)],
+        rollup: 'FAILURE',
+      })
+
+      const result = report(await watch(sandbox, failing, '--ignore', 'checks-failed'))
+      expect(result.event).toBe('approved')
+      expect(result.checks.failed).toHaveLength(1)
+    })
+
+    test('--ignore can be given more than once', async () => {
+      const stuck = pullRequest({
+        ...requested,
+        mergeable: 'CONFLICTING',
+        mergeStateStatus: 'DIRTY',
+        reviews: [review('CHANGES_REQUESTED', 5)],
+      })
+
+      expect(await atOnce(sandbox, stuck, '--ignore', 'changes-requested')).toBe('conflict')
+      expect(
+        await atOnce(sandbox, stuck, '--ignore', 'changes-requested', '--ignore', 'conflict'),
+      ).toBe('timeout')
+    })
+  })
+})

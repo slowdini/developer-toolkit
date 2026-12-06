@@ -9,7 +9,7 @@ In the bot flow a pull request waits for the owner's approval. Before that
 comes, things come back: the owner's review comments, comments from review
 bots and other people, failing checks, a conflict with the base. This skill
 takes the pull request back to a state the owner can approve, by doing only
-straightforward work.
+straightforward work, and then watches it again.
 
 The worst outcome is code reaching the base branch that the owner never saw.
 The next worst is a new breakage in a pull request that was only waiting.
@@ -55,7 +55,8 @@ Copy these items into the task tracker before starting:
 - [ ] Clear the failing checks that are left
 - [ ] Decide every comment: change, reply, push back or escalate
 - [ ] Verify once, push once, then reply where each comment was made
-- [ ] Read the state again and report
+- [ ] Report, without waiting for the checks
+- [ ] Watch the pull request again, unless something waits on the user
 
 ## 1. Preflight
 
@@ -91,8 +92,9 @@ gh pr view NUMBER --json number,url,author,isDraft,isCrossRepository,baseRefName
 | `UNKNOWN` | GitHub hasn't worked it out yet. Read it again after a few seconds. |
 
 Check the working tree with `git status --porcelain`. If it is dirty, PAUSE
-and ask whether to stash. Then `gh pr checkout NUMBER` and
-`git pull --ff-only`.
+and ask whether to stash. Note the branch the session is on, which
+`git branch --show-current` prints: section 8 goes back to it. Then
+`gh pr checkout NUMBER` and `git pull --ff-only`.
 
 ## 2. Read what came back
 
@@ -117,7 +119,7 @@ The first line is the head commit, and each line after it is a review with
 the commit it was made on.
 
 - No `APPROVED` review is on the head commit: the pull request is waiting for
-  the owner. Say so and stop. There is nothing to push.
+  the owner. Say so. There is nothing to push: go to section 8.
 - The owner's `APPROVED` review is on the head commit: GitHub isn't counting
   it. Section 3.
 
@@ -192,10 +194,11 @@ there is any comment. In short:
 
 One push for all the changes, not one per comment.
 
-## 7. Read the state again and report
+## 7. Report
 
-After the checks settle, read `mergeStateStatus`, `reviewDecision` and the
-checks again. Report:
+Don't wait for the checks that the push started: the watch in section 8
+brings a failure back. Read `mergeStateStatus` and `reviewDecision` again and
+report:
 
 - what the sync changed, or that none was needed
 - which checks were failing and which pass now
@@ -205,7 +208,26 @@ checks again. Report:
 - the URL
 
 Don't call the pull request ready unless the checks pass and nothing but the
-approval blocks it.
+approval blocks it. While they run, say that they run.
+
+## 8. Watch again
+
+When the pull request is open and nothing waits on the user, neither a PAUSE
+nor an escalation, go back to the branch the session was on and watch:
+
+```sh
+"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --after TIMESTAMP NUMBER
+```
+
+`TIMESTAMP` is the `reviews_through` that the watch printed when it sent you
+here. Leave `--after` out when no watch did, or when it printed none. Run it
+as a background command, where the harness has one that continues the session
+when the command exits.
+
+`changes-requested`, `checks-failed`, `conflict` and `behind` start this skill
+again. `approved`, `merged`, `closed` and `timeout` end the flow with a
+report. `solo-developer-toolkit:open-pr` section 6 has what to say for each,
+and what to do when an event repeats or the user says to leave one.
 
 ## The escalation bar
 
@@ -234,20 +256,26 @@ Escalate when **any** of these holds:
 ## When to stop
 
 A push restarts the checks, and a change made for a comment can conflict with
-the base again. Make **at most two passes** through sections 3 to 6, then
-report the state the pull request is in.
+the base again. Make **at most two passes** through sections 3 to 6 for one
+review or one failure. A `checks-failed` or `conflict` that the watch reports
+on a commit you pushed is the second pass, not a new start. When it happens
+again after that, escalate instead of pushing a third time. A new
+`changes-requested` starts the count again.
 
 ```mermaid
 flowchart TD
     sync([Sync if needed]) --> checks[Clear failing checks]
     checks --> comments[Decide comments, push once, reply]
-    comments --> pushed{Did this pass push anything?}
-    pushed -->|no| report([Report and stop])
-    pushed -->|yes| second{Second pass done?}
-    second -->|yes| report
-    second -->|no| caused{New failures or conflicts<br/>from your own push?}
-    caused -->|no| report
-    caused -->|yes| checks
+    comments --> report[Report]
+    report --> waits{Does something wait on the user?}
+    waits -->|yes| stop([Stop until they answer])
+    waits -->|no| watch[Watch again]
+    watch --> event{What the watch reports}
+    event -->|"approved, merged, closed, timeout"| done([Report and stop])
+    event -->|changes requested| sync
+    event -->|failure or conflict on your own push| second{Second pass done?}
+    second -->|no| checks
+    second -->|yes| escalate([Escalate, and push nothing more])
 ```
 
 ## Gotchas
