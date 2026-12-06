@@ -11,6 +11,7 @@ const PROGRAMS = [
   'release-dispatch',
   'repo-apply',
   'repo-audit',
+  'upgrade-check',
 ]
 
 let sandbox: Sandbox
