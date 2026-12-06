@@ -1,0 +1,372 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { githubRequests } from './helpers/github.ts'
+import {
+  approvedState,
+  atOnce,
+  report,
+  requested,
+  watch,
+  watchSandbox,
+} from './helpers/pr-watch.ts'
+import {
+  at,
+  BOT_LOGIN,
+  check,
+  comment,
+  looks,
+  OWNER_LOGIN,
+  pullRequest,
+  repeated,
+  review,
+  status,
+} from './helpers/pull-request.ts'
+import type { Sandbox } from './helpers/sandbox.ts'
+
+let sandbox: Sandbox
+
+beforeEach(() => {
+  sandbox = watchSandbox()
+})
+
+afterEach(() => {
+  sandbox.cleanup()
+})
+
+describe('what pr-watch makes of a look', () => {
+  describe('merged and closed', () => {
+    test('a merged pull request is `merged`, whatever else GitHub says about it', async () => {
+      const merged = pullRequest({
+        state: 'MERGED',
+        mergeable: 'UNKNOWN',
+        mergeStateStatus: 'UNKNOWN',
+        ...approvedState,
+      })
+
+      expect(report(await watch(sandbox, merged)).event).toBe('merged')
+    })
+
+    test('a pull request closed without merging is `closed`', async () => {
+      expect(report(await watch(sandbox, pullRequest({ state: 'CLOSED' }))).event).toBe('closed')
+    })
+  })
+
+  describe('requested changes', () => {
+    test('a request nobody answered is `changes-requested`', async () => {
+      const result = report(
+        await watch(
+          sandbox,
+          pullRequest({ ...requested, reviews: [review('CHANGES_REQUESTED', 5)] }),
+        ),
+      )
+
+      expect(result.event).toBe('changes-requested')
+      expect(result.review).toEqual({ author: OWNER_LOGIN, submitted_at: at(5) })
+    })
+
+    test("the author's later comment answers it", async () => {
+      const answered = pullRequest({
+        ...requested,
+        reviews: [review('CHANGES_REQUESTED', 5)],
+        comments: [comment(9)],
+      })
+
+      expect(await atOnce(sandbox, answered)).toBe('timeout')
+    })
+
+    test("the author's later reply in a thread answers it", async () => {
+      const answered = pullRequest({
+        ...requested,
+        reviews: [review('CHANGES_REQUESTED', 5), review('COMMENTED', 9, BOT_LOGIN)],
+      })
+
+      expect(await atOnce(sandbox, answered)).toBe('timeout')
+    })
+
+    test("someone else's later comment doesn't answer it", async () => {
+      const unanswered = pullRequest({
+        ...requested,
+        reviews: [review('CHANGES_REQUESTED', 5)],
+        comments: [comment(9, 'passer-by')],
+      })
+
+      expect(await atOnce(sandbox, unanswered)).toBe('changes-requested')
+    })
+
+    test('a second request after the answer fires again', async () => {
+      const again = pullRequest({
+        ...requested,
+        reviews: [
+          review('CHANGES_REQUESTED', 5),
+          review('COMMENTED', 9, BOT_LOGIN),
+          review('CHANGES_REQUESTED', 12),
+        ],
+      })
+
+      const result = report(await watch(sandbox, again))
+      expect(result.event).toBe('changes-requested')
+      expect(result.review?.submitted_at).toBe(at(12))
+      expect(result.reviews_through).toBe(at(12))
+    })
+
+    test('--after keeps quiet about a request up to that time', async () => {
+      const seen = pullRequest({ ...requested, reviews: [review('CHANGES_REQUESTED', 5)] })
+
+      expect(await atOnce(sandbox, seen, '--after', at(5))).toBe('timeout')
+    })
+
+    test("--after fires for a newer request that the author's later replies would hide", async () => {
+      const hidden = pullRequest({
+        ...requested,
+        reviews: [
+          review('CHANGES_REQUESTED', 5),
+          review('CHANGES_REQUESTED', 12),
+          review('COMMENTED', 15, BOT_LOGIN),
+        ],
+        comments: [comment(16)],
+      })
+
+      expect(await atOnce(sandbox, hidden)).toBe('timeout')
+      expect(await atOnce(sandbox, hidden, '--after', at(5))).toBe('changes-requested')
+    })
+
+    test('a request its author replaced with an approval is not one', async () => {
+      const replaced = pullRequest({
+        reviewDecision: 'APPROVED',
+        reviews: [review('CHANGES_REQUESTED', 5), review('APPROVED', 12)],
+      })
+
+      expect(report(await watch(sandbox, replaced)).event).toBe('approved')
+    })
+
+    test('a dismissed request is not one', async () => {
+      const dismissed = pullRequest({ reviews: [review('DISMISSED', 5)] })
+
+      expect(await atOnce(sandbox, dismissed)).toBe('timeout')
+    })
+
+    test("the owner's unsubmitted review is not one, and has no time to count", async () => {
+      const pending = pullRequest({ reviews: [review('PENDING', null)] })
+
+      const result = report(await watch(sandbox, pending, '--timeout', '0'))
+      expect(result.event).toBe('timeout')
+      expect(result.reviews_through).toBeNull()
+    })
+
+    test('a request from someone who may not write to the repository is not one', async () => {
+      const stranger = pullRequest({
+        reviews: [review('CHANGES_REQUESTED', 5, 'passer-by')],
+        opinionated: [],
+      })
+
+      expect(await atOnce(sandbox, stranger)).toBe('timeout')
+    })
+
+    test('a comment and a review that only comments never end the watch', async () => {
+      const comments = pullRequest({
+        reviews: [review('COMMENTED', 5)],
+        comments: [comment(6, OWNER_LOGIN)],
+      })
+
+      const result = report(await watch(sandbox, comments, '--timeout', '0'))
+      expect(result.event).toBe('timeout')
+      expect(result.reviews_through).toBe(at(5))
+    })
+
+    test('a review without an author is read like any other', async () => {
+      const ghost = pullRequest({
+        reviews: [{ state: 'COMMENTED', submittedAt: at(5), author: null }],
+        comments: [{ createdAt: at(6), author: null }],
+      })
+
+      expect(await atOnce(sandbox, ghost)).toBe('timeout')
+    })
+  })
+
+  describe('conflicts and a branch that is behind', () => {
+    test('a conflict with the base is `conflict`', async () => {
+      const conflicted = pullRequest({ mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' })
+
+      expect(report(await watch(sandbox, conflicted)).event).toBe('conflict')
+    })
+
+    test('a branch the rules want up to date is `behind`', async () => {
+      expect(report(await watch(sandbox, pullRequest({ mergeStateStatus: 'BEHIND' }))).event).toBe(
+        'behind',
+      )
+    })
+
+    test("a state GitHub hasn't worked out yet is looked at again", async () => {
+      const unknown = pullRequest({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' })
+      const conflicted = pullRequest({ mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' })
+
+      expect(report(await watch(sandbox, looks(unknown, conflicted))).event).toBe('conflict')
+      expect(githubRequests(sandbox)).toHaveLength(2)
+    })
+  })
+
+  describe('checks', () => {
+    test.each(['SUCCESS', 'NEUTRAL', 'SKIPPED'])(
+      'a check that ended %s passes',
+      async (conclusion) => {
+        const passing = pullRequest({ checks: [check('Checks', conclusion, true)] })
+
+        const result = report(await watch(sandbox, passing, '--timeout', '0'))
+        expect(result.event).toBe('timeout')
+        expect(result.checks).toEqual({ failed: [], pending: [] })
+      },
+    )
+
+    test.each(['FAILURE', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'STALE'])(
+      'a check that ended %s failed',
+      async (conclusion) => {
+        const failing = pullRequest({
+          checks: [check('Checks', conclusion, true)],
+          rollup: 'FAILURE',
+        })
+
+        const result = report(await watch(sandbox, failing))
+        expect(result.event).toBe('checks-failed')
+        expect(result.checks.failed).toEqual([{ name: 'Checks', conclusion, required: true }])
+      },
+    )
+
+    test.each(['FAILURE', 'ERROR'])('a commit status of %s failed', async (state) => {
+      const failing = pullRequest({ checks: [status('deploy', state)], rollup: 'FAILURE' })
+
+      const result = report(await watch(sandbox, failing))
+      expect(result.event).toBe('checks-failed')
+      expect(result.checks.failed).toEqual([{ name: 'deploy', conclusion: state, required: false }])
+    })
+
+    test.each(['PENDING', 'EXPECTED'])('a commit status of %s is still running', async (state) => {
+      const running = pullRequest({ checks: [status('deploy', state)], rollup: 'PENDING' })
+
+      const result = report(await watch(sandbox, running, '--timeout', '0'))
+      expect(result.event).toBe('timeout')
+      expect(result.checks.pending).toEqual(['deploy'])
+    })
+
+    test('a failed required check ends the watch while others run', async () => {
+      const failing = pullRequest({
+        checks: [check('Checks', 'FAILURE', true), check('Lint', null)],
+        rollup: 'FAILURE',
+      })
+
+      expect(report(await watch(sandbox, failing)).event).toBe('checks-failed')
+    })
+
+    test('a failed check nothing requires waits for the others to finish', async () => {
+      const running = pullRequest({
+        checks: [check('Lint', 'FAILURE'), check('Checks', null, true)],
+        rollup: 'FAILURE',
+      })
+      const finished = pullRequest({
+        checks: [check('Lint', 'FAILURE'), check('Checks', 'SUCCESS', true)],
+        rollup: 'FAILURE',
+      })
+
+      const result = report(await watch(sandbox, looks(running, finished)))
+      expect(result.event).toBe('checks-failed')
+      expect(result.checks.failed.map((one) => one.name)).toEqual(['Lint'])
+      expect(githubRequests(sandbox)).toHaveLength(2)
+    })
+
+    test('a commit with no checks at all has nothing failed and nothing running', async () => {
+      const result = report(await watch(sandbox, pullRequest({ checks: null }), '--timeout', '0'))
+
+      expect(result.event).toBe('timeout')
+      expect(result.checks).toEqual({ failed: [], pending: [] })
+    })
+
+    test("with more checks than one page holds, GitHub's own summary decides", async () => {
+      const page = [check('Checks', 'SUCCESS', true)]
+      const failing = pullRequest({ checks: page, rollup: 'FAILURE', moreChecks: true })
+      const running = pullRequest({
+        ...approvedState,
+        checks: page,
+        rollup: 'PENDING',
+        moreChecks: true,
+      })
+
+      expect(await atOnce(sandbox, failing)).toBe('checks-failed')
+      expect(await atOnce(sandbox, running)).toBe('timeout')
+    })
+  })
+
+  describe('approved', () => {
+    test('an approval is `approved` once two looks in a row have seen it', async () => {
+      const result = report(await watch(sandbox, pullRequest(approvedState)))
+
+      expect(result.event).toBe('approved')
+      expect(result.review_decision).toBe('APPROVED')
+      expect(githubRequests(sandbox)).toHaveLength(2)
+    })
+
+    test('a pull request that merges right after its approval is `merged`', async () => {
+      const merged = pullRequest({ ...approvedState, state: 'MERGED' })
+
+      expect(report(await watch(sandbox, looks(pullRequest(approvedState), merged))).event).toBe(
+        'merged',
+      )
+    })
+
+    test('an approval with a check still running keeps the watch going', async () => {
+      const running = pullRequest({
+        ...approvedState,
+        checks: [check('Checks', null, true)],
+        rollup: 'PENDING',
+      })
+      const failed = pullRequest({
+        ...approvedState,
+        checks: [check('Checks', 'FAILURE', true)],
+        rollup: 'FAILURE',
+      })
+
+      const result = report(await watch(sandbox, repeated(running, 3, failed)))
+      expect(result.event).toBe('checks-failed')
+      expect(result.review_decision).toBe('APPROVED')
+      expect(githubRequests(sandbox)).toHaveLength(4)
+    })
+
+    test('an approval seen once counts when the time is up', async () => {
+      expect(await atOnce(sandbox, pullRequest(approvedState))).toBe('approved')
+    })
+  })
+
+  describe('which event wins', () => {
+    test('requested changes come before a conflict and a failed check', async () => {
+      const everything = pullRequest({
+        ...requested,
+        mergeable: 'CONFLICTING',
+        mergeStateStatus: 'DIRTY',
+        reviews: [review('CHANGES_REQUESTED', 5)],
+        checks: [check('Checks', 'FAILURE', true)],
+        rollup: 'FAILURE',
+      })
+
+      expect(report(await watch(sandbox, everything)).event).toBe('changes-requested')
+    })
+
+    test('a conflict comes before a failed check', async () => {
+      const both = pullRequest({
+        mergeable: 'CONFLICTING',
+        mergeStateStatus: 'DIRTY',
+        checks: [check('Checks', 'FAILURE', true)],
+        rollup: 'FAILURE',
+      })
+
+      expect(report(await watch(sandbox, both)).event).toBe('conflict')
+    })
+
+    test.each([
+      ['conflict', { mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }],
+      ['behind', { mergeStateStatus: 'BEHIND' }],
+      ['checks-failed', { checks: [check('Checks', 'FAILURE', true)], rollup: 'FAILURE' }],
+    ])('an approved pull request that is stuck is `%s`, not `approved`', async (event, stuck) => {
+      const result = report(await watch(sandbox, pullRequest({ ...approvedState, ...stuck })))
+
+      expect(result.event).toBe(event)
+      expect(result.review_decision).toBe('APPROVED')
+    })
+  })
+})
