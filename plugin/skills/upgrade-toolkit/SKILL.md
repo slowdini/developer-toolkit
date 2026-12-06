@@ -151,7 +151,7 @@ to the ids it already has:
 
 ```json
 {
-  "upgrades_reviewed": ["0001-release-commit-message"]
+  "upgrades_reviewed": ["0002-version-commit-message"]
 }
 ```
 

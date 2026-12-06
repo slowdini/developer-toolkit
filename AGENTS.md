@@ -71,6 +71,9 @@ A release reaches the people who already use the toolkit in one of four ways. De
 
 - A step is `plugin/upgrades/NNNN-short-name.md`. Its id is the file name without `.md`. The number orders the steps and does nothing else, so two steps may share one.
 - It starts with `title` and `optional`, then has three sections: "Applies to", "Check" and "Do". "Check" says how to tell that the step is already in place, because a repository may meet the same step twice.
+- "Applies to" names only lasting facts about how the repository is set up: the files it has and what they call. It gives no command to run. A step that doesn't apply is recorded as reviewed and never sorted again, so a condition that changes on its own, such as how the commits are written, would lose the step for a repository that comes to meet it later.
+- A repository that gets such a file later gets it from `set-up-repo`, so what a step brings is also in the baseline or in what that skill offers.
+- Where an optional step suits only some repositories, "Do" says which, how to tell, and to say with the offer how the repository compares. The step is offered wherever it applies, and the owner decides.
 - A step changes files, through a pull request. It never calls the GitHub API: a setting belongs in `repo-audit`.
 - A released step keeps its name and its meaning, because repositories record the ids they have reviewed. A change that replaces a step deletes its file and adds another.
 - A repository keeps that record in `.github/solo-developer-toolkit.json`, as `{"upgrades_reviewed": ["ID"]}`. The format is an interface, like an action's inputs.
