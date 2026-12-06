@@ -49,9 +49,25 @@ Each step is a skill. Ask for it in your own words, or name it, as in `/solo-dev
 | `address-pr-feedback` | Answer review comments, fix failing checks and resolve conflicts on a pull request the bot opened |
 | `create-release-pr` | Propose the next version, open the release pull request and write its notes |
 | `verify-release` | Confirm that a release was tagged and published, with its notes, everywhere it should be |
+| `upgrade-toolkit` | Bring a repository and a machine that were set up with an earlier release up to a later one |
 | `clean-up-branches` | Find and delete merged branches and leftover worktrees |
 
 The skills call programs in [`plugin/scripts/`](plugin/scripts), which do the work that has one right answer. Each prints its usage with `--help`.
+
+## Upgrading
+
+```bash
+claude plugin update solo-developer-toolkit@solo-developer-toolkit
+```
+
+The update takes effect in a new session. A release reaches a repository in four ways:
+
+- The skills and the scripts arrive with the update. A fix to an action reaches every repository that calls it at the major version tag.
+- What the bot's wiring on the machine needs shows in `bot-setup status`.
+- A setting the baseline expects shows as a finding in the audit.
+- Anything else, such as a changed workflow template or a new option, is an upgrade step: a file in [`plugin/upgrades/`](plugin/upgrades) that says where it applies, how to check for it and what to do.
+
+`upgrade-toolkit` goes through all four in a repository. It makes the changes the steps call for, asks before taking up an option, and opens one pull request. That pull request also records the steps it reviewed in `.github/solo-developer-toolkit.json`, so an option you turned down isn't offered again. In a repository with that record, the agent is told at the start of a session when a release has brought steps the record doesn't name.
 
 ## The release flow
 
@@ -86,7 +102,7 @@ A repository calls them at the major version tag:
 - **The release workflow needs a token you create.** It is a fine-grained personal access token, stored as the `RELEASE_PR_TOKEN` secret. It expires, and the audit warns two weeks before.
 - **The bot can't start or rerun a workflow.** `create-release-pr` starts the release workflow as you, and a rerun is yours to do.
 - **A stacked pull request costs a round trip.** When a pull request is built on another one's branch and that one merges, GitHub stops counting approvals on the later one until the bot pushes to it again. `address-pr-feedback` does that push. Don't use the Update branch button yourself: the approval has to come from someone other than the last person to push.
-- **Evaluation is partial.** `create-release-pr` was measured against the skill it replaces. The other skills' eval suites are drafts. Each skill's `evals/COVERAGE.md` says what was measured.
+- **Evaluation is partial.** `create-release-pr` was measured against the skill it replaces, and `upgrade-toolkit` against no skill. The other skills' eval suites are drafts. Each skill's `evals/COVERAGE.md` says what was measured.
 
 ## Development
 
