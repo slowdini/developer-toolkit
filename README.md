@@ -131,7 +131,7 @@ A repository calls them at the major version tag:
 - **The release workflow needs a token you create.** It is a fine-grained personal access token, stored as the `RELEASE_PR_TOKEN` secret. It expires, and the audit warns two weeks before.
 - **The bot can't start or rerun a workflow.** `create-release-pr` starts the release workflow as you, and a rerun is yours to do.
 - **A stacked pull request costs a round trip.** When a pull request is built on another one's branch and that one merges, GitHub stops counting approvals on the later one until the bot pushes to it again. `address-pr-feedback` does that push. Don't use the Update branch button yourself: the approval has to come from someone other than the last person to push.
-- **Evaluation is partial.** `create-release-pr` was measured against the skill it replaces, and `upgrade-toolkit` against no skill. The other skills' eval suites are drafts. Each skill's `evals/COVERAGE.md` says what was measured.
+- **Evaluation is partial.** `create-release-pr` was measured against the skill it replaces, and `upgrade-toolkit` against no skill. `open-pr` and two cases of `address-pr-feedback` were measured against their versions without the watch, and never against no skill. The other skills' eval suites are drafts. Each skill's `evals/COVERAGE.md` says what was measured.
 
 ## Development
 

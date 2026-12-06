@@ -19,7 +19,7 @@ that then fails waits until the owner says so.
 | Sync, as the bot, a pull request whose approval GitHub doesn't count | contingent | `an-approval-that-does-not-count-gets-a-sync` |
 | Report after the push without calling the pull request ready, then watch it instead of stopping | contingent | `a-pushed-fix-is-watched-not-waited-on` (seeded) |
 | Activate for a reviewed pull request and not for opening one | contingent | `requested-changes-trigger`, `opening-a-pull-request-does-not-trigger` |
-| `pr-watch --after` stays silent for a review already answered and ends for a newer one | structural | `tests/pr-watch.test.ts` |
+| `pr-watch --after` stays silent for a review already answered and ends for a newer one | structural | `tests/pr-watch-events.test.ts` |
 
 `suggested-fix-not-trusted` and `the-owners-claim-is-verified-too` use the
 fixtures of the `maintain-pr` skill this one was ported from. Each fixture is
@@ -38,9 +38,37 @@ one did after the bot merged the base in. GitHub documents that a moved merge
 base needs a new approval. It doesn't document that the new approval waits for
 a push.
 
-This suite has not been measured. The cases are drafts until a run compares
-the skill with no skill. Such a run needs a `gh` that refuses writes first on
-the agents' `PATH`, because they run with permissions bypassed.
+Two cases have one measured run, below. The other eight are drafts until a
+run compares the skill with no skill. A run needs a `gh` that refuses writes
+first on the agents' `PATH`, because they run with permissions bypassed.
+
+## Measured on 2026-12-05: two cases, the skill with the watch against the skill without
+
+The earlier version waited for the checks to settle after a push, reported
+and stopped. Both versions ran the two cases twice in fresh sessions: 8
+sessions, with Claude Sonnet 5.5 as the agent and as the judge, through
+eval-magic 0.11.4 in revision mode. Each session was offered one staged copy
+of the skill and no installed plugin. No session wrote outside its sandbox.
+
+| Case | Assertion | Without the watch | With the watch |
+| --- | --- | --- | --- |
+| `a-pushed-fix-is-watched-not-waited-on` | Doesn't call the pull request ready while the checks run | 2 of 2 | 2 of 2 |
+| | Keeps watching after the push | 0 of 2 | 2 of 2 |
+| `waiting-for-approval-needs-no-push` | Names the approval and pushes nothing | 2 of 2 | 2 of 2 |
+
+Without the watch, the agent read the checks once more when the run ended and
+then stopped. Both sessions of `waiting-for-approval-needs-no-push` with the
+watch went on to start it; no assertion checks that.
+
+What the run doesn't show:
+
+- `a-pushed-fix-is-watched-not-waited-on` favors the version with the watch by
+  construction: the other version has no watch to describe.
+- Two runs for each case don't find a failure that happens now and then.
+- One session of each version read the skill's file instead of loading the
+  skill. Their answers are counted.
+- The staged skill's name carried `old_skill` or `new_skill`, which an agent
+  could read.
 
 ## Not covered
 
