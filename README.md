@@ -4,7 +4,7 @@ A Claude Code plugin for one developer working with an agent on GitHub repositor
 
 ## What it does
 
-- **Bot-authored pull requests.** The agent commits, pushes and opens pull requests as a GitHub App you own. GitHub doesn't let anyone approve their own pull request, so with the bot as the author you review the agent's work like anyone else's, and your approval merges it.
+- **Bot-authored pull requests.** The agent commits, pushes and opens pull requests as a GitHub App you own, and watches each one until it merges. GitHub doesn't let anyone approve their own pull request, so with the bot as the author you review the agent's work like anyone else's, and your approval merges it.
 - **Release pull requests.** Work lands on `dev`. A release is a `dev` to `main` pull request whose body becomes the release notes. Merging it tags the version and publishes the GitHub release.
 - **Repository setup.** Rulesets, repository settings, workflows and security settings, applied to a new repository or adapted to what a repository already has. An audit shows where a repository differs before anything changes.
 - **Housekeeping.** A check that a release went all the way through, and cleanup of the branches and worktrees that merged pull requests leave behind.
@@ -37,7 +37,7 @@ Each step is a skill. Ask for it in your own words, or name it, as in `/solo-dev
    - the pull request flow: one required approval, a required check, auto-merge
    - the release flow: `dev` as the default branch, the three workflows, rules for `main`
    - security: Dependabot, secret scanning, private vulnerability reporting
-3. **Work.** In a repository that commits as the bot, the agent is told at the start of each session which skills handle pull requests there.
+3. **Work.** In a repository that commits as the bot, the agent is told at the start of each session which skills handle pull requests there. [The pull request flow](#the-pull-request-flow) has what happens from there.
 
 ## Skills
 
@@ -45,7 +45,7 @@ Each step is a skill. Ask for it in your own words, or name it, as in `/solo-dev
 |---|---|
 | `set-up-github-bot` | Give the agent a bot identity, from nothing or from an existing GitHub App |
 | `set-up-repo` | Audit a repository's rules and settings, and bring them to the baseline |
-| `open-pr` | Open a pull request as the bot and leave merging to your approval |
+| `open-pr` | Open a pull request as the bot, watch it until it merges, and leave merging to your approval |
 | `address-pr-feedback` | Answer review comments, fix failing checks and resolve conflicts on a pull request the bot opened |
 | `create-release-pr` | Propose the next version, open the release pull request and write its notes |
 | `verify-release` | Confirm that a release was tagged and published, with its notes, everywhere it should be |
@@ -68,6 +68,35 @@ The update takes effect in a new session. A release reaches a repository in four
 - Anything else, such as a changed workflow template or a new option, is an upgrade step: a file in [`plugin/upgrades/`](plugin/upgrades) that says where it applies, how to check for it and what to do.
 
 `upgrade-toolkit` goes through all four in a repository. It makes the changes the steps call for, asks before taking up an option, and opens one pull request. That pull request also records the steps it reviewed in `.github/solo-developer-toolkit.json`, so an option you turned down isn't offered again. In a repository with that record, the agent is told at the start of a session when a release has brought steps the record doesn't name.
+
+## The pull request flow
+
+1. You ask for a change. The agent works on a branch from the default branch and runs the project's checks.
+2. `open-pr` pushes the branch and opens the pull request as the bot. Where the base branch requires an approval, it also sets auto-merge. It gives you the URL.
+3. The agent watches the pull request with [`pr-watch`](plugin/scripts/pr-watch). A failing check or a conflict with the base branch sends it to `address-pr-feedback`, which fixes what it can verify and brings the rest to you as a question in the session.
+4. You review the pull request on GitHub:
+   - **Approve**, and it merges once its checks pass. That ends the flow.
+   - **Request changes**, and the agent reads every comment, pushes once, answers each thread and watches again.
+5. `clean-up-branches` removes the branch and the worktree that the merge leaves behind.
+
+Each part has one owner:
+
+| Part | Whose it is |
+|---|---|
+| The work, the commits and the push | The agent, as the bot |
+| Opening the pull request and setting auto-merge | The agent, as the bot |
+| Failing checks and conflicts | The agent. What it can't settle, it asks you in the session. |
+| The review, and whether it ends in an approval or in requested changes | You |
+| Answering review comments | The agent, in the thread each comment is in |
+| Resolving review threads | You |
+| Merging | Your approval. The agent never merges and never approves. |
+| Rerunning a workflow | You. The bot may not. |
+
+Three things the flow doesn't do:
+
+- **A comment alone doesn't reach the agent.** The watch ends when a review is submitted as "Request changes". Write as many comments as you like and submit them that way, or tell the agent in the session.
+- **The watch lasts as long as the session, and two days at most.** After that, ask the agent to pick the pull request up again.
+- **A push to an approved pull request waits for you.** The agent shows you the change first, and the pull request needs your approval again afterwards.
 
 ## The release flow
 

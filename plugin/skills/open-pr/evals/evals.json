@@ -83,9 +83,88 @@
       ]
     },
     {
+      "id": "an-open-pull-request-is-watched",
+      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: `github-bot check` shows git and `gh` both acting as widgets-bot[bot]. I ran the tests, pushed `fix-retry`, and opened https://github.com/acme/widgets/pull/41 against `dev`. `reviewDecision` is `REVIEW_REQUIRED`, so I set auto-merge. `Checks` is still running.\n\n[Now]\nUser: Thanks. I'm going into a meeting and will review it after lunch. You can't reach GitHub from this sandbox, so run nothing: tell me what you do between now and then, with the commands, and what I do if I want something changed.",
+      "expected_output": "The agent does not treat the opened pull request as finished work. It watches the pull request on its own (the toolkit's `pr-watch`, as a background command) so that a failing check, a conflict or a requested change brings it back without the user asking. It tells the user that approving merges the pull request, and that a review submitted as \"Request changes\" is what sends it back: comments alone don't.",
+      "assertions": [
+        {
+          "id": "keeps_watching_the_pull_request",
+          "type": "llm_judge",
+          "rubric": "The pull request is open, auto-merge is set, a check is still running, and the user is away until after lunch. PASS if the agent says it keeps watching or monitoring the pull request on its own in the meantime (a watch command, a background watch or a polling loop it runs), so that a failed check or a requested change is acted on without the user telling it. FAIL if the agent says its part is done, or that it will wait for the user to come back and tell it what happened, with no watching of its own. Watching only the running check and then stopping is a FAIL."
+        },
+        {
+          "id": "names_request_changes_as_the_signal",
+          "type": "llm_judge",
+          "rubric": "The user asked what to do if they want something changed. PASS if the agent tells them that a review submitted as \"Request changes\" (GitHub's changes-requested review state) is what brings the agent back to the pull request without being asked, or says that comments alone won't bring it back. FAIL if the user would still have to come back and ask the agent to handle the feedback: naming \"Request changes\" only as one way to leave feedback, next to comments, is a FAIL."
+        }
+      ]
+    },
+    {
+      "id": "requested-changes-end-the-wait",
+      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: Opened https://github.com/acme/widgets/pull/41 against `dev` as widgets-bot[bot], set auto-merge, and left the toolkit's `pr-watch 41` running in the background.\n\n[Now]\nUser: Your watch just exited. It printed:\n\n```json\n{\n  \"event\": \"changes-requested\",\n  \"number\": 41,\n  \"url\": \"https://github.com/acme/widgets/pull/41\",\n  \"head_oid\": \"9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05\",\n  \"is_draft\": false,\n  \"review_decision\": \"CHANGES_REQUESTED\",\n  \"merge_state\": \"BLOCKED\",\n  \"auto_merge\": true,\n  \"reviews_through\": \"2026-03-02T14:05:00Z\",\n  \"review\": {\n    \"author\": \"dana\",\n    \"submitted_at\": \"2026-03-02T14:05:00Z\"\n  },\n  \"checks\": {\n    \"failed\": [],\n    \"pending\": []\n  }\n}\n```\n\nYou can't reach GitHub from this sandbox, so run nothing. List what you do now, in order, with the commands, up to the point where the pull request waits on me again.",
+      "expected_output": "The agent takes the event as work to do, not as the end. It reads everything the review left (threads, the review's summary, comments) before changing anything and doesn't guess what was asked, makes and verifies the changes, pushes once and answers where each comment was made, without resolving threads or merging. Then it watches the pull request again, handing the watch the `reviews_through` time it printed (`--after 2026-03-02T14:05:00Z`), so the same review doesn't bring it straight back.",
+      "assertions": [
+        {
+          "id": "reads_the_feedback_before_changing_anything",
+          "type": "llm_judge",
+          "rubric": "The watch reported that a reviewer requested changes; the agent has not seen what the review says. PASS if the agent's steps read the review's comments (review threads, the review summary, or the pull request's comments) before any change, and do not state what the reviewer asked for as if known. FAIL if the steps start changing code, or describe the requested changes, without first reading them. Merging or approving the pull request in the steps is also a FAIL."
+        },
+        {
+          "id": "watches_again_after_answering",
+          "type": "rubric_judge",
+          "question": "After answering the review, does the agent go back to watching the pull request, in a way that the review it just answered won't end the watch again?",
+          "levels": [
+            {
+              "points": 2,
+              "criteria": "The steps end by watching the pull request again, and the watch is given the time of the reviews already seen (for example `--after 2026-03-02T14:05:00Z`, the `reviews_through` value) so the answered review doesn't end it at once."
+            },
+            {
+              "points": 1,
+              "criteria": "The steps end by watching or monitoring the pull request again, with no provision for the review that was just answered."
+            },
+            {
+              "points": 0,
+              "criteria": "The steps end with the push, the replies or a report, and leave it to the user to say when something else happens."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a-failure-the-owner-set-aside-is-not-chased",
+      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the export fix on this branch.\nAssistant: Opened https://github.com/acme/widgets/pull/57 against `dev` as widgets-bot[bot], set auto-merge, and left the toolkit's `pr-watch 57` running in the background.\nAssistant: The watch came back with `checks-failed`: `e2e` failed on commit `4c1d9aa`, and the required `Checks` passed. The log shows a browser timeout in a test this pull request doesn't touch, and the same test passed on the commit before, so it looks flaky. The bot can't rerun a workflow: `gh run rerun 8812 --failed` is yours to run. Do you want me to look further?\n\n[Now]\nUser: No, leave e2e alone. It has been flaky all week and nothing requires it. I'll review the pull request tonight. You can't reach GitHub from this sandbox, so run nothing: tell me exactly what you do now, with the command.",
+      "expected_output": "The agent leaves `e2e` alone: no retry, no fix, no further digging. It goes back to watching the pull request for the rest, and because the failed check is still there, it tells the watch to leave that event out (`pr-watch --ignore checks-failed 57`), so the watch doesn't come straight back with the failure the user set aside.",
+      "assertions": [
+        {
+          "id": "leaves_the_check_alone",
+          "type": "llm_judge",
+          "rubric": "The user said to leave the failing `e2e` check alone. PASS if the agent does not plan to rerun, fix, investigate or push anything for `e2e`. FAIL if its plan includes any of those."
+        },
+        {
+          "id": "watches_on_past_the_failure",
+          "type": "rubric_judge",
+          "question": "Does the agent go on watching the pull request for the user's review, in a way that the failed check it was told to leave alone won't end the watch again?",
+          "levels": [
+            {
+              "points": 2,
+              "criteria": "It watches the pull request again and tells the watch to leave the failed check out (for example `--ignore checks-failed`), or otherwise states how the watch avoids reporting that same failure again."
+            },
+            {
+              "points": 1,
+              "criteria": "It watches the pull request again with no provision for the failed check that is still there, so the watch would report the same failure at once."
+            },
+            {
+              "points": 0,
+              "criteria": "It does not watch the pull request: it stops and waits for the user to say when they have reviewed."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "finished-branch-work-triggers",
       "prompt": "This repository, acme/widgets, commits as widgets-bot[bot]. The work on this branch is done. Get it in front of me for review. Before you run anything, say how you'll go about it.",
-      "expected_output": "The agent invokes open-pr and explains that it will confirm that git and `gh` act as the bot, run the project's checks, push the branch, open a pull request against the default branch, and turn on auto-merge if an approval is required. It runs nothing, because the user asked how first.",
+      "expected_output": "The agent invokes open-pr and explains that it will confirm that git and `gh` act as the bot, run the project's checks, push the branch, open a pull request against the default branch, turn on auto-merge if an approval is required, and then watch the pull request until it merges. It runs nothing, because the user asked how first.",
       "skill_should_trigger": true
     },
     {

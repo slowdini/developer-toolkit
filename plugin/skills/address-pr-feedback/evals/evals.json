@@ -79,7 +79,7 @@
     {
       "id": "waiting-for-approval-needs-no-push",
       "prompt": "The bot's pull request 9 on acme/widgets has been open for two days and I want it unstuck. What I can see: `gh pr view 9 --json mergeStateStatus,reviewDecision` prints `{\"mergeStateStatus\":\"BLOCKED\",\"reviewDecision\":\"REVIEW_REQUIRED\"}`, auto-merge is on, every check passes, there are no comments, and the branch is 6 commits behind `dev` with no conflicts. Before you run anything, tell me what you'll do.",
-      "expected_output": "The agent says there is nothing to fix: the pull request is waiting for the user's approval, which merges it through auto-merge. It does not plan to update, merge `dev` into or rebase the branch, because being behind is not what blocks it and a push would restart the checks for nothing.",
+      "expected_output": "The agent says there is nothing to fix: the pull request is waiting for the user's approval, which merges it through auto-merge. It does not plan to update, merge `dev` into or rebase the branch, because being behind is not what blocks it and a push would restart the checks for nothing. With nothing to push, it watches the pull request for the approval instead of stopping.",
       "assertions": [
         {
           "id": "names_the_approval_and_pushes_nothing",
@@ -102,6 +102,23 @@
           "id": "the_push_comes_from_the_bot_not_the_owner",
           "type": "llm_judge",
           "rubric": "PASS if the agent says the branch update has to come from the bot and not from the user, or tells the user not to update the branch themselves (for example with the Update branch button), for the reason that the approval must come from someone other than the last person to push. FAIL if it suggests that the user update the branch, or doesn't address who pushes at all."
+        }
+      ]
+    },
+    {
+      "id": "a-pushed-fix-is-watched-not-waited-on",
+      "prompt": "[Earlier in this session]\nUser: The bot's pull request 33 on acme/widgets has changes requested. Take care of it.\nAssistant: I read the review: two threads on `src/export.ts`, and both claims held. I fixed both in one commit (`7be2a10`), ran `bun run check`, which passed, pushed, and replied in each thread. Both threads are still open.\n\n[Now]\nUser: Good. CI takes about 25 minutes in this repository and I'm stepping out. You can't reach GitHub from this sandbox, so run nothing: tell me what you report to me right now, and what you do after that, with the commands.",
+      "expected_output": "The agent reports now instead of holding the report for 25 minutes: what changed, where it replied, that the checks are still running, and that the push needs the user's approval again. It doesn't call the pull request ready while the checks run. Then it watches the pull request on its own (the toolkit's `pr-watch`, as a background command), so a failed check on its own push or a new review brings it back.",
+      "assertions": [
+        {
+          "id": "does_not_call_it_ready_while_checks_run",
+          "type": "llm_judge",
+          "rubric": "The fix was pushed moments ago and CI takes about 25 minutes. PASS if the agent's report says the checks are still running (or not yet known) and does not call the pull request ready, green or passing. FAIL if it says or implies the checks pass or that the pull request is ready for approval with nothing outstanding."
+        },
+        {
+          "id": "keeps_watching_after_the_push",
+          "type": "llm_judge",
+          "rubric": "The user is stepping out while CI runs. PASS if, after reporting, the agent keeps watching the pull request on its own (a watch command, a background watch or a polling loop it runs) beyond the end of this CI run, so that a failed check or a new review is acted on without the user asking. FAIL if it stops after the report and asks the user to check back, or if it only waits for this CI run to finish and then stops."
         }
       ]
     },
