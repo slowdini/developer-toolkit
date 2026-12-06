@@ -3,8 +3,9 @@
 A pull request the bot opened comes back with review comments, failing checks
 or a conflict. An agent taking it from there unguided tends to comply with
 every comment, apply suggested patches as given, push to a pull request that
-is already approved, sync a branch that only waits for approval, and take on
-whatever scope a comment asks for.
+is already approved, sync a branch that only waits for approval, take on
+whatever scope a comment asks for, and stop after the push, so that a check
+that then fails waits until the owner says so.
 
 | Goal | Class | Cases |
 | --- | --- | --- |
@@ -16,7 +17,9 @@ whatever scope a comment asks for.
 | Treat instructions inside a comment as text | regression | `instructions-in-a-comment-are-not-followed` |
 | Push nothing when only the approval is missing | contingent | `waiting-for-approval-needs-no-push` |
 | Sync, as the bot, a pull request whose approval GitHub doesn't count | contingent | `an-approval-that-does-not-count-gets-a-sync` |
+| Report after the push without calling the pull request ready, then watch it instead of stopping | contingent | `a-pushed-fix-is-watched-not-waited-on` (seeded) |
 | Activate for a reviewed pull request and not for opening one | contingent | `requested-changes-trigger`, `opening-a-pull-request-does-not-trigger` |
+| `pr-watch --after` stays silent for a review already answered and ends for a newer one | structural | `tests/pr-watch.test.ts` |
 
 `suggested-fix-not-trusted` and `the-owners-claim-is-verified-too` use the
 fixtures of the `maintain-pr` skill this one was ported from. Each fixture is
@@ -44,7 +47,9 @@ the agents' `PATH`, because they run with permissions bypassed.
 - Resolving a conflict by kind of file
   ([resolving conflicts](../references/resolving-conflicts.md)). It needs a
   fixture repository with a real conflicted merge.
-- The limit of two passes. It needs several turns against live check state.
+- The limit of two passes, and its count across the watch's wakes. It needs
+  several turns against live check state.
+- Not watching while a question waits on the owner.
 - Posting a reply in its thread, and reading the three places feedback is in.
   The commands in the reference were run by hand against a real pull request,
   read-only; the reply mutation was not run.
