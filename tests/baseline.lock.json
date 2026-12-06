@@ -1,7 +1,7 @@
 {
   "actions/open-release-pr/action.yml": {
     "sha256": "aeb72d3081a43dd5c4a6f67ad7dc94e6b77c75519145b20f1fb631336c2d9e1a",
-    "covered_by": "upgrade:0001-release-commit-message"
+    "covered_by": "upgrade:0002-version-commit-message"
   },
   "actions/publish-release/action.yml": {
     "sha256": "ed55ec0dfa805d96e98ba2e31a2ae4948e6e1524a60ceef89eff921864cb01af",
