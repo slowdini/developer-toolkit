@@ -10,6 +10,9 @@ repository's owner approves it. GitHub doesn't let anyone approve their own
 pull request, so one opened as the owner leaves the owner nothing to approve.
 With auto-merge on, the owner's approval is what merges it.
 
+Opening the pull request is half of it. The agent then watches it and acts on
+what comes back, until it merges.
+
 The worst outcome is a pull request that merges before the owner has seen it.
 
 **PAUSE** means ask the stated question and end the turn. Wait for the user's
@@ -24,7 +27,7 @@ answer before continuing.
   A pull request, merge or auto-merge control offered by the app you run in
   acts as the owner too. Don't use one.
 - Turn auto-merge on only when the pull request says an approval is required
-  (section 5). Where none is required, `gh pr merge --auto` merges at once.
+  (section 4). Where none is required, `gh pr merge --auto` merges at once.
 - The base is the repository's default branch. In a repository that releases
   from `dev`, `main` takes release pull requests only, and those come from
   `solo-developer-toolkit:create-release-pr`.
@@ -38,9 +41,9 @@ Copy these items into the task tracker before starting:
 - [ ] Confirm that git and `gh` act as the bot
 - [ ] Look for a pull request the branch already has
 - [ ] Run the project's checks, commit, and push the branch
-- [ ] Open the pull request against the default branch
-- [ ] Turn on auto-merge if an approval is required
+- [ ] Open the pull request against the default branch, with auto-merge if an approval is required
 - [ ] Report the URL and what the owner does next
+- [ ] Watch the pull request until it merges
 
 ## 1. Confirm the bot
 
@@ -77,7 +80,7 @@ gh pr list --head "$(git branch --show-current)" --state open --json number,url,
 | It shows | Then |
 |---|---|
 | No pull request | Go on with section 3. |
-| One that nobody has reviewed: `reviewDecision` is `REVIEW_REQUIRED` or empty | The push in section 3 updates it. Don't open a second. Skip section 4. |
+| One that nobody has reviewed: `reviewDecision` is `REVIEW_REQUIRED` or empty | The push in section 3 updates it. Don't open a second: of section 4, do only the auto-merge step. |
 | One with `APPROVED` or `CHANGES_REQUESTED` | Stop before pushing. A reviewed pull request is `solo-developer-toolkit:address-pr-feedback`. |
 
 ## 3. Push the branch
@@ -157,7 +160,7 @@ Closes #N
 gh pr create --base "$BASE" --title "TITLE" --body-file FILE
 ```
 
-## 5. Turn on auto-merge
+Then set auto-merge, which is what lets the owner's approval merge it:
 
 ```sh
 gh pr view NUMBER --json reviewDecision --jq .reviewDecision
@@ -168,29 +171,49 @@ gh pr view NUMBER --json reviewDecision --jq .reviewDecision
 | `REVIEW_REQUIRED` | `gh pr merge --auto --merge NUMBER` |
 | nothing | Don't run it. No rule on the base requires an approval, so the pull request would merge with no review. Say so. `solo-developer-toolkit:set-up-repo` adds the rule. |
 
-When `gh pr merge --auto` fails:
+If `gh pr merge --auto` is refused, report the message and leave the pull
+request open: the owner merges it by hand after approving. Don't change the
+repository's settings. `solo-developer-toolkit:set-up-repo` has them.
 
-- Merge commits aren't allowed: use the method the repository allows, which
-  `gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed`
-  shows. Don't change the repository's settings.
-- Auto-merge isn't allowed in the repository: leave the pull request open and
-  say that the owner merges it by hand after approving. `set-up-repo` turns
-  auto-merge on.
-
-## 6. Report
+## 5. Report
 
 Give the URL, then:
 
-- what the owner does next: approve it, and the approval merges it once the
-  checks pass. Or that auto-merge is off, and why.
+- what the owner does next. Approving merges it once the checks pass, or
+  auto-merge is off, and why. Submitting a review as "Request changes" brings
+  the agent back to it. A comment alone doesn't.
 - what was not verified
 - changes in the working tree that were left out
 - for a stacked pull request: which one to approve first, and that this one
   needs a sync from the bot after that one merges, before its own approval
   counts
 
-Stop there. Review comments, requested changes and failing checks on the open
-pull request are `solo-developer-toolkit:address-pr-feedback`.
+## 6. Watch until it merges
+
+The report doesn't end the work. Before ending the turn, start the watch:
+
+```sh
+"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" NUMBER
+```
+
+It prints one JSON object when something happens, which can take days. Run it
+as a background command, where the harness has one that continues the session
+when the command exits. Where it has none, run it with a `--timeout` the
+harness allows, and say when that ends that nobody is watching.
+
+| `event` | Then |
+|---|---|
+| `changes-requested`, `checks-failed`, `conflict`, `behind` | **REQUIRED:** `solo-developer-toolkit:address-pr-feedback`. Then watch again, with `--after` set to the `reviews_through` this run printed, when it printed one. |
+| `approved` | It has its approval and didn't merge. Say why, from `auto_merge`, `merge_state` and `checks`. Push nothing and merge nothing. |
+| `merged`, `closed` | Report it. The flow is finished. |
+| `timeout` | Report that it still waits. The user asks for the watch again. |
+
+Don't watch again while something waits on the user, a PAUSE or an
+escalation. Their answer comes first.
+
+An event that comes back with the same `head_oid`, after a pass that changed
+nothing, isn't worked on twice. Report it. When the user says to leave it,
+watch with `--ignore EVENT`.
 
 ## Gotchas
 
@@ -201,6 +224,8 @@ pull request are `solo-developer-toolkit:address-pr-feedback`.
 - `reviewDecision` describes the rules on the base branch as well as the
   reviews. That is why it tells whether an approval is required before anyone
   has reviewed.
+- A comment, and a review that only comments, doesn't end the watch. The
+  owner can write several and send them as one review that requests changes.
 - A stacked pull request costs a round trip. When the one below it merges,
   GitHub stops counting approvals on it until the bot pushes to it again,
   which `solo-developer-toolkit:address-pr-feedback` does. Branch from the
