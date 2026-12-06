@@ -22,6 +22,15 @@ A Claude Code plugin that lets an agent open pull requests as a GitHub App bot, 
 
 Branch from `dev` and open pull requests against it. `main` is the release branch that installs follow.
 
+## Commits
+
+Write each commit's subject as a Conventional Commit: `type: summary`, or `type(scope): summary`. `create-release-pr` picks the next version from them.
+
+- `feat` is something a user can do that they couldn't before: a skill, a script command, an action input.
+- `fix` is a bug a user could meet.
+- `docs`, `test`, `refactor`, `ci` and `chore` are everything else.
+- A `!` before the colon marks a change that breaks an action's interface. [RELEASE.md](RELEASE.md) says what counts.
+
 ## Scripts
 
 - Write for bash 3.2, which is what macOS ships. Depend only on `git`, `gh`, `jq`, `openssl` and `curl`.
