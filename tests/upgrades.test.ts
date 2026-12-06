@@ -13,6 +13,9 @@ const UPGRADES = join(PLUGIN, 'upgrades')
 const LOCK = join(import.meta.dir, 'baseline.lock.json')
 const AUDIT_RULES = join(SCRIPTS, 'lib', 'repo-audit.jq')
 const SECTIONS = ['## Applies to', '## Check', '## Do']
+// The steps a release shipped and a later one replaced. Repositories have recorded
+// these ids as reviewed, so a new step never takes one of them.
+const REPLACED = ['0001-release-commit-message']
 
 type Entry = { sha256: string; covered_by: string }
 
@@ -95,6 +98,23 @@ describe('the upgrade steps', () => {
         expect(section(text, heading)).not.toBe('')
       }
     }
+  })
+
+  // A step that doesn't apply is recorded as reviewed and never sorted again. So where
+  // it applies has to be told from the files a repository was set up with, which last,
+  // and not from something a command works out today, such as how the recent commits
+  // are written. This catches the command, which is the form such a condition takes.
+  test('each say where they apply by the files a repository has, with no command to run', () => {
+    const withCommand = stepIds().filter((id) => {
+      const applies = section(step(id), '## Applies to')
+      return /^\s*```/m.test(applies) || /`(git|gh) [^`]*`/.test(applies)
+    })
+
+    expect(withCommand).toEqual([])
+  })
+
+  test('leave the id of a replaced step unused', () => {
+    expect(stepIds().filter((id) => REPLACED.includes(id))).toEqual([])
   })
 })
 

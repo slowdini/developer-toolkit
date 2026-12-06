@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { cpSync, mkdirSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { initRepo, SCRIPTS } from './helpers/bot.ts'
+import { initRepo, PLUGIN, SCRIPTS } from './helpers/bot.ts'
 import { at, githubRequests, REPO, type Routes, stubGitHub } from './helpers/github.ts'
 import { createSandbox, type RunResult, type Sandbox } from './helpers/sandbox.ts'
 
@@ -67,6 +67,14 @@ Change it.
 const STEPS = {
   '0001-first.md': stepFile('The first step', false),
   '0002-second.md': stepFile('The second step: an option', true),
+}
+
+/** The steps the plugin ships, as `installPlugin` takes them. */
+function shippedSteps(): Record<string, string> {
+  const folder = join(PLUGIN, 'upgrades')
+  return Object.fromEntries(
+    readdirSync(folder).map((name) => [name, readFileSync(join(folder, name), 'utf8')]),
+  )
 }
 
 /**
@@ -191,6 +199,18 @@ describe('the steps a repository has yet to review', () => {
 
     expect(report.steps).toEqual([])
     expect(finding(report, 'upgrade-steps').ok).toBe(true)
+  })
+
+  // 0.3.0 shipped `0001-release-commit-message`, which applied only where the recent
+  // commits followed Conventional Commits. A repository whose commits didn't recorded
+  // it all the same, and was never asked again once they did.
+  test('include the step that replaced the one 0.3.0 shipped, for a record that names that one', async () => {
+    const plugin = installPlugin({ steps: shippedSteps() })
+
+    const report = await check(repository(record('0001-release-commit-message')), { plugin })
+
+    expect(report.steps.map((step) => step.id)).toContain('0002-version-commit-message')
+    expect(finding(report, 'upgrade-steps').ok).toBe(false)
   })
 
   test('are told apart by their whole name where two share a number', async () => {

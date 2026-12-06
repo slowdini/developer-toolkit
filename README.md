@@ -67,7 +67,7 @@ The update takes effect in a new session. A release reaches a repository in four
 - A setting the baseline expects shows as a finding in the audit.
 - Anything else, such as a changed workflow template or a new option, is an upgrade step: a file in [`plugin/upgrades/`](plugin/upgrades) that says where it applies, how to check for it and what to do.
 
-`upgrade-toolkit` goes through all four in a repository. It makes the changes the steps call for, asks before taking up an option, and opens one pull request. That pull request also records the steps it reviewed in `.github/solo-developer-toolkit.json`, so an option you turned down isn't offered again. In a repository with that record, the agent is told at the start of a session when a release has brought steps the record doesn't name.
+`upgrade-toolkit` goes through all four in a repository. It makes the changes the steps call for, asks before taking up an option, and opens one pull request. An option is offered wherever the file it changes is there, with a word on whether it suits the repository. That pull request also records the steps it reviewed in `.github/solo-developer-toolkit.json`, so an option you turned down isn't offered again. In a repository with that record, the agent is told at the start of a session when a release has brought steps the record doesn't name.
 
 ## The pull request flow
 

@@ -177,6 +177,25 @@ test('says nothing about upgrades once the record names every step', async () =>
   expect(context).not.toContain(UPGRADE_SKILL)
 })
 
+test('names the upgrade skill in a repository that took up Conventional Commits after its first upgrade', async () => {
+  writeConfig(sandbox)
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+  // Its first upgrade, with 0.3.0: the commits followed no convention, so the step for
+  // the version commit's message didn't apply, and the record names it all the same.
+  await commit(repo, 'Start', 'Add the parser', 'Keep the last line')
+  writeRecord(repo, recordOf('0001-release-commit-message'))
+  await git(repo, 'add', '-A')
+  await commit(repo, 'Record the upgrade')
+  // Since then it has taken up the convention.
+  await commit(repo, ...Array.from({ length: 12 }, (_, index) => `feat: add part ${index}`))
+
+  // The plugin as it ships, with the step that replaced that one.
+  const context = await contextIn(repo)
+
+  expect(context).toContain('Conventional Commits')
+  expect(context).toContain(UPGRADE_SKILL)
+})
+
 test('tells two steps that share a number apart', async () => {
   writeConfig(sandbox)
   const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })

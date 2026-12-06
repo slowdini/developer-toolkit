@@ -30,7 +30,7 @@ In a Claude Code session with the plugin, ask for a release: the `create-release
 
 2. Replace the placeholder in that pull request's body with the release notes. The body becomes the GitHub release's notes. If the placeholder is left in, the release uses GitHub's generated notes instead.
 
-   The notes name each upgrade step the release adds under `plugin/upgrades/`, and say what it asks of a repository. The pull request's file list shows them.
+   The notes name each upgrade step the release adds under `plugin/upgrades/`, and say what it asks of a repository. Where a step replaces an earlier one, they say so: a repository that recorded the earlier step is asked about the one that replaces it. The pull request's file list shows both.
 3. Once **Checks** and **Release guard** pass, merge the pull request. `main` takes merge commits only: a squash or rebase merge would give `main` commits that `dev` doesn't have, and the next release pull request would conflict.
 4. `release.yml` tags `vX.Y.Z`, publishes the release and moves the major version tag.
 
