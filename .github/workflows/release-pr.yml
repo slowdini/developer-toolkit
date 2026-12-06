@@ -34,3 +34,4 @@ jobs:
           bump-command: |
             perl -pi -e 's/("version": ")[^"]+/$1$ENV{VERSION}/' plugin/.claude-plugin/plugin.json
           token: ${{ secrets.RELEASE_PR_TOKEN }}
+          commit-message: "chore: bump the version to {version}"
