@@ -2,7 +2,7 @@
 # pr-watch: watches one pull request and says what happened to it. It only reads.
 #
 #   pr-watch [--repo owner/repo] [--interval SECONDS] [--timeout SECONDS]
-#            [--after TIMESTAMP] [--ignore EVENT]... NUMBER
+#            [--after TIMESTAMP] [--comments] [--ignore EVENT]... NUMBER
 #
 # It looks at the pull request every --interval seconds, 60 unless told otherwise, and
 # prints one JSON object when something needs doing or the pull request is finished.
@@ -13,15 +13,21 @@
 #   conflict            it conflicts with its base branch
 #   behind              the base branch's rules want it up to date, and it isn't
 #   checks-failed       a check failed, and none is still running or a required one failed
+#   commented           with --comments only: someone other than its author commented, and
+#                       the author hasn't answered since
 #   approved            it is approved, no check is still running, and it hasn't merged
 #   timeout             none of these within --timeout seconds, two days unless told otherwise
 #
-# A comment, a review that only comments and a running check don't end the watch.
+# Without --comments, a comment, a review that only comments and a running check don't
+# end the watch. With it, a review that comments or asks for changes and a comment on the
+# pull request do, from anyone but the author. `comments` lists them, oldest first, and
+# says which come from a bot.
 #
-# --after TIMESTAMP takes the `reviews_through` that an earlier run printed. A review
-# that asks for changes then counts only when it is newer than that. --ignore EVENT
-# leaves out changes-requested, conflict, behind or checks-failed, and can be given more
-# than once.
+# --after TIMESTAMP takes the `reviews_through` that an earlier run printed, or its
+# `comments_through` with --comments. A review that asks for changes, and with
+# --comments a comment, then counts only when it is newer than that. --ignore EVENT
+# leaves out changes-requested, conflict, behind, checks-failed or commented, and can be
+# given more than once.
 #
 # It runs gh as you. A review you are still writing shows to it before you submit it,
 # and it leaves that one out.
@@ -47,11 +53,11 @@ QUERY='query($owner:String!,$name:String!,$number:Int!){
       headRefOid
       author{ login }
       autoMergeRequest{ enabledAt }
-      reviews(last:100){ nodes{ state submittedAt author{ login } } }
+      reviews(last:100){ nodes{ state submittedAt author{ login __typename } } }
       latestOpinionatedReviews(first:50, writersOnly:true){
         nodes{ state submittedAt author{ login } }
       }
-      comments(last:50){ nodes{ createdAt author{ login } } }
+      comments(last:50){ nodes{ createdAt author{ login __typename } } }
       statusCheckRollup{
         state
         contexts(first:100){
@@ -79,14 +85,19 @@ look() {
 # Reads GitHub's answer and prints the report, on one line. It prints nothing for an
 # answer that doesn't hold a pull request.
 decide() {
-  jq -c --arg after "$after" --arg ignore "$ignore" -f "$HERE/lib/pr-watch.jq" 2>/dev/null
+  jq -c --arg after "$after" --arg ignore "$ignore" --arg comments "$comments" \
+    -f "$HERE/lib/pr-watch.jq" 2>/dev/null
 }
 
 seconds() { [[ $1 =~ ^[0-9]+$ ]]; }
 
-repo="" number="" interval=60 timeout=172800 after="" ignore=""
+repo="" number="" interval=60 timeout=172800 after="" ignore="" comments=""
 while [ $# -gt 0 ]; do
   case $1 in
+    --comments)
+      comments=yes
+      shift
+      ;;
     --repo | --interval | --timeout | --after | --ignore)
       [ $# -ge 2 ] || die "$1 needs a value"
       case $1 in
@@ -106,8 +117,8 @@ while [ $# -gt 0 ]; do
           ;;
         --ignore)
           case $2 in
-            changes-requested | conflict | behind | checks-failed) ignore="$ignore $2" ;;
-            *) die "--ignore takes changes-requested, conflict, behind or checks-failed. Got: $2" ;;
+            changes-requested | conflict | behind | checks-failed | commented) ignore="$ignore $2" ;;
+            *) die "--ignore takes changes-requested, conflict, behind, checks-failed or commented. Got: $2" ;;
           esac
           ;;
       esac

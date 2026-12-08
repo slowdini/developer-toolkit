@@ -11,11 +11,13 @@ import {
 import {
   at,
   BOT_LOGIN,
+  botReview,
   check,
   comment,
   looks,
   OWNER_LOGIN,
   pullRequest,
+  REVIEW_BOT_LOGIN,
   repeated,
   review,
   status,
@@ -179,6 +181,113 @@ describe('what pr-watch makes of a look', () => {
       })
 
       expect(await atOnce(sandbox, ghost)).toBe('timeout')
+    })
+  })
+
+  describe('comments, with --comments', () => {
+    test("a reviewer's review that only comments is `commented`", async () => {
+      const commented = pullRequest({ reviews: [review('COMMENTED', 5, 'colleague')] })
+
+      const result = report(await watch(sandbox, commented, '--comments'))
+      expect(result.event).toBe('commented')
+      expect(result.comments).toEqual([{ author: 'colleague', is_bot: false, at: at(5) }])
+      expect(result.comments_through).toBe(at(5))
+    })
+
+    test('a conversation comment from someone else is `commented`', async () => {
+      const commented = pullRequest({ comments: [comment(6, 'colleague')] })
+
+      const result = report(await watch(sandbox, commented, '--comments'))
+      expect(result.event).toBe('commented')
+      expect(result.comments).toEqual([{ author: 'colleague', is_bot: false, at: at(6) }])
+    })
+
+    test('every comment since the last answer is listed, oldest first', async () => {
+      const several = pullRequest({
+        reviews: [review('COMMENTED', 3, 'colleague'), review('COMMENTED', 8, 'colleague')],
+        comments: [comment(4), comment(6, 'other')],
+      })
+
+      const result = report(await watch(sandbox, several, '--comments'))
+      expect(result.comments).toEqual([
+        { author: 'other', is_bot: false, at: at(6) },
+        { author: 'colleague', is_bot: false, at: at(8) },
+      ])
+      expect(result.comments_through).toBe(at(8))
+    })
+
+    test("a review bot's comment says it comes from a bot", async () => {
+      const result = report(
+        await watch(sandbox, pullRequest({ reviews: [botReview('COMMENTED', 5)] }), '--comments'),
+      )
+
+      expect(result.event).toBe('commented')
+      expect(result.comments).toEqual([{ author: REVIEW_BOT_LOGIN, is_bot: true, at: at(5) }])
+    })
+
+    test("the author's own comments are not `commented`", async () => {
+      const own = pullRequest({
+        reviews: [review('COMMENTED', 5, BOT_LOGIN)],
+        comments: [comment(6)],
+      })
+
+      expect(await atOnce(sandbox, own, '--comments')).toBe('timeout')
+    })
+
+    test("the author's later comment answers the ones before it", async () => {
+      const answered = pullRequest({
+        reviews: [review('COMMENTED', 5, 'colleague')],
+        comments: [comment(7)],
+      })
+
+      expect(await atOnce(sandbox, answered, '--comments')).toBe('timeout')
+    })
+
+    test('--after keeps quiet about comments up to that time', async () => {
+      const seen = pullRequest({ comments: [comment(5, 'colleague')] })
+      const newer = pullRequest({ comments: [comment(5, 'colleague'), comment(6, 'colleague')] })
+
+      expect(await atOnce(sandbox, seen, '--comments', '--after', at(5))).toBe('timeout')
+      const result = report(await watch(sandbox, newer, '--comments', '--after', at(5)))
+      expect(result.comments).toEqual([{ author: 'colleague', is_bot: false, at: at(6) }])
+    })
+
+    test('a request from someone who may not write to the repository is `commented`', async () => {
+      const stranger = pullRequest({
+        reviews: [review('CHANGES_REQUESTED', 5, 'passer-by')],
+        opinionated: [],
+      })
+
+      expect(report(await watch(sandbox, stranger, '--comments')).event).toBe('commented')
+    })
+
+    test('an approval is not a comment', async () => {
+      expect(report(await watch(sandbox, pullRequest(approvedState), '--comments')).event).toBe(
+        'approved',
+      )
+    })
+
+    test('an unsubmitted or dismissed review is not a comment', async () => {
+      const quiet = pullRequest({
+        reviews: [review('PENDING', null, 'colleague'), review('DISMISSED', 5, 'colleague')],
+      })
+
+      expect(await atOnce(sandbox, quiet, '--comments')).toBe('timeout')
+    })
+
+    test('without --comments, comments_through still says how far the comments go', async () => {
+      const result = report(
+        await watch(
+          sandbox,
+          pullRequest({ comments: [comment(6, 'colleague')] }),
+          '--timeout',
+          '0',
+        ),
+      )
+
+      expect(result.event).toBe('timeout')
+      expect(result.comments).toBeNull()
+      expect(result.comments_through).toBe(at(6))
     })
   })
 
@@ -356,6 +465,18 @@ describe('what pr-watch makes of a look', () => {
       })
 
       expect(report(await watch(sandbox, both)).event).toBe('conflict')
+    })
+
+    test('a failed check comes before a comment, and a comment before an approval', async () => {
+      const failing = pullRequest({
+        comments: [comment(6, 'colleague')],
+        checks: [check('Checks', 'FAILURE', true)],
+        rollup: 'FAILURE',
+      })
+      const approved = pullRequest({ ...approvedState, comments: [comment(6, 'colleague')] })
+
+      expect(report(await watch(sandbox, failing, '--comments')).event).toBe('checks-failed')
+      expect(report(await watch(sandbox, approved, '--comments')).event).toBe('commented')
     })
 
     test.each([

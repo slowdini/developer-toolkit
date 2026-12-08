@@ -1,7 +1,8 @@
 # Says what one look at a pull request means.
 #
-# Input: GitHub's answer to pr-watch's query. $after is a time or "", and $ignore holds
-# the events to leave out, separated by spaces.
+# Input: GitHub's answer to pr-watch's query. $after is a time or "", $ignore holds the
+# events to leave out, separated by spaces, and $comments is "yes" when comments end the
+# watch.
 #
 # Output: the report pr-watch prints. Its `event` is null while there is nothing to do.
 # Nothing comes out when the answer doesn't hold a pull request.
@@ -11,6 +12,7 @@
 
 def newest: map(select(. != null)) | max;
 def by: .author.login // "";
+def from_bot: (.author.__typename // "") == "Bot";
 def passed: . == "SUCCESS" or . == "NEUTRAL" or . == "SKIPPED";
 def waiting: . == "PENDING" or . == "EXPECTED";
 
@@ -33,8 +35,21 @@ def waiting: . == "PENDING" or . == "EXPECTED";
    | if length > 0 then .
      else [$reviews[] | select(.state == "CHANGES_REQUESTED" and by != $author)] end
    | max_by(.submittedAt)) as $request
+| (if $after != "" then $after else $answered end) as $since
 | ($pr.reviewDecision == "CHANGES_REQUESTED" and $request != null
-   and $request.submittedAt > (if $after != "" then $after else $answered end)) as $requested
+   and $request.submittedAt > $since) as $requested
+
+# --- Comments ---
+# Every review that says something, and every comment on the pull request, from anyone
+# but its author. An approval says it is done, and a dismissed review no longer counts.
+| ([$reviews[] | select(by != $author and .state != "APPROVED" and .state != "DISMISSED")
+    | {author: by, is_bot: from_bot, at: .submittedAt}]
+   + [$pr.comments.nodes[]? | select(by != $author)
+    | {author: by, is_bot: from_bot, at: .createdAt}]
+   | sort_by(.at)) as $comments_all
+| ([$through, ($pr.comments.nodes[]? | select(by != $author) | .createdAt)] | newest)
+  as $comments_through
+| [$comments_all[] | select(.at > $since)] as $new_comments
 
 # --- Checks ---
 | $pr.statusCheckRollup as $rollup
@@ -58,6 +73,8 @@ def waiting: . == "PENDING" or . == "EXPECTED";
    elif $pr.mergeStateStatus == "BEHIND" and ($ignored | index("behind") | not) then "behind"
    elif $failing and (($running | not) or any($failed[]; .required))
      and ($ignored | index("checks-failed") | not) then "checks-failed"
+   elif $comments == "yes" and ($new_comments | length) > 0
+     and ($ignored | index("commented") | not) then "commented"
    elif $pr.reviewDecision == "APPROVED" and ($running | not) then "approved"
    else null end) as $event
 | {
@@ -70,7 +87,9 @@ def waiting: . == "PENDING" or . == "EXPECTED";
     merge_state: ($pr.mergeStateStatus // ""),
     auto_merge: ($pr.autoMergeRequest != null),
     reviews_through: $through,
+    comments_through: $comments_through,
     review: (if $event == "changes-requested"
       then {author: ($request | by), submitted_at: $request.submittedAt} else null end),
+    comments: (if $event == "commented" then $new_comments else null end),
     checks: {failed: $failed, pending: $pending}
   }
