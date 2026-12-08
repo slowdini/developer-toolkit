@@ -78,8 +78,15 @@ file_mtime() {
 # --- Repositories ---
 
 # gh with your own sign-in instead of the bot's token, for what only an admin may read
-# or change. SDT_GH_AS_USER tells the shim to stand aside.
-gh_user() { SDT_GH_AS_USER=1 env -u GH_TOKEN gh "$@"; }
+# or change. SDT_GH_AS_USER tells the shim to stand aside. A GH_TOKEN that holds a GitHub
+# App's installation token, which starts with ghs_, is left out. Any other GH_TOKEN is
+# your own sign-in, and stays.
+gh_user() {
+  case ${GH_TOKEN:-} in
+    ghs_*) SDT_GH_AS_USER=1 env -u GH_TOKEN gh "$@" ;;
+    *) SDT_GH_AS_USER=1 gh "$@" ;;
+  esac
+}
 
 valid_repo() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ ]]; }
 
