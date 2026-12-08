@@ -1,0 +1,187 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdirSync, readlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { configDir, initRepo, PLUGIN, writeConfig } from './helpers/bot.ts'
+import { createSandbox, type RunResult, type Sandbox } from './helpers/sandbox.ts'
+
+const HOOK = join(PLUGIN, 'hooks', 'session-start')
+const UPGRADE_SKILL = '`solo-developer-toolkit:upgrade-toolkit`'
+const RECORD = join('.github', 'solo-developer-toolkit.json')
+
+let sandbox: Sandbox
+
+beforeEach(() => {
+  sandbox = createSandbox()
+})
+
+afterEach(() => {
+  sandbox.cleanup()
+})
+
+function runAntigravityHook(
+  cwd: string,
+  options: {
+    input?: string
+    processCwd?: string
+    pluginRoot?: string
+  } = {},
+): Promise<RunResult> {
+  const input =
+    options.input ??
+    JSON.stringify({
+      conversationId: 'abc',
+      workspacePaths: [cwd],
+      hookEventName: 'SessionStart',
+    })
+  return sandbox.run([HOOK, '--harness', 'antigravity'], {
+    cwd: options.processCwd ?? cwd,
+    stdin: input,
+    env: { PLUGIN_ROOT: options.pluginRoot ?? PLUGIN },
+  })
+}
+
+async function git(repo: string, ...args: string[]): Promise<void> {
+  const result = await sandbox.run(['git', '-C', repo, ...args])
+  if (result.code !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`)
+}
+
+async function commit(repo: string, ...subjects: string[]): Promise<void> {
+  for (const subject of subjects) {
+    await git(repo, 'commit', '-q', '--allow-empty', '-m', subject)
+  }
+}
+
+function pluginWithSteps(...ids: string[]): string {
+  const plugin = join(sandbox.root, 'plugin-with-steps')
+  mkdirSync(join(plugin, 'upgrades'), { recursive: true })
+  for (const id of ids) {
+    writeFileSync(
+      join(plugin, 'upgrades', `${id}.md`),
+      '---\ntitle: A step\noptional: false\n---\n',
+    )
+  }
+  return plugin
+}
+
+function writeRecord(repo: string, text: string): void {
+  mkdirSync(join(repo, '.github'), { recursive: true })
+  writeFileSync(join(repo, RECORD), text)
+}
+
+function recordOf(...ids: string[]): string {
+  return `${JSON.stringify({ upgrades_reviewed: ids }, null, 2)}\n`
+}
+
+describe('antigravity session-start hook', () => {
+  test('uses PLUGIN_ROOT for the current link and upgrade steps when CLAUDE_PLUGIN_ROOT is unset', async () => {
+    writeConfig(sandbox)
+    const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+    const customPlugin = pluginWithSteps('0001-first')
+    writeRecord(repo, recordOf())
+
+    const result = await runAntigravityHook(repo, { pluginRoot: customPlugin })
+
+    expect(result.code).toBe(0)
+    expect(readlinkSync(join(configDir(sandbox), 'current'))).toBe(customPlugin)
+    const message: string = JSON.parse(result.stdout).injectSteps[0].systemMessage.systemMessage
+    expect(message).toContain(UPGRADE_SKILL)
+  })
+
+  test('resolves workspacePaths[0] from single-line or multi-line JSON when cwd is omitted', async () => {
+    writeConfig(sandbox)
+    const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+
+    for (const input of [
+      JSON.stringify({
+        conversationId: 'abc',
+        workspacePaths: [repo],
+        hookEventName: 'SessionStart',
+      }),
+      JSON.stringify(
+        { conversationId: 'abc', workspacePaths: [repo], hookEventName: 'SessionStart' },
+        null,
+        2,
+      ),
+    ]) {
+      const result = await runAntigravityHook(repo, { processCwd: sandbox.home, input })
+      expect(result.code).toBe(0)
+      const message: string = JSON.parse(result.stdout).injectSteps[0].systemMessage.systemMessage
+      expect(message).toContain('test-bot[bot]')
+    }
+  })
+
+  test('emits injectSteps with bot guidance, Conventional Commits, upgrade steps, and sandbox reminder', async () => {
+    writeConfig(sandbox)
+    const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+    await commit(repo, 'feat: add support', 'fix: handle edge case')
+    writeRecord(repo, recordOf())
+
+    const result = await runAntigravityHook(repo, { pluginRoot: pluginWithSteps('0001-first') })
+
+    expect(result.code).toBe(0)
+    const parsed = JSON.parse(result.stdout)
+    const message: string = parsed.injectSteps[0].systemMessage.systemMessage
+    expect(message).toContain('test-bot[bot]')
+    expect(message).toContain('`solo-developer-toolkit:open-pr`')
+    expect(message).toContain('`solo-developer-toolkit:address-pr-feedback`')
+    expect(message).toContain('Conventional Commits')
+    expect(message).toContain(UPGRADE_SKILL)
+    expect(message).toContain(
+      'run `git commit`, `git push` and `gh` unsandboxed unless `git config user.email` already ends in `[bot]@users.noreply.github.com`',
+    )
+  })
+
+  test('detects a wired Antigravity bot repository when repo-local user.email is human, and stays silent when unwired', async () => {
+    writeConfig(sandbox)
+    const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git')
+    const gitconfig = join(configDir(sandbox), 'bot.gitconfig')
+    writeFileSync(
+      gitconfig,
+      '[user]\n\tname = test-bot[bot]\n\temail = 999+test-bot[bot]@users.noreply.github.com\n',
+    )
+    writeFileSync(
+      join(configDir(sandbox), 'antigravity.env'),
+      [
+        'export GIT_CONFIG_COUNT=1',
+        `export GIT_CONFIG_KEY_0='includeIf.hasconfig:remote.*.url:https://github.com/acme/**.path'`,
+        `export GIT_CONFIG_VALUE_0='${gitconfig}'`,
+        '',
+      ].join('\n'),
+    )
+
+    const unwired = await runAntigravityHook(repo)
+    expect(unwired.code).toBe(0)
+    expect(JSON.parse(unwired.stdout)).toEqual({})
+
+    writeFileSync(
+      join(sandbox.home, '.zshenv'),
+      `if [ -n "\${ANTIGRAVITY_AGENT:-}" ]; then . "${join(configDir(sandbox), 'antigravity.env')}"; fi # solo-developer-toolkit-antigravity\n`,
+    )
+
+    const wired = await runAntigravityHook(repo)
+    expect(wired.code).toBe(0)
+    const message: string = JSON.parse(wired.stdout).injectSteps[0].systemMessage.systemMessage
+    expect(message).toContain('test-bot[bot]')
+  })
+
+  test('prints an empty JSON object when silent', async () => {
+    const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
+    const noConfig = await runAntigravityHook(repo)
+    expect(noConfig.code).toBe(0)
+    expect(noConfig.stdout).toBe('{}\n')
+
+    writeConfig(sandbox)
+    const otherRepo = await initRepo(sandbox, 'https://github.com/elsewhere/thing.git', {
+      name: 'other',
+    })
+    const nonBot = await runAntigravityHook(otherRepo)
+    expect(nonBot.code).toBe(0)
+    expect(nonBot.stdout).toBe('{}\n')
+
+    for (const input of ['', 'not json', '{"workspacePaths": ["/does/not/exist"]}']) {
+      const invalid = await runAntigravityHook(sandbox.home, { input })
+      expect(invalid.code).toBe(0)
+      expect(invalid.stdout).toBe('{}\n')
+    }
+  })
+})

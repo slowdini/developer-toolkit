@@ -60,7 +60,7 @@ Copy these items into the task tracker before starting:
 
 ## 1. Preflight
 
-Once per session, confirm that git and `gh` act as the bot:
+Once per session, confirm that git and `gh` act as the bot (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to this plugin's root folder, two folders above this `SKILL.md`, for every command in this skill):
 
 ```sh
 "${CLAUDE_PLUGIN_ROOT}/scripts/github-bot" check

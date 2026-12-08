@@ -1,7 +1,8 @@
 #!/bin/bash
-# bot-setup: sets up the GitHub App bot for Claude Code sessions on this machine.
+# bot-setup: sets up the GitHub App bot for agent sessions on this machine.
 #
-#   bot-setup status                 print what is set up, as JSON
+#   bot-setup status [--harness HARNESS]
+#                                    print what is set up, as JSON (claude or antigravity)
 #   bot-setup create-app --name NAME [--org ORG] [--owner OWNER]...
 #                                    register a new GitHub App in the browser, store its
 #                                    key and write the config
@@ -10,11 +11,11 @@
 #                                    write the config for an App that already exists, or
 #                                    add an owner to it
 #   bot-setup store-key FILE         put a downloaded private key (.pem) into the key store
-#   bot-setup wire [--profile FILE]  make Claude Code sessions use the bot: a git include
-#                                    per owner in Claude Code's settings, and gh's shim
-#                                    in the shell profile
-#   bot-setup unwire [--profile FILE]
-#                                    take both out again
+#   bot-setup wire [--harness HARNESS] [--profile FILE]
+#                                    make agent sessions use the bot (HARNESS: claude,
+#                                    antigravity, or all; default detects active harness)
+#   bot-setup unwire [--harness HARNESS] [--profile FILE]
+#                                    take the bot wiring out again
 #   bot-setup migrate [--dry-run] [--owner OWNER]...
 #                                    move an older ~/.claude/github-bot install over
 set -euo pipefail
@@ -30,6 +31,7 @@ PLUGIN_ROOT="$(cd "$HERE/.." && pwd -P)"
 SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 LEGACY_DIR="${SDT_LEGACY_DIR:-$HOME/.claude/github-bot}"
 GITCONFIG="$SDT_CONFIG_DIR/bot.gitconfig"
+AGY_ENV="$SDT_CONFIG_DIR/antigravity.env"
 API=https://api.github.com
 MARKER="# solo-developer-toolkit"
 STAMP=$(date +%Y%m%d%H%M%S)
@@ -153,64 +155,57 @@ store_key() {
 }
 
 wire() {
-  local profile=""
+  local profile="" harness=""
   while [ $# -gt 0 ]; do
     case $1 in
       --profile) need "$@"; profile=$2; shift 2 ;;
+      --harness) need "$@"; harness=$2; shift 2 ;;
       *) die "wire doesn't take $1" ;;
     esac
   done
+  [ -n "$harness" ] || harness=$(detect_harness)
+  case $harness in
+    claude | antigravity | all) ;;
+    *) die "--harness takes claude, antigravity or all, not $harness" ;;
+  esac
+  [ "$harness" != all ] || [ -z "$profile" ] || die "--profile can't be combined with --harness all"
   load_config
   [ -n "$OWNERS" ] || die "no owners in $SDT_CONFIG_DIR/config; add one with: bot-setup configure --owner NAME"
-  [ -n "$profile" ] || profile=$(default_profile)
-
   use_scratch
-
-  local current new owners_json
-  current=$(settings_json)
-  owners_json=$(jq -n --arg owners "$OWNERS" '$owners | split(" ") | map(select(. != ""))')
-  new=$(printf '%s' "$current" | jq --argjson owners "$owners_json" --arg path "$GITCONFIG" "$JQ_GIT_ENV"'
-    ($owners | map({key: include_key(.), value: $path})) as $want
-    | set_entries((entries | map(select(.key as $key | all($want[]; .key != $key)))) + $want)')
-
-  write_settings "$new"
-  if [ -n "$CHANGED" ]; then
-    echo "Added the git include for $OWNERS to $SETTINGS"
-  else
-    echo "The git include for $OWNERS is already in $SETTINGS"
-  fi
-  ADD_SHIM_LINE=1 rewrite_profile "$profile" "$MARKER"
-  if [ -n "$CHANGED" ]; then
-    echo "Added gh's shim to $profile"
-  else
-    echo "gh's shim is already in $profile"
-  fi
-  echo "Start a new Claude Code session to pick this up."
+  case $harness in
+    claude) wire_claude "$OWNERS" "$profile" ;;
+    antigravity) wire_antigravity "$OWNERS" "$profile" ;;
+    all)
+      wire_claude "$OWNERS" ""
+      wire_antigravity "$OWNERS" ""
+      ;;
+  esac
 }
 
 unwire() {
-  local profile=""
+  local profile="" harness=""
   while [ $# -gt 0 ]; do
     case $1 in
       --profile) need "$@"; profile=$2; shift 2 ;;
+      --harness) need "$@"; harness=$2; shift 2 ;;
       *) die "unwire doesn't take $1" ;;
     esac
   done
-  [ -n "$profile" ] || profile=$(default_profile)
-
+  [ -n "$harness" ] || harness=$(detect_harness)
+  case $harness in
+    claude | antigravity | all) ;;
+    *) die "--harness takes claude, antigravity or all, not $harness" ;;
+  esac
+  [ "$harness" != all ] || [ -z "$profile" ] || die "--profile can't be combined with --harness all"
   use_scratch
-
-  local current new
-  if [ -f "$SETTINGS" ]; then
-    current=$(settings_json)
-    new=$(printf '%s' "$current" | jq --arg path "$GITCONFIG" "$JQ_GIT_ENV"'
-      set_entries(entries | map(select(.value != $path)))')
-    write_settings "$new"
-    [ -z "$CHANGED" ] || echo "Removed the git include from $SETTINGS"
-  fi
-  rewrite_profile "$profile" "$MARKER"
-  [ -z "$CHANGED" ] || echo "Removed gh's shim from $profile"
-  echo "Claude Code sessions started from now on use your own identity everywhere."
+  case $harness in
+    claude) unwire_claude "$profile" ;;
+    antigravity) unwire_antigravity "$profile" ;;
+    all)
+      unwire_claude ""
+      unwire_antigravity ""
+      ;;
+  esac
 }
 
 # A value from the older install's config, read without running the file.
@@ -336,14 +331,28 @@ create_app() {
     || die "the App is registered and its key is stored, but the user ID of ${APP_SLUG}[bot] couldn't be looked up. Run: bot-setup configure --slug $APP_SLUG --app-id $APP_ID --owner $owner --keychain-service $KEYCHAIN_SERVICE"
   write_files
 
+  local next_name="Claude Code"
+  [ "$(detect_harness)" != antigravity ] || next_name="Antigravity"
   cat <<EOF
 Registered $APP_SLUG (App ID $APP_ID) and stored its key in the key store ($KEYCHAIN_SERVICE).
 Install it on your repositories: https://github.com/apps/$APP_SLUG/installations/new
-Then make Claude Code sessions use it: bot-setup wire
+Then make $next_name sessions use it: bot-setup wire
 EOF
 }
 
 status() {
+  local harness=""
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --harness) need "$@"; harness=$2; shift 2 ;;
+      *) die "status doesn't take $1" ;;
+    esac
+  done
+  [ -n "$harness" ] || harness=$(detect_harness)
+  case $harness in
+    claude | antigravity) ;;
+    *) die "--harness for status takes claude or antigravity, not $harness" ;;
+  esac
   command -v jq >/dev/null || die "status needs jq"
   local configured=false key_stored=false link=missing target tool missing=() python=false
   APP_SLUG="" APP_ID="" BOT_USER_ID="" KEYCHAIN_SERVICE="" OWNERS=""
@@ -362,7 +371,7 @@ status() {
   done
   ! command -v python3 >/dev/null || python=true
 
-  local settings settings_valid=true wired_profile="" legacy_profile="" file
+  local settings settings_valid=true wired_profile="" legacy_profile="" agy_profile="" file agy_wired='[]'
   settings=$(read_settings) || {
     settings='{}'
     settings_valid=false
@@ -374,6 +383,13 @@ status() {
     [ -n "$wired_profile" ] || ! grep -qxF -- "$(profile_line)" "$file" || wired_profile=$file
     [ -n "$legacy_profile" ] || ! grep -qF -- ".claude/github-bot/" "$file" || legacy_profile=$file
   done
+  if [ "$harness" = antigravity ]; then
+    agy_wired=$(antigravity_wired_owners)
+    for file in "${ZDOTDIR:-$HOME}/.zshenv" "$HOME/.zshenv"; do
+      [ -f "$file" ] || continue
+      [ -n "$agy_profile" ] || ! grep -qxF -- "$(antigravity_profile_line)" "$file" || agy_profile=$file
+    done
+  fi
 
   local legacy_found=false legacy_slug="" legacy_id=""
   if [ -f "$LEGACY_DIR/config" ]; then
@@ -394,13 +410,20 @@ status() {
         owners: ($owners | words),
         key_stored: $key_stored,
         current_link: $link,
-        wiring: {
+        wiring: (if $harness == "antigravity" then {
+          harness: "antigravity",
+          env_file: $agy_env,
+          owners_wired: $agy_wired,
+          owners_missing: (($owners | words) - $agy_wired),
+          profile: (if $agy_profile == "" then null else $agy_profile end)
+        } else {
+          harness: "claude",
           settings_file: $settings_file,
           settings_valid: $settings_valid,
           owners_wired: $wired,
           owners_missing: (($owners | words) - $wired),
           profile: (if $wired_profile == "" then null else $wired_profile end)
-        },
+        } end),
         legacy: {
           found: $legacy_found,
           dir: $legacy_dir,
@@ -416,6 +439,8 @@ status() {
     --arg config_dir "$SDT_CONFIG_DIR" --argjson configured "$configured" \
     --arg slug "$APP_SLUG" --arg app_id "$APP_ID" --arg user_id "$BOT_USER_ID" \
     --arg owners "$OWNERS" --argjson key_stored "$key_stored" --arg link "$link" \
+    --arg harness "$harness" --arg agy_env "$AGY_ENV" --argjson agy_wired "$agy_wired" \
+    --arg agy_profile "$agy_profile" \
     --arg settings_file "$SETTINGS" --argjson settings_valid "$settings_valid" \
     --arg wired_profile "$wired_profile" --argjson legacy_found "$legacy_found" \
     --arg legacy_dir "$LEGACY_DIR" --arg legacy_slug "$legacy_slug" --arg legacy_id "$legacy_id" \
@@ -430,7 +455,7 @@ usage() {
 command=${1:-}
 [ $# -eq 0 ] || shift
 case $command in
-  status) status ;;
+  status) status "$@" ;;
   create-app) create_app "$@" ;;
   configure) configure "$@" ;;
   store-key) store_key "$@" ;;

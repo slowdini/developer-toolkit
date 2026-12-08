@@ -41,7 +41,7 @@ Copy these items into the task tracker before starting:
    `REPO="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"`. If the
    current directory is not a clone, **PAUSE** and ask for `owner/repo`. Pass
    `--repo "$REPO"` to every later command.
-2. Check the release setup with `"${CLAUDE_PLUGIN_ROOT}/scripts/repo-audit" "$REPO"`.
+2. Check the release setup with `"${CLAUDE_PLUGIN_ROOT}/scripts/repo-audit" "$REPO"` (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to this plugin's root folder, two folders above this `SKILL.md`, for every command in this skill).
    Read these findings and leave the rest to
    `solo-developer-toolkit:set-up-repo`:
 

@@ -11,22 +11,61 @@
 #
 # It must never fail or slow a session start: no network, no dependencies beyond git.
 
+harness=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --harness)
+      if [ $# -ge 2 ]; then
+        harness=$2
+        shift 2
+      else
+        shift
+      fi
+      ;;
+    *) shift ;;
+  esac
+done
+if [ -z "$harness" ]; then
+  if [ -z "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -n "${PLUGIN_ROOT:-}" ]; then
+    harness=antigravity
+  else
+    harness=claude
+  fi
+fi
+
+silent_exit() {
+  [ "$harness" != antigravity ] || printf '{}\n'
+  exit 0
+}
+
 config_dir=${SDT_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/solo-developer-toolkit}
-[ -f "$config_dir/config" ] || exit 0
+[ -f "$config_dir/config" ] || silent_exit
 
 input=$(cat 2>/dev/null)
+plugin_root=${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}
 
-if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -d "$CLAUDE_PLUGIN_ROOT" ] \
-  && [ "$(readlink "$config_dir/current" 2>/dev/null)" != "$CLAUDE_PLUGIN_ROOT" ]; then
-  ln -sfn "$CLAUDE_PLUGIN_ROOT" "$config_dir/current" 2>/dev/null
+if [ -n "$plugin_root" ] && [ -d "$plugin_root" ] \
+  && [ "$(readlink "$config_dir/current" 2>/dev/null)" != "$plugin_root" ]; then
+  ln -sfn "$plugin_root" "$config_dir/current" 2>/dev/null
 fi
 
 # The session's directory comes in the hook input; the hook itself may run elsewhere.
-cwd=$(printf '%s' "$input" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+flat_input=$(printf '%s' "$input" | tr '\n' ' ')
+cwd=$(printf '%s' "$flat_input" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+if [ -z "$cwd" ]; then
+  cwd=$(printf '%s' "$flat_input" | sed -n 's/.*"workspacePaths"[[:space:]]*:[[:space:]]*\[[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+fi
 [ -n "$cwd" ] && [ -d "$cwd" ] || cwd=$PWD
 
+if [ "$harness" = antigravity ] && [ -f "$config_dir/antigravity.env" ] \
+  && [ -f "${ZDOTDIR:-$HOME}/.zshenv" ] \
+  && grep -qF "# solo-developer-toolkit-antigravity" "${ZDOTDIR:-$HOME}/.zshenv" 2>/dev/null; then
+  # shellcheck source=/dev/null
+  . "$config_dir/antigravity.env" 2>/dev/null || true
+fi
+
 email=$(git -C "$cwd" config user.email 2>/dev/null)
-[[ $email == *'[bot]@users.noreply.github.com' ]] || exit 0
+[[ $email == *'[bot]@users.noreply.github.com' ]] || silent_exit
 bot=$(git -C "$cwd" config user.name 2>/dev/null)
 # The name goes into JSON below, so keep only what a bot login can contain.
 bot=$(printf '%s' "$bot" | tr -cd 'A-Za-z0-9_.[]-')
@@ -51,12 +90,12 @@ follows_conventional_commits() {
 # own branch is ahead of it. A repository that keeps no record is told nothing.
 upgrade_steps_pending() {
   local path=.github/solo-developer-toolkit.json top record file id
-  [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] || return 1
+  [ -n "$plugin_root" ] || return 1
   top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || return 1
   record=$(git -C "$cwd" show "origin/HEAD:$path" 2>/dev/null)
   record="$record$(cat "$top/$path" 2>/dev/null)"
   [[ $record == *'"upgrades_reviewed"'* ]] || return 1
-  for file in "$CLAUDE_PLUGIN_ROOT"/upgrades/[0-9][0-9][0-9][0-9]-*.md; do
+  for file in "$plugin_root"/upgrades/[0-9][0-9][0-9][0-9]-*.md; do
     [ -f "$file" ] || continue
     id=${file##*/}
     id=${id%.md}
@@ -75,5 +114,10 @@ if upgrade_steps_pending; then
   context="$context Upgrade steps are pending: use \`solo-developer-toolkit:upgrade-toolkit\`."
 fi
 
-printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$context"
+if [ "$harness" = antigravity ]; then
+  context="$context Where Antigravity's terminal sandbox is on, run \`git commit\`, \`git push\` and \`gh\` unsandboxed unless \`git config user.email\` already ends in \`[bot]@users.noreply.github.com\`."
+  printf '{"injectSteps":[{"systemMessage":{"systemMessage":"%s"}}]}\n' "$context"
+else
+  printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$context"
+fi
 exit 0

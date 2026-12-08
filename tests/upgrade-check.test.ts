@@ -82,19 +82,25 @@ function shippedSteps(): Record<string, string> {
  * `steps` as its upgrade steps. Returns the folder.
  */
 function installPlugin(
-  options: { version?: string; steps?: Record<string, string> | null } = {},
+  options: {
+    version?: string
+    steps?: Record<string, string> | null
+    manifests?: Array<'.claude-plugin' | '.antigravity-plugin'>
+  } = {},
 ): string {
   const plugin = join(sandbox.root, 'plugin')
   cpSync(SCRIPTS, join(plugin, 'scripts'), { recursive: true })
-  mkdirSync(join(plugin, '.claude-plugin'), { recursive: true })
-  writeFileSync(
-    join(plugin, '.claude-plugin', 'plugin.json'),
-    JSON.stringify({
-      name: 'solo-developer-toolkit',
-      version: options.version ?? '1.4.0',
-      repository: `https://github.com/${TOOLKIT}`,
-    }),
-  )
+  for (const dir of options.manifests ?? ['.claude-plugin']) {
+    mkdirSync(join(plugin, dir), { recursive: true })
+    writeFileSync(
+      join(plugin, dir, 'plugin.json'),
+      JSON.stringify({
+        name: 'solo-developer-toolkit',
+        version: options.version ?? '1.4.0',
+        repository: `https://github.com/${TOOLKIT}`,
+      }),
+    )
+  }
   const steps = options.steps === undefined ? STEPS : options.steps
   if (steps !== null) {
     mkdirSync(join(plugin, 'upgrades'), { recursive: true })
@@ -121,19 +127,19 @@ function record(...ids: string[]): Routes {
 
 function run(
   routes: Routes,
-  options: { plugin?: string; args?: string[]; cwd?: string } = {},
+  options: { plugin?: string; args?: string[]; cwd?: string; env?: Record<string, string> } = {},
 ): Promise<RunResult> {
   stubGitHub(sandbox, routes)
   const plugin = options.plugin ?? installPlugin()
   return sandbox.run([join(plugin, 'scripts', 'upgrade-check'), ...(options.args ?? [REPO])], {
     cwd: options.cwd,
-    env: { GH_TOKEN: 'the-bots-token' },
+    env: { GH_TOKEN: 'the-bots-token', ...options.env },
   })
 }
 
 async function check(
   routes: Routes,
-  options: { plugin?: string; args?: string[]; cwd?: string } = {},
+  options: { plugin?: string; args?: string[]; cwd?: string; env?: Record<string, string> } = {},
 ): Promise<Report> {
   const result = await run(routes, options)
   expect(result.stderr).toBe('')
@@ -290,6 +296,26 @@ describe('whether the plugin is the latest release', () => {
     expect(current.fix).toBe(
       'manual: claude plugin update solo-developer-toolkit@solo-developer-toolkit, then start a new session',
     )
+  })
+
+  test('reads .antigravity-plugin/plugin.json and prints the agy update command in Antigravity', async () => {
+    for (const manifests of [
+      ['.antigravity-plugin'] as const,
+      ['.claude-plugin', '.antigravity-plugin'] as const,
+    ]) {
+      const plugin = installPlugin({ version: '1.4.0', manifests: [...manifests] })
+      const report = await check(repository({ [LATEST]: { body: { tag_name: 'v1.5.0' } } }), {
+        plugin,
+        env: { ANTIGRAVITY_AGENT: '1' },
+      })
+
+      const current = finding(report, 'plugin-current')
+      expect(report.installed).toBe('1.4.0')
+      expect(current.ok).toBe(false)
+      expect(current.fix).toBe(
+        'manual: agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugin, then start a new session',
+      )
+    }
   })
 
   test('compares the versions as numbers', async () => {

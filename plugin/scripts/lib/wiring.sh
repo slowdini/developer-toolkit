@@ -1,8 +1,9 @@
 #!/bin/bash
 # The parts of bot-setup that read and edit files belonging to the user: Claude Code's
-# settings and the shell profile. Source it; don't run it.
+# settings, Antigravity's env file, and the shell profile. Source it; don't run it.
 #
-# It expects SETTINGS, MARKER, STAMP and SDT_CONFIG_DIR to be set, and die from common.sh.
+# It expects SETTINGS, AGY_ENV, GITCONFIG, OWNERS, MARKER, AGY_MARKER, STAMP and
+# SDT_CONFIG_DIR to be set, and die from common.sh.
 #
 # The functions that write report through CHANGED instead of their exit status: it is
 # 1 after a write and empty when the file already said the same. Call them as plain
@@ -31,8 +32,17 @@ def owner_of:
 def owners_pointing_at($path): [entries[] | select(.value == $path) | .key | owner_of];
 '
 
+AGY_MARKER="# solo-developer-toolkit-antigravity"
 CHANGED=""
 SCRATCH=""
+
+detect_harness() {
+  if [ -n "${ANTIGRAVITY_AGENT:-}" ] && [ -z "${CLAUDECODE:-}" ]; then
+    echo antigravity
+  else
+    echo claude
+  fi
+}
 
 # Makes a private folder for the files being built, and removes it when the script
 # ends, however it ends. The settings can hold the user's own secrets.
@@ -95,6 +105,13 @@ default_profile() {
   esac
 }
 
+default_antigravity_profile() {
+  case $(basename "${SHELL:-}") in
+    zsh) echo "${ZDOTDIR:-$HOME}/.zshenv" ;;
+    *) die "Antigravity runs non-interactive shells, which only zsh wires automatically (~/.zshenv); switch to zsh or name a file with --profile" ;;
+  esac
+}
+
 # The line defines a function and leaves PATH alone. Claude Code builds the shell of each
 # session from the profile and keeps only the functions and aliases the profile
 # defines; a session's PATH comes from Claude Code's own process, so a profile line that
@@ -108,12 +125,162 @@ profile_line() {
     "$shim" "$shim" "$MARKER"
 }
 
+antigravity_profile_line() {
+  # shellcheck disable=SC2016 # the profile expands this, not this script
+  printf 'if [ -n "${ANTIGRAVITY_AGENT:-}" ] && [ -f "%s" ]; then . "%s"; fi %s: git and gh act as the bot in Antigravity\n' \
+    "$AGY_ENV" "$AGY_ENV" "$AGY_MARKER"
+}
+
+# Writes Antigravity's environment file holding GIT_CONFIG_* entries and shims PATH.
+write_antigravity_env() {
+  local owners_str=${1:-}
+  case $SDT_CONFIG_DIR in
+    *[\'\"\\\$\`]*) die "the config folder's path can't hold a quote, a backslash, a dollar sign or a backtick: $SDT_CONFIG_DIR" ;;
+  esac
+  local new="$SCRATCH/antigravity.env" owner i=0 owners=()
+  for owner in $owners_str; do
+    owners+=("$owner")
+  done
+  {
+    echo "# Written by bot-setup. Antigravity sessions source this from ~/.zshenv."
+    echo "export GIT_CONFIG_COUNT=${#owners[@]}"
+    for owner in "${owners[@]}"; do
+      printf "export GIT_CONFIG_KEY_%d='includeIf.hasconfig:remote.*.url:https://github.com/%s/**.path'\n" "$i" "$owner"
+      printf "export GIT_CONFIG_VALUE_%d='%s'\n" "$i" "$GITCONFIG"
+      i=$((i + 1))
+    done
+    printf 'case ":$PATH:" in\n'
+    printf '  *":%s/current/scripts/shims:"*) ;;\n' "$SDT_CONFIG_DIR"
+    # shellcheck disable=SC2016 # written file expands PATH when sourced
+    printf '  *) export PATH="%s/current/scripts/shims:$PATH" ;;\n' "$SDT_CONFIG_DIR"
+    printf 'esac\n'
+  } >"$new" || die "couldn't write in the temporary folder"
+  CHANGED=""
+  if [ -f "$AGY_ENV" ] && cmp -s "$AGY_ENV" "$new"; then
+    return 0
+  fi
+  mkdir -p "$(dirname "$AGY_ENV")" || die "couldn't make the folder for $AGY_ENV"
+  cat "$new" >"$AGY_ENV" || die "couldn't write $AGY_ENV"
+  CHANGED=1
+}
+
+wire_claude() {
+  local owners_str=$1 profile=${2:-} current new owners_json
+  [ -n "$profile" ] || profile=$(default_profile)
+  current=$(settings_json)
+  owners_json=$(jq -n --arg owners "$owners_str" '$owners | split(" ") | map(select(. != ""))')
+  new=$(printf '%s' "$current" | jq --argjson owners "$owners_json" --arg path "$GITCONFIG" "$JQ_GIT_ENV"'
+    ($owners | map({key: include_key(.), value: $path})) as $want
+    | set_entries((entries | map(select(.key as $key | all($want[]; .key != $key)))) + $want)')
+  write_settings "$new"
+  if [ -n "$CHANGED" ]; then
+    echo "Added the git include for $owners_str to $SETTINGS"
+  else
+    echo "The git include for $owners_str is already in $SETTINGS"
+  fi
+  ADD_SHIM_LINE=1
+  rewrite_profile "$profile" "$MARKER"
+  if [ -n "$CHANGED" ]; then
+    echo "Added gh's shim to $profile"
+  else
+    echo "gh's shim is already in $profile"
+  fi
+  echo "Start a new Claude Code session to pick this up."
+}
+
+wire_antigravity() {
+  local owners_str=$1 profile=${2:-}
+  [ -n "$profile" ] || profile=$(default_antigravity_profile)
+  write_antigravity_env "$owners_str"
+  if [ -n "$CHANGED" ]; then
+    echo "Wrote Antigravity's environment for $owners_str to $AGY_ENV"
+  else
+    echo "Antigravity's environment for $owners_str is already in $AGY_ENV"
+  fi
+  APPEND_LINE=$(antigravity_profile_line)
+  rewrite_profile "$profile" "$AGY_MARKER"
+  if [ -n "$CHANGED" ]; then
+    echo "Added Antigravity's bot hook to $profile"
+  else
+    echo "Antigravity's bot hook is already in $profile"
+  fi
+  echo "Start a new Antigravity session to pick this up."
+}
+
+unwire_claude() {
+  local profile=${1:-} current new
+  [ -n "$profile" ] || profile=$(default_profile)
+  if [ -f "$SETTINGS" ]; then
+    current=$(settings_json)
+    new=$(printf '%s' "$current" | jq --arg path "$GITCONFIG" "$JQ_GIT_ENV"'
+      set_entries(entries | map(select(.value != $path)))')
+    write_settings "$new"
+    [ -z "$CHANGED" ] || echo "Removed the git include from $SETTINGS"
+  fi
+  rewrite_profile "$profile" "$MARKER"
+  [ -z "$CHANGED" ] || echo "Removed gh's shim from $profile"
+  echo "Claude Code sessions started from now on use your own identity everywhere."
+}
+
+unwire_antigravity() {
+  local profile=${1:-}
+  [ -n "$profile" ] || profile=$(default_antigravity_profile)
+  rewrite_profile "$profile" "$AGY_MARKER"
+  [ -z "$CHANGED" ] || echo "Removed Antigravity's bot hook from $profile"
+  if [ -f "$AGY_ENV" ]; then
+    rm -f "$AGY_ENV"
+    echo "Removed $AGY_ENV"
+  fi
+  echo "Antigravity sessions started from now on use your own identity everywhere."
+}
+
+# Prints a JSON array of owner names in antigravity.env whose value points at $GITCONFIG.
+antigravity_wired_owners() {
+  if [ ! -f "$AGY_ENV" ]; then
+    echo '[]'
+    return 0
+  fi
+  local line idx key val keys="" vals=""
+  while IFS= read -r line; do
+    case $line in
+      "export GIT_CONFIG_KEY_"*"='includeIf.hasconfig:remote.*.url:https://github.com/"*"/**.path'")
+        idx=${line#export GIT_CONFIG_KEY_}
+        idx=${idx%%=*}
+        key=${line#export GIT_CONFIG_KEY_*=\'includeIf.hasconfig:remote.*.url:https://github.com/}
+        key=${key%/**.path\'}
+        keys="$keys$idx"$'\t'"$key"$'\n'
+        ;;
+      "export GIT_CONFIG_VALUE_"*"='"*"'")
+        idx=${line#export GIT_CONFIG_VALUE_}
+        idx=${idx%%=*}
+        val=${line#*=}
+        val=${val#\'}
+        val=${val%\'}
+        vals="$vals$idx"$'\t'"$val"$'\n'
+        ;;
+    esac
+  done <"$AGY_ENV"
+  jq -n --arg keys "$keys" --arg vals "$vals" --arg gitconfig "$GITCONFIG" '
+    def parse($text):
+      [($text | split("\n")[] | select(. != "") | split("\t") | {key: .[0], value: .[1]})]
+      | from_entries;
+    (parse($keys)) as $k
+    | (parse($vals)) as $v
+    | [$k | to_entries[] | select($v[.key] == $gitconfig) | .value]
+  '
+}
+
 # Rewrites profile $1: drops the lines holding any of the remaining arguments, then
-# appends the shim line when ADD_SHIM_LINE is set.
+# appends APPEND_LINE (or profile_line when ADD_SHIM_LINE is set).
 rewrite_profile() {
-  local file=$1 new="$SCRATCH/profile" pattern
+  local file=$1 new="$SCRATCH/profile" pattern add_line=${APPEND_LINE:-}
   shift
   CHANGED=""
+  if [ -z "$add_line" ] && [ -n "${ADD_SHIM_LINE:-}" ]; then
+    add_line=$(profile_line)
+  fi
+  ADD_SHIM_LINE=""
+  APPEND_LINE=""
   : >"$new" || die "couldn't write in the temporary folder"
   if [ -f "$file" ]; then
     cat "$file" >"$new" || die "couldn't read $file"
@@ -126,10 +293,10 @@ rewrite_profile() {
       mv "$new.next" "$new" || die "couldn't write in the temporary folder"
     done
   fi
-  if [ -n "${ADD_SHIM_LINE:-}" ]; then
+  if [ -n "$add_line" ]; then
     # A last line without a newline would swallow the line added here.
     [ ! -s "$new" ] || [ -z "$(tail -c 1 "$new")" ] || echo >>"$new"
-    profile_line >>"$new"
+    printf '%s\n' "$add_line" >>"$new"
   fi
   if [ ! -f "$file" ] && [ ! -s "$new" ]; then
     return 0

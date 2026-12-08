@@ -19,7 +19,9 @@ date means all four:
 A repository records the steps it has reviewed in
 `.github/solo-developer-toolkit.json`. `upgrade-check`, in
 `${CLAUDE_PLUGIN_ROOT}/scripts/`, reads that record and lists the steps it
-doesn't name.
+doesn't name. Where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to
+this plugin's root folder (two folders above this `SKILL.md`) for every
+command and reference in this skill.
 
 **PAUSE** means ask the stated question and end the turn. Wait for the user's
 answer before continuing.

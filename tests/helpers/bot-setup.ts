@@ -7,6 +7,7 @@ import type { RunResult, Sandbox } from './sandbox.ts'
 
 export const BOT_SETUP = join(SCRIPTS, 'bot-setup')
 export const MARKER = '# solo-developer-toolkit'
+export const AGY_MARKER = '# solo-developer-toolkit-antigravity'
 export const CONFIGURE = ['configure', '--slug', BOT.slug, '--app-id', BOT.appId, '--owner', 'acme']
 
 export function botSetup(
@@ -35,6 +36,14 @@ export function writeSettings(sandbox: Sandbox, value: unknown): void {
 
 export function profilePath(sandbox: Sandbox): string {
   return join(sandbox.home, '.zshrc')
+}
+
+export function zshenvPath(sandbox: Sandbox): string {
+  return join(sandbox.home, '.zshenv')
+}
+
+export function antigravityEnvPath(sandbox: Sandbox): string {
+  return join(configDir(sandbox), 'antigravity.env')
 }
 
 /** The git config key that includes bot.gitconfig in repositories of one owner. */

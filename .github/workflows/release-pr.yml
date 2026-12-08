@@ -32,6 +32,6 @@ jobs:
           version-command: jq -r .version plugin/.claude-plugin/plugin.json
           # perl keeps the file's formatting, which jq would rewrite.
           bump-command: |
-            perl -pi -e 's/("version": ")[^"]+/$1$ENV{VERSION}/' plugin/.claude-plugin/plugin.json
+            perl -pi -e 's/("version": ")[^"]+/$1$ENV{VERSION}/' plugin/.claude-plugin/plugin.json plugin/.antigravity-plugin/plugin.json
           token: ${{ secrets.RELEASE_PR_TOKEN }}
           commit-message: "chore: bump the version to {version}"

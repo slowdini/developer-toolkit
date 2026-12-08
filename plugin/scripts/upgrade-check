@@ -20,6 +20,10 @@ SDT_PROGRAM="upgrade-check"
 
 PLUGIN_ROOT="$(cd "$HERE/.." && pwd)"
 MANIFEST="$PLUGIN_ROOT/.claude-plugin/plugin.json"
+if { [ -n "${ANTIGRAVITY_AGENT:-}" ] && [ -f "$PLUGIN_ROOT/.antigravity-plugin/plugin.json" ]; } \
+  || [ ! -f "$MANIFEST" ]; then
+  MANIFEST="$PLUGIN_ROOT/.antigravity-plugin/plugin.json"
+fi
 RECORD=.github/solo-developer-toolkit.json
 # The branch the upgrade pull request comes from, so that a second run finds the first.
 UPGRADE_BRANCH="toolkit-upgrade"
@@ -88,6 +92,7 @@ default=$(printf '%s' "$repo_json" | jq -r '.default_branch // empty')
 
 # --- The toolkit's latest release ---
 latest=""
+toolkit=""
 toolkit_url=$(jq -r '.repository | strings' "$MANIFEST" 2>/dev/null) || toolkit_url=""
 if toolkit=$(github_repo "$toolkit_url"); then
   answer=$(get "repos/$toolkit/releases/latest")
@@ -96,6 +101,12 @@ if toolkit=$(github_repo "$toolkit_url"); then
       || latest=""
     semver "$latest" || latest=""
   fi
+fi
+
+if [ -n "${ANTIGRAVITY_AGENT:-}" ]; then
+  update_fix="manual: agy plugin install https://github.com/${toolkit:-slowdini/solo-developer-toolkit}/tree/main/plugin, then start a new session"
+else
+  update_fix="manual: claude plugin update solo-developer-toolkit@solo-developer-toolkit, then start a new session"
 fi
 
 # --- The steps the repository has reviewed ---
@@ -119,7 +130,7 @@ open_pr=$(printf '%s' "$pulls" | jq -c '
 steps=$(plugin_steps | jq -s -c '.')
 
 jq -n --arg repo "$repo" --arg default "$default" --arg record "$RECORD" \
-  --arg installed "$installed" --arg latest "$latest" \
+  --arg installed "$installed" --arg latest "$latest" --arg update_fix "$update_fix" \
   --argjson recorded "$recorded" --argjson reviewed "$reviewed" \
   --argjson steps "$steps" --argjson open_pr "$open_pr" \
   '$ARGS.named' | jq -f "$HERE/lib/upgrade-check.jq"

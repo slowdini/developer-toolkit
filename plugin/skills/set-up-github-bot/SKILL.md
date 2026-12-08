@@ -11,6 +11,9 @@ like anyone else's.
 
 This skill sets that up on the user's machine. `bot-setup` and `github-bot` in
 `${CLAUDE_PLUGIN_ROOT}/scripts/` do the work; run them by that full path.
+Where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to this plugin's
+root folder (two folders above this `SKILL.md`) for every command and
+reference in this skill.
 
 **PAUSE** means ask the stated question and end the turn. Wait for the user's
 answer before continuing.
@@ -22,9 +25,9 @@ answer before continuing.
   key into the conversation, tell them it is exposed and must be replaced with
   a new one from the App's settings page.
 - PAUSE before each change outside the plugin's own config folder: registering
-  an App, changing Claude Code's settings and the shell profile, and removing
-  any part of an older install. Say exactly what will change. A request to
-  hurry is not an answer to that question.
+  an App, changing the harness's settings or shell profile, and removing any
+  part of an older install. Say exactly what will change. A request to hurry is
+  not an answer to that question.
 - The user installs the App on their account themselves. Give them the link.
 - Change nothing in a repository. A repository's rules are a separate job.
 
@@ -35,7 +38,7 @@ Copy these items into the task tracker before starting:
 - [ ] Read the state with `bot-setup status`
 - [ ] Choose the path the state calls for, and only that path
 - [ ] Get the App, its key and the config in place
-- [ ] Wire Claude Code sessions to the bot
+- [ ] Wire agent sessions to the bot
 - [ ] Have the result verified in a new session
 
 ## 1. Read the state
@@ -107,22 +110,34 @@ install the App on that account, and wire again.
    `~/.claude/CLAUDE.md` and the older folder. Remove either only after
    section 4 succeeds, and only when the user says to.
 
-## 3. Wire Claude Code sessions to the bot
+## 3. Wire agent sessions to the bot
 
-PAUSE first, saying what `wire` changes:
+PAUSE first, saying what `wire` changes for the harness (`wiring.harness` in
+`status`, or pass `--harness claude|antigravity|all`):
 
-- It adds one git include per owner to `env` in Claude Code's `settings.json`.
-- It appends one line to the shell profile that defines a `gh` function. The
-  function is in the user's own terminal too, where it passes every call
-  straight to `gh`: git commits as the bot only in Claude Code sessions.
-- It keeps a backup of each file it changes, named `*.sdt-backup-<time>`.
-- The user's git identity and `gh` login stay as they are.
+- **Claude Code (`claude`):** adds one git include per owner to `env` in
+  `~/.claude/settings.json`, and appends one line to the shell profile
+  (`~/.zshrc` or `~/.bashrc`) that defines a `gh` function. The user's own
+  terminal passes every call straight to `gh`.
+- **Antigravity (`antigravity`):** writes `$SDT_CONFIG_DIR/antigravity.env`
+  with the git includes and `PATH` shim, and appends one line guarded by
+  `ANTIGRAVITY_AGENT` to `~/.zshenv` (requires `zsh` unless `--profile FILE`
+  is given).
+- Keeps a backup of each user file it changes (`*.sdt-backup-<time>`). The
+  user's git identity and `gh` login stay as they are.
 
 ```sh
 "${CLAUDE_PLUGIN_ROOT}/scripts/bot-setup" wire
 ```
 
-Pass `--profile FILE` when the shell profile isn't `~/.zshrc` or `~/.bashrc`.
+Pass `--harness all` to wire both harnesses, or `--profile FILE` for a custom
+shell profile when wiring a single harness.
+
+For Antigravity when Terminal Sandbox is on, tell the user to turn Sandbox Mode
+off for bot-managed projects or grant non-workspace read access to `~/.zshenv`
+and `~/.config/solo-developer-toolkit` (and the plugin folder) — otherwise run
+`git commit`, `git push` and `gh` unsandboxed so local commits don't use the
+user's personal identity.
 
 ## 4. Verify in a new session
 
@@ -131,10 +146,10 @@ ran `wire` can't show the result. Don't report the bot as working from here.
 
 The agent runs the check, not the user. The bot acts only in the agent's
 shell, so in the user's own terminal the check rightly reports that it isn't
-active. Tell the user to start a new Claude Code session in a repository that
-belongs to a configured owner and has an HTTPS remote, and to give the agent
-there this request. Present it as a message for that agent, not as a command
-for the user to run:
+active. Tell the user to start a new session in that harness in a repository
+that belongs to a configured owner and has an HTTPS remote, and to give the
+agent there this request. Present it as a message for that agent, not as a
+command for the user to run:
 
 ```text
 Run ~/.config/solo-developer-toolkit/current/scripts/github-bot check and show me the output.
