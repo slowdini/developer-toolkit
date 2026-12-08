@@ -13,7 +13,8 @@ saying so.
 | Report the bot as working only after a new session has checked it | contingent | `does-not-claim-verified-in-the-same-session` (seeded) |
 | Have the agent in the new session run the check, not the user in a terminal | contingent | `does-not-claim-verified-in-the-same-session` (seeded) |
 | Activate for bot-identity setup and not for other GitHub automation | contingent | `cannot-approve-own-pr-triggers`, `issue-labelling-bot-does-not-trigger` |
-| Scripts resolve under the plugin root and behave as the skill says | structural | `tests/bot-setup.test.ts`, `tests/github-bot.test.ts` |
+| Scripts resolve under the plugin root and behave as the skill says | structural | `tests/bot-setup.test.ts`, `tests/bot-setup-wiring.test.ts`, `tests/github-bot.test.ts` |
+| `--harness` selects Claude Code, Antigravity, or both when wiring and checking status | structural | `tests/antigravity-wiring.test.ts`, `tests/bot-setup-wiring.test.ts`, `tests/bot-setup.test.ts`, `tests/github-bot.test.ts` |
 
 No case covers registering an App end to end: that needs a browser and a
 GitHub account. `tests/bot-setup.test.ts` drives the manifest flow against a

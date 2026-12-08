@@ -8,5 +8,18 @@
   "homepage": "https://github.com/slowdini/solo-developer-toolkit",
   "repository": "https://github.com/slowdini/solo-developer-toolkit",
   "license": "MIT",
-  "keywords": ["github", "pull-requests", "releases", "github-app", "solo-developer"]
+  "keywords": ["github", "pull-requests", "releases", "github-app", "solo-developer"],
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/session-start\""
+          }
+        ]
+      }
+    ]
+  }
 }

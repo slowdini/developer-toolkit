@@ -131,10 +131,12 @@ why_not_bot() {
     fix="git remote set-url origin https://github.com/$configured/${repo#*/}.git"
     case $url in
       "https://github.com/$configured/"*)
-        if [ -z "${CLAUDECODE:-}" ]; then
-          echo "Wiring:    this shell isn't a Claude Code session, and the bot acts only in the agent's shell. In a session, ask the agent to run this check."
-        else
+        if [ -n "${ANTIGRAVITY_AGENT:-}" ]; then
+          echo "Wiring:    this session doesn't include the bot's git config. Start a new Antigravity session; if that changes nothing, run: bot-setup wire --harness antigravity"
+        elif [ -n "${CLAUDECODE:-}" ]; then
           echo "Wiring:    this session doesn't include the bot's git config. Start a new Claude Code session; if that changes nothing, run: bot-setup wire"
+        else
+          echo "Wiring:    this shell isn't a Claude Code or Antigravity session, and the bot acts only in the agent's shell. In a session, ask the agent to run this check."
         fi
         ;;
       https://github.com/*)
@@ -212,6 +214,8 @@ gh_line() {
   dir=$(cd "$(dirname "$first")" 2>/dev/null && pwd -P) || dir=""
   if [ "${dir##*/}" = shims ] && [ -e "$dir/../github-bot" ]; then
     echo "gh:        through the shim, as ${APP_SLUG}[bot]"
+  elif [ -n "${ANTIGRAVITY_AGENT:-}" ]; then
+    echo "gh:        this shell runs $first without the bot's wrapper, so gh calls go out as you. Run bot-setup wire --harness antigravity, then start a new Antigravity session."
   else
     echo "gh:        this shell runs $first without the bot's wrapper, so gh calls go out as you. Run bot-setup wire, then start a new Claude Code session."
   fi

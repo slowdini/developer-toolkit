@@ -1,6 +1,6 @@
 # Turns what upgrade-check read into its report.
 #
-# Input: {repo, default, record, installed, latest, recorded, reviewed, steps, open_pr}.
+# Input: {repo, default, record, installed, latest, update_fix, recorded, reviewed, steps, open_pr}.
 # `latest` is "" when the toolkit's latest release couldn't be read. `recorded` is true,
 # false where the repository has no record, and null when the record couldn't be read.
 # `steps` is every step the plugin has, and `reviewed` the ids in the record.
@@ -33,7 +33,7 @@ def numbers: split(".") | map(tonumber);
          elif $in.installed == $in.latest then "The plugin is at \($in.installed), the latest release."
          elif ($in.installed | numbers) > ($in.latest | numbers) then "The plugin is at \($in.installed), ahead of the latest release, \($in.latest)."
          else "The plugin is at \($in.installed) and the latest release is \($in.latest), so the steps listed here may not be all of them." end);
-        "manual: claude plugin update solo-developer-toolkit@solo-developer-toolkit, then start a new session"),
+        $in.update_fix),
       finding("upgrade-steps";
         (if $in.recorded == null then null else $count == 0 end);
         (if $in.recorded == null then "Not checked: `\($in.record)` couldn't be read on `\($in.default)`."

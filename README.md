@@ -1,6 +1,6 @@
 # Solo developer toolkit
 
-A Claude Code plugin for one developer working with an agent on GitHub repositories. The agent opens pull requests as a GitHub App bot, you approve them, and a release is a pull request from `dev` into `main`.
+A plugin for Claude Code and Antigravity for one developer working with an agent on GitHub repositories. The agent opens pull requests as a GitHub App bot, you approve them, and a release is a pull request from `dev` into `main`.
 
 ## What it does
 
@@ -18,6 +18,8 @@ A Claude Code plugin for one developer working with an agent on GitHub repositor
 
 ## Install
 
+**Claude Code:**
+
 ```bash
 claude plugin marketplace add slowdini/solo-developer-toolkit
 ```
@@ -26,13 +28,19 @@ claude plugin marketplace add slowdini/solo-developer-toolkit
 claude plugin install solo-developer-toolkit@solo-developer-toolkit
 ```
 
+**Antigravity:**
+
+```bash
+agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugin
+```
+
 Installs follow the `main` branch, which only changes with a release.
 
 ## Getting started
 
-Each step is a skill. Ask for it in your own words, or name it, as in `/solo-developer-toolkit:set-up-github-bot`.
+Each step is a skill. Ask for it in your own words, or name it — as `/solo-developer-toolkit:set-up-github-bot` in Claude Code, or by skill name (`set-up-github-bot`) in Antigravity.
 
-1. **Set up the bot, once per machine.** `set-up-github-bot` registers a GitHub App or adopts one you already have, stores its key, and wires Claude Code sessions so that git and `gh` act as the bot in your repositories.
+1. **Set up the bot, once per machine.** `set-up-github-bot` registers a GitHub App or adopts one you already have, stores its key, and wires agent sessions (`--harness claude|antigravity|all`) so that git and `gh` act as the bot in your repositories.
 2. **Set up each repository.** `set-up-repo` audits the repository and applies what you pick. Nothing changes before you have seen what would. It has three layers, and each can be taken alone:
    - the pull request flow: one required approval, a required check, auto-merge
    - the release flow: `dev` as the default branch, the three workflows, rules for `main`
@@ -56,8 +64,16 @@ The skills call programs in [`plugin/scripts/`](plugin/scripts), which do the wo
 
 ## Upgrading
 
+**Claude Code:**
+
 ```bash
 claude plugin update solo-developer-toolkit@solo-developer-toolkit
+```
+
+**Antigravity:**
+
+```bash
+agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugin
 ```
 
 The update takes effect in a new session. A release reaches a repository in four ways:
@@ -131,7 +147,11 @@ A repository calls them at the major version tag:
 - **The release workflow needs a token you create.** It is a fine-grained personal access token, stored as the `RELEASE_PR_TOKEN` secret. It expires, and the audit warns two weeks before.
 - **The bot can't start or rerun a workflow.** `create-release-pr` starts the release workflow as you, and a rerun is yours to do.
 - **A stacked pull request costs a round trip.** When a pull request is built on another one's branch and that one merges, GitHub stops counting approvals on the later one until the bot pushes to it again. `address-pr-feedback` does that push. Don't use the Update branch button yourself: the approval has to come from someone other than the last person to push.
-- **Evaluation is partial.** `create-release-pr` was measured against the skill it replaces, and `upgrade-toolkit` against no skill. `open-pr` and two cases of `address-pr-feedback` were measured against their versions without the watch, and never against no skill. The other skills' eval suites are drafts. Each skill's `evals/COVERAGE.md` says what was measured.
+- **Evaluation is partial.** `create-release-pr` was measured against the skill it replaces, and `upgrade-toolkit` against no skill. `open-pr` and two cases of `address-pr-feedback` were measured against their versions without the watch, and never against no skill. The other skills' eval suites are drafts. All `eval-magic` behavioral measurements run on Claude Code rather than Antigravity. Each skill's `evals/COVERAGE.md` says what was measured.
+- **Antigravity differences.**
+  - **Terminal Sandbox:** When Antigravity's Terminal Sandbox is enabled, Seatbelt blocks `~/.zshenv` and `~/.config/solo-developer-toolkit`, so a sandboxed `git commit` falls back to your personal `~/.gitconfig` identity. Turn Sandbox Mode off for bot-managed projects, grant non-workspace read access to `~/.zshenv` and `~/.config/solo-developer-toolkit`, or run `git commit`, `git push` and `gh` unsandboxed.
+  - **Shell support:** Antigravity executes non-interactive shells, which `zsh` (macOS default) wires automatically through `~/.zshenv`. `bash` login shells require passing `--profile` to `bot-setup wire --harness antigravity` and configuring `BASH_ENV` manually.
+  - **Skill invocation:** Antigravity loads skills by description or bare skill name rather than `/solo-developer-toolkit:<skill>` slash commands.
 
 ## Development
 
@@ -143,7 +163,7 @@ bun install
 bun run check
 ```
 
-`bun run check` needs `shellcheck`, `actionlint`, `claude` and `eval-magic` on your `PATH`. Open pull requests against `dev`, the default branch. [AGENTS.md](AGENTS.md) has the conventions and [RELEASE.md](RELEASE.md) has how a release is cut.
+`bun run check` needs `shellcheck`, `actionlint`, `claude` and `eval-magic` on your `PATH`, and also runs `agy plugin validate --strict plugin` when `agy` is on `PATH`. Open pull requests against `dev`, the default branch. [AGENTS.md](AGENTS.md) has the conventions and [RELEASE.md](RELEASE.md) has how a release is cut.
 
 ## License
 

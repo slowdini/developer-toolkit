@@ -4,7 +4,7 @@ Work merges into `dev`, the default branch. It reaches users when a release merg
 
 ## How it works
 
-- **The version lives in `plugin/.claude-plugin/plugin.json`.** Every release raises it. The **Release guard** check fails a pull request into `main` whose version isn't newer than the latest `v*` tag.
+- **The version lives in `plugin/.claude-plugin/plugin.json` and `plugin/.antigravity-plugin/plugin.json`.** Every release raises both. The **Release guard** check fails a pull request into `main` whose version isn't newer than the latest `v*` tag.
 - **A merge into `main` is the release.** `.github/workflows/release.yml` tags the merge commit `vX.Y.Z` and publishes a GitHub release.
 - **The major version tag moves with each release.** Other repositories call the actions as `slowdini/solo-developer-toolkit/actions/NAME@v0`, so a release reaches them at once.
 
@@ -18,7 +18,7 @@ A change to `plugin/baseline/` breaks nobody, since repositories copy those file
 
 ## Cutting a release
 
-In a Claude Code session with the plugin, ask for a release: the `create-release-pr` skill does steps 1 and 2 and stops for you at each decision. By hand:
+In a Claude Code or Antigravity session with the plugin, ask for a release: the `create-release-pr` skill does steps 1 and 2 and stops for you at each decision. By hand:
 
 1. Run the **Release PR** workflow with the new version, either from the Actions tab or from a shell:
 
@@ -43,7 +43,7 @@ Afterwards, `plugin/scripts/release-check` reports whether each of those steps h
 To ship a fix without releasing everything on `dev`:
 
 1. Branch `hotfix/<name>` from `main`.
-2. Make the fix and raise the version in `plugin/.claude-plugin/plugin.json` in the same branch.
+2. Make the fix and raise the version in both `plugin/.claude-plugin/plugin.json` and `plugin/.antigravity-plugin/plugin.json` in the same branch.
 3. Open a pull request into `main` and merge it. The release is tagged as usual.
 4. Merge `main` into `dev`, so `dev` has the fix and the new version.
 

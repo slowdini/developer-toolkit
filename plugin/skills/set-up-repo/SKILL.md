@@ -13,7 +13,10 @@ approval isn't given to failing code.
 This skill compares a repository with that baseline and applies what the user
 picks. The baseline also covers security settings and, for a repository that
 wants it, releases through a `dev` to `main` pull request. Two programs in
-`${CLAUDE_PLUGIN_ROOT}/scripts/` do the work; run them by that full path:
+`${CLAUDE_PLUGIN_ROOT}/scripts/` do the work; run them by that full path
+(where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to this plugin's
+root folder, two folders above this `SKILL.md`, for every command and
+reference in this skill):
 
 - `repo-audit` reads the repository and prints findings.
 - `repo-apply` changes one piece of it.

@@ -1,0 +1,10 @@
+{
+  "solo-developer-toolkit": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "./hooks/session-start --harness antigravity"
+      }
+    ]
+  }
+}
