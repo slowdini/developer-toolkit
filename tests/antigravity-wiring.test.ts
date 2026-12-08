@@ -28,6 +28,9 @@ import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
 
 const GITHUB_BOT = join(SCRIPTS, 'github-bot')
 
+// sandbox.ts looks programs up only in its stub dir and these system dirs; ubuntu-latest has no zsh.
+const ZSH_AVAILABLE = ['/usr/bin/zsh', '/bin/zsh'].some((candidate) => existsSync(candidate))
+
 let sandbox: Sandbox
 
 beforeEach(() => {
@@ -75,7 +78,7 @@ describe('antigravity wire and unwire', () => {
     expect(backups(sandbox.home, '.zshenv').length).toBe(1)
   })
 
-  test('real non-interactive zsh uses bot identity and gh shim only when ANTIGRAVITY_AGENT is set', async () => {
+  async function expectBotOnlyUnderAntigravity(command: () => string[]): Promise<void> {
     setUpBot(sandbox)
     await botSetup(sandbox, [
       'configure',
@@ -93,7 +96,7 @@ describe('antigravity wire and unwire', () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell stub inspects GH_TOKEN
     sandbox.stub('gh', 'echo "gh_token=${GH_TOKEN:-none}"')
 
-    const agyResult = await sandbox.run(['zsh', '-c', 'git config user.email && gh pr list'], {
+    const agyResult = await sandbox.run(command(), {
       cwd: repo,
       env: { ZDOTDIR: sandbox.home, ANTIGRAVITY_AGENT: '1' },
     })
@@ -103,14 +106,33 @@ describe('antigravity wire and unwire', () => {
       '999+test-bot[bot]@users.noreply.github.com\ngh_token=ghs_testtoken\n',
     )
 
-    const userResult = await sandbox.run(['zsh', '-c', 'git config user.email && gh pr list'], {
+    const userResult = await sandbox.run(command(), {
       cwd: repo,
       env: { ZDOTDIR: sandbox.home, GH_TOKEN: 'user-token' },
     })
     expect(userResult.stderr).toBe('')
     expect(userResult.code).toBe(0)
     expect(userResult.stdout).toBe('human@example.com\ngh_token=user-token\n')
+  }
+
+  test('a POSIX shell sourcing .zshenv uses bot identity and gh shim only when ANTIGRAVITY_AGENT is set', async () => {
+    await expectBotOnlyUnderAntigravity(() => [
+      'bash',
+      '-c',
+      `. '${zshenvPath(sandbox)}' && git config user.email && gh pr list`,
+    ])
   })
+
+  test.skipIf(!ZSH_AVAILABLE)(
+    'real non-interactive zsh uses bot identity and gh shim only when ANTIGRAVITY_AGENT is set',
+    async () => {
+      await expectBotOnlyUnderAntigravity(() => [
+        'zsh',
+        '-c',
+        'git config user.email && gh pr list',
+      ])
+    },
+  )
 
   test('unwire --harness antigravity removes the .zshenv line and antigravity.env, leaving untouched .zshenv alone', async () => {
     writeFileSync(zshenvPath(sandbox), 'export ZSH_TEST=1')
