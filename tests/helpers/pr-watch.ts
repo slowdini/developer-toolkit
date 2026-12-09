@@ -19,7 +19,6 @@ export interface Report {
   review_decision: string
   merge_state: string
   auto_merge: boolean
-  reviews_through: string | null
   comments_through: string | null
   review: { author: string; submitted_at: string } | null
   comments: Array<{ author: string; is_bot: boolean; at: string }> | null

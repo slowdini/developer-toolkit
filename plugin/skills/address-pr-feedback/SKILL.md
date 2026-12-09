@@ -219,15 +219,15 @@ nor an escalation, go back to the branch the session was on and watch:
 "${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --after TIMESTAMP NUMBER
 ```
 
-`TIMESTAMP` is the `reviews_through` that the watch printed when it sent you
+`TIMESTAMP` is the `comments_through` that the watch printed when it sent you
 here. Leave `--after` out when no watch did, or when it printed none. Run it
 as a background command, where the harness has one that continues the session
 when the command exits.
 
-`changes-requested`, `checks-failed`, `conflict` and `behind` start this skill
-again. `approved`, `merged`, `closed` and `timeout` end the flow with a
-report. `solo-developer-toolkit:open-pr` section 6 has what to say for each,
-and what to do when an event repeats or the user says to leave one.
+`changes-requested`, `commented`, `checks-failed`, `conflict` and `behind`
+start this skill again. `approved`, `merged`, `closed` and `timeout` end the
+flow with a report. `solo-developer-toolkit:open-pr` section 6 has what to say
+for each, and what to do when an event repeats or the user says to leave one.
 
 ## The escalation bar
 
@@ -260,7 +260,7 @@ the base again. Make **at most two passes** through sections 3 to 6 for one
 review or one failure. A `checks-failed` or `conflict` that the watch reports
 on a commit you pushed is the second pass, not a new start. When it happens
 again after that, escalate instead of pushing a third time. A new
-`changes-requested` starts the count again.
+`changes-requested` or `commented` starts the count again.
 
 ```mermaid
 flowchart TD
@@ -272,7 +272,7 @@ flowchart TD
     waits -->|no| watch[Watch again]
     watch --> event{What the watch reports}
     event -->|"approved, merged, closed, timeout"| done([Report and stop])
-    event -->|changes requested| sync
+    event -->|"changes requested, a comment"| sync
     event -->|failure or conflict on your own push| second{Second pass done?}
     second -->|no| checks
     second -->|yes| escalate([Escalate, and push nothing more])

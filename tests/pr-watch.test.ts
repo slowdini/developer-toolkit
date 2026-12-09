@@ -146,7 +146,6 @@ describe('pr-watch', () => {
         review_decision: 'CHANGES_REQUESTED',
         merge_state: 'BLOCKED',
         auto_merge: true,
-        reviews_through: at(5),
         comments_through: at(5),
         review: { author: OWNER_LOGIN, submitted_at: at(5) },
         comments: null,
@@ -165,7 +164,7 @@ describe('pr-watch', () => {
       expect(result.auto_merge).toBe(false)
       expect(result.is_draft).toBe(true)
       expect(result.review).toBeNull()
-      expect(result.reviews_through).toBeNull()
+      expect(result.comments_through).toBeNull()
     })
   })
 
@@ -241,10 +240,8 @@ describe('pr-watch', () => {
     test('--ignore takes commented', async () => {
       const commented = pullRequest({ comments: [comment(6, 'colleague')] })
 
-      expect(await atOnce(sandbox, commented, '--comments')).toBe('commented')
-      expect(await atOnce(sandbox, commented, '--comments', '--ignore', 'commented')).toBe(
-        'timeout',
-      )
+      expect(await atOnce(sandbox, commented)).toBe('commented')
+      expect(await atOnce(sandbox, commented, '--ignore', 'commented')).toBe('timeout')
     })
 
     test('--ignore can be given more than once', async () => {

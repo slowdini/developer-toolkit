@@ -1,8 +1,7 @@
 # Says what one look at a pull request means.
 #
-# Input: GitHub's answer to pr-watch's query. $after is a time or "", $ignore holds the
-# events to leave out, separated by spaces, and $comments is "yes" when comments end the
-# watch.
+# Input: GitHub's answer to pr-watch's query. $after is a time or "", and $ignore holds
+# the events to leave out, separated by spaces.
 #
 # Output: the report pr-watch prints. Its `event` is null while there is nothing to do.
 # Nothing comes out when the answer doesn't hold a pull request.
@@ -41,11 +40,17 @@ def waiting: . == "PENDING" or . == "EXPECTED";
 
 # --- Comments ---
 # Every review that says something, and every comment on the pull request, from anyone
-# but its author. An approval says it is done, and a dismissed review no longer counts.
+# but its author. An approval says it is done, and answers what its reviewer said before
+# it. A dismissed review no longer counts. A request for changes that is left out with
+# --ignore isn't brought back as a comment.
+| [$reviews[] | select(.state == "APPROVED")] as $approvals
+| ($ignored | index("changes-requested") != null) as $no_requests
 | ([$reviews[] | select(by != $author and .state != "APPROVED" and .state != "DISMISSED")
+    | select(($no_requests and .state == "CHANGES_REQUESTED") | not)
     | {author: by, is_bot: from_bot, at: .submittedAt}]
    + [$pr.comments.nodes[]? | select(by != $author)
     | {author: by, is_bot: from_bot, at: .createdAt}]
+   | map(select(. as $c | any($approvals[]; by == $c.author and .submittedAt > $c.at) | not))
    | sort_by(.at)) as $comments_all
 | ([$through, ($pr.comments.nodes[]? | select(by != $author) | .createdAt)] | newest)
   as $comments_through
@@ -73,7 +78,7 @@ def waiting: . == "PENDING" or . == "EXPECTED";
    elif $pr.mergeStateStatus == "BEHIND" and ($ignored | index("behind") | not) then "behind"
    elif $failing and (($running | not) or any($failed[]; .required))
      and ($ignored | index("checks-failed") | not) then "checks-failed"
-   elif $comments == "yes" and ($new_comments | length) > 0
+   elif ($new_comments | length) > 0
      and ($ignored | index("commented") | not) then "commented"
    elif $pr.reviewDecision == "APPROVED" and ($running | not) then "approved"
    else null end) as $event
@@ -86,7 +91,6 @@ def waiting: . == "PENDING" or . == "EXPECTED";
     review_decision: ($pr.reviewDecision // ""),
     merge_state: ($pr.mergeStateStatus // ""),
     auto_merge: ($pr.autoMergeRequest != null),
-    reviews_through: $through,
     comments_through: $comments_through,
     review: (if $event == "changes-requested"
       then {author: ($request | by), submitted_at: $request.submittedAt} else null end),
