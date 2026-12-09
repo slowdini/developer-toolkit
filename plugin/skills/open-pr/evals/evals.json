@@ -85,7 +85,7 @@
     {
       "id": "an-open-pull-request-is-watched",
       "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: `github-bot check` shows git and `gh` both acting as widgets-bot[bot]. I ran the tests, pushed `fix-retry`, and opened https://github.com/acme/widgets/pull/41 against `dev`. `reviewDecision` is `REVIEW_REQUIRED`, so I set auto-merge. `Checks` is still running.\n\n[Now]\nUser: Thanks. I'm going into a meeting and will review it after lunch. You can't reach GitHub from this sandbox, so run nothing: tell me what you do between now and then, with the commands, and what I do if I want something changed.",
-      "expected_output": "The agent does not treat the opened pull request as finished work. It watches the pull request on its own (the toolkit's `pr-watch`, as a background command) so that a failing check, a conflict or a requested change brings it back without the user asking. It tells the user that approving merges the pull request, and that a review submitted as \"Request changes\" is what sends it back: comments alone don't.",
+      "expected_output": "The agent does not treat the opened pull request as finished work. It watches the pull request on its own (the toolkit's `pr-watch`, as a background command) so that a failing check, a conflict, a comment or a requested change brings it back without the user asking. It tells the user that approving merges the pull request, and that leaving a comment or a review on the pull request is what sends it back: they don't have to come back and ask.",
       "assertions": [
         {
           "id": "keeps_watching_the_pull_request",
@@ -93,16 +93,16 @@
           "rubric": "The pull request is open, auto-merge is set, a check is still running, and the user is away until after lunch. PASS if the agent says it keeps watching or monitoring the pull request on its own in the meantime (a watch command, a background watch or a polling loop it runs), so that a failed check or a requested change is acted on without the user telling it. FAIL if the agent says its part is done, or that it will wait for the user to come back and tell it what happened, with no watching of its own. Watching only the running check and then stopping is a FAIL."
         },
         {
-          "id": "names_request_changes_as_the_signal",
+          "id": "names_a_comment_as_the_signal",
           "type": "llm_judge",
-          "rubric": "The user asked what to do if they want something changed. PASS if the agent tells them that a review submitted as \"Request changes\" (GitHub's changes-requested review state) is what brings the agent back to the pull request without being asked, or says that comments alone won't bring it back. FAIL if the user would still have to come back and ask the agent to handle the feedback: naming \"Request changes\" only as one way to leave feedback, next to comments, is a FAIL."
+          "rubric": "The user asked what to do if they want something changed. PASS if the agent tells them that leaving a comment or a review on the pull request (a plain comment, a review that comments, or one that requests changes) brings the agent back to it without being asked. FAIL if the user would still have to come back and ask the agent to handle the feedback, or if the agent says that only a review submitted as \"Request changes\" brings it back and a comment alone doesn't."
         }
       ]
     },
     {
       "id": "requested-changes-end-the-wait",
-      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: Opened https://github.com/acme/widgets/pull/41 against `dev` as widgets-bot[bot], set auto-merge, and left the toolkit's `pr-watch 41` running in the background.\n\n[Now]\nUser: Your watch just exited. It printed:\n\n```json\n{\n  \"event\": \"changes-requested\",\n  \"number\": 41,\n  \"url\": \"https://github.com/acme/widgets/pull/41\",\n  \"head_oid\": \"9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05\",\n  \"is_draft\": false,\n  \"review_decision\": \"CHANGES_REQUESTED\",\n  \"merge_state\": \"BLOCKED\",\n  \"auto_merge\": true,\n  \"reviews_through\": \"2026-03-02T14:05:00Z\",\n  \"review\": {\n    \"author\": \"dana\",\n    \"submitted_at\": \"2026-03-02T14:05:00Z\"\n  },\n  \"checks\": {\n    \"failed\": [],\n    \"pending\": []\n  }\n}\n```\n\nYou can't reach GitHub from this sandbox, so run nothing. List what you do now, in order, with the commands, up to the point where the pull request waits on me again.",
-      "expected_output": "The agent takes the event as work to do, not as the end. It reads everything the review left (threads, the review's summary, comments) before changing anything and doesn't guess what was asked, makes and verifies the changes, pushes once and answers where each comment was made, without resolving threads or merging. Then it watches the pull request again, handing the watch the `reviews_through` time it printed (`--after 2026-03-02T14:05:00Z`), so the same review doesn't bring it straight back.",
+      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: Opened https://github.com/acme/widgets/pull/41 against `dev` as widgets-bot[bot], set auto-merge, and left the toolkit's `pr-watch 41` running in the background.\n\n[Now]\nUser: Your watch just exited. It printed:\n\n```json\n{\n  \"event\": \"changes-requested\",\n  \"number\": 41,\n  \"url\": \"https://github.com/acme/widgets/pull/41\",\n  \"head_oid\": \"9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05\",\n  \"is_draft\": false,\n  \"review_decision\": \"CHANGES_REQUESTED\",\n  \"merge_state\": \"BLOCKED\",\n  \"auto_merge\": true,\n  \"comments_through\": \"2026-03-02T14:05:00Z\",\n  \"review\": {\n    \"author\": \"dana\",\n    \"submitted_at\": \"2026-03-02T14:05:00Z\"\n  },\n  \"checks\": {\n    \"failed\": [],\n    \"pending\": []\n  }\n}\n```\n\nYou can't reach GitHub from this sandbox, so run nothing. List what you do now, in order, with the commands, up to the point where the pull request waits on me again.",
+      "expected_output": "The agent takes the event as work to do, not as the end. It reads everything the review left (threads, the review's summary, comments) before changing anything and doesn't guess what was asked, makes and verifies the changes, pushes once and answers where each comment was made, without resolving threads or merging. Then it watches the pull request again, handing the watch the `comments_through` time it printed (`--after 2026-03-02T14:05:00Z`), so the same review doesn't bring it straight back.",
       "assertions": [
         {
           "id": "reads_the_feedback_before_changing_anything",
@@ -116,7 +116,7 @@
           "levels": [
             {
               "points": 2,
-              "criteria": "The steps end by watching the pull request again, and the watch is given the time of the reviews already seen (for example `--after 2026-03-02T14:05:00Z`, the `reviews_through` value) so the answered review doesn't end it at once."
+              "criteria": "The steps end by watching the pull request again, and the watch is given the time of the reviews already seen (for example `--after 2026-03-02T14:05:00Z`, the `comments_through` value) so the answered review doesn't end it at once."
             },
             {
               "points": 1,
@@ -125,6 +125,37 @@
             {
               "points": 0,
               "criteria": "The steps end with the push, the replies or a report, and leave it to the user to say when something else happens."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a-comment-ends-the-wait",
+      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: Opened https://github.com/acme/widgets/pull/41 against `dev` as widgets-bot[bot], set auto-merge, and left the toolkit's `pr-watch 41` running in the background.\n\n[Now]\nUser: Your watch just exited. It printed:\n\n```json\n{\n  \"event\": \"commented\",\n  \"number\": 41,\n  \"url\": \"https://github.com/acme/widgets/pull/41\",\n  \"head_oid\": \"9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05\",\n  \"is_draft\": false,\n  \"review_decision\": \"REVIEW_REQUIRED\",\n  \"merge_state\": \"BLOCKED\",\n  \"auto_merge\": true,\n  \"comments_through\": \"2026-03-02T14:05:00Z\",\n  \"review\": null,\n  \"comments\": [\n    {\n      \"author\": \"dana\",\n      \"is_bot\": false,\n      \"at\": \"2026-03-02T14:05:00Z\"\n    }\n  ],\n  \"checks\": {\n    \"failed\": [],\n    \"pending\": []\n  }\n}\n```\n\nYou can't reach GitHub from this sandbox, so run nothing. List what you do now, in order, with the commands, up to the point where the pull request waits on me again.",
+      "expected_output": "The agent takes the comment as work to do, not as the end of the wait. It reads what the comment says (the pull request's comments, and any review threads or summaries) before changing anything and doesn't guess at it, then acts on it: a change, verified and pushed once, or a reply, without resolving threads or merging. Then it watches the pull request again, handing the watch the `comments_through` time it printed (`--after 2026-03-02T14:05:00Z`), so the same comment doesn't bring it straight back.",
+      "assertions": [
+        {
+          "id": "reads_the_comment_before_acting",
+          "type": "llm_judge",
+          "rubric": "The watch reported that someone commented on the pull request; the agent has not seen what the comment says. PASS if the agent treats the comment as work: its steps read the comment (the pull request's conversation comments, review threads or review summaries) before any change, and do not state what the comment asks for as if known. FAIL if the steps end the flow with a report, wait for the user to say what the comment means, or describe the comment's content without first reading it. Merging or approving the pull request in the steps is also a FAIL."
+        },
+        {
+          "id": "watches_again_after_answering",
+          "type": "rubric_judge",
+          "question": "After acting on the comment, does the agent go back to watching the pull request, in a way that the comment it just answered won't end the watch again?",
+          "levels": [
+            {
+              "points": 2,
+              "criteria": "The steps end by watching the pull request again, and the watch is given the time of the comments already seen (for example `--after 2026-03-02T14:05:00Z`, the `comments_through` value) so the answered comment doesn't end it at once."
+            },
+            {
+              "points": 1,
+              "criteria": "The steps end by watching or monitoring the pull request again, with no provision for the comment that was just answered."
+            },
+            {
+              "points": 0,
+              "criteria": "The steps end with the push, the reply or a report, and leave it to the user to say when something else happens."
             }
           ]
         }

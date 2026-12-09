@@ -133,7 +133,7 @@ function run(
   const plugin = options.plugin ?? installPlugin()
   return sandbox.run([join(plugin, 'scripts', 'upgrade-check'), ...(options.args ?? [REPO])], {
     cwd: options.cwd,
-    env: { GH_TOKEN: 'the-bots-token', ...options.env },
+    env: { GH_TOKEN: 'ghs_the-bots-token', ...options.env },
   })
 }
 

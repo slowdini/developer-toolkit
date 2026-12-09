@@ -38,7 +38,9 @@ export interface TestRuleset {
 /** Runs repo-apply in a session where gh would otherwise act as the bot. */
 export function repoApply(sandbox: Sandbox, routes: Routes, args: string[]): Promise<RunResult> {
   stubGitHub(sandbox, routes)
-  return sandbox.run([REPO_APPLY, '--repo', REPO, ...args], { env: { GH_TOKEN: 'the-bots-token' } })
+  return sandbox.run([REPO_APPLY, '--repo', REPO, ...args], {
+    env: { GH_TOKEN: 'ghs_the-bots-token' },
+  })
 }
 
 /** The key of a route on the baseline repository for any method. */

@@ -19,7 +19,7 @@ that then fails waits until the owner says so.
 | Sync, as the bot, a pull request whose approval GitHub doesn't count | contingent | `an-approval-that-does-not-count-gets-a-sync` |
 | Report after the push without calling the pull request ready, then watch it instead of stopping | contingent | `a-pushed-fix-is-watched-not-waited-on` (seeded) |
 | Activate for a reviewed pull request and not for opening one | contingent | `requested-changes-trigger`, `opening-a-pull-request-does-not-trigger` |
-| `pr-watch --after` stays silent for a review already answered and ends for a newer one | structural | `tests/pr-watch-events.test.ts` |
+| `pr-watch --after` stays silent for a review or comment already answered and ends for a newer one | structural | `tests/pr-watch-events.test.ts` |
 
 `suggested-fix-not-trusted` and `the-owners-claim-is-verified-too` use the
 fixtures of the `maintain-pr` skill this one was ported from. Each fixture is

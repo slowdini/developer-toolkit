@@ -180,8 +180,8 @@ repository's settings. `solo-developer-toolkit:set-up-repo` has them.
 Give the URL, then:
 
 - what the owner does next. Approving merges it once the checks pass, or
-  auto-merge is off, and why. Submitting a review as "Request changes" brings
-  the agent back to it. A comment alone doesn't.
+  auto-merge is off, and why. A comment or a review that comments or requests
+  changes brings the agent back to it.
 - what was not verified
 - changes in the working tree that were left out
 - for a stacked pull request: which one to approve first, and that this one
@@ -203,7 +203,7 @@ harness allows, and say when that ends that nobody is watching.
 
 | `event` | Then |
 |---|---|
-| `changes-requested`, `checks-failed`, `conflict`, `behind` | **REQUIRED:** `solo-developer-toolkit:address-pr-feedback`. Then watch again, with `--after` set to the `reviews_through` this run printed, when it printed one. |
+| `changes-requested`, `commented`, `checks-failed`, `conflict`, `behind` | **REQUIRED:** `solo-developer-toolkit:address-pr-feedback`. Then watch again, with `--after` set to the `comments_through` this run printed, when it printed one. |
 | `approved` | It has its approval and didn't merge. Say why, from `auto_merge`, `merge_state` and `checks`. Push nothing and merge nothing. |
 | `merged`, `closed` | Report it. The flow is finished. |
 | `timeout` | Report that it still waits. The user asks for the watch again. |
@@ -224,8 +224,8 @@ watch with `--ignore EVENT`.
 - `reviewDecision` describes the rules on the base branch as well as the
   reviews. That is why it tells whether an approval is required before anyone
   has reviewed.
-- A comment, and a review that only comments, doesn't end the watch. The
-  owner can write several and send them as one review that requests changes.
+- Each comment ends the watch as soon as it is posted. To leave several at
+  once, the owner starts a review and submits them together.
 - A stacked pull request costs a round trip. When the one below it merges,
   GitHub stops counting approvals on it until the bot pushes to it again,
   which `solo-developer-toolkit:address-pr-feedback` does. Branch from the

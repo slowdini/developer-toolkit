@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { type Answer, githubRequests, REPO } from './helpers/github.ts'
+import { type Answer, githubRequests, REPO, stubGitHub } from './helpers/github.ts'
 import {
   approvedState,
   atOnce,
@@ -12,6 +12,7 @@ import {
 import {
   at,
   check,
+  comment,
   HEAD,
   looks,
   NUMBER,
@@ -74,6 +75,24 @@ describe('pr-watch', () => {
       expect(body).not.toContain('mutation')
     })
 
+    test("keeps a GH_TOKEN that is the user's own sign-in", async () => {
+      stubGitHub(sandbox, { 'POST graphql': pullRequest({ state: 'MERGED' }) })
+      await sandbox.run([PR_WATCH, '--repo', REPO, String(NUMBER)], {
+        env: { GH_TOKEN: 'github_pat_the-users-token' },
+      })
+
+      expect(githubRequests(sandbox)[0]?.hadToken).toBe(true)
+    })
+
+    test("drops a GH_TOKEN that is a GitHub App's installation token", async () => {
+      stubGitHub(sandbox, { 'POST graphql': pullRequest({ state: 'MERGED' }) })
+      await sandbox.run([PR_WATCH, '--repo', REPO, String(NUMBER)], {
+        env: { GH_TOKEN: 'ghs_the-bots-token' },
+      })
+
+      expect(githubRequests(sandbox)[0]?.hadToken).toBe(false)
+    })
+
     test('hands the owner and the name over as text, and the number as a number', async () => {
       await watch(sandbox, pullRequest({ state: 'MERGED' }))
 
@@ -127,8 +146,9 @@ describe('pr-watch', () => {
         review_decision: 'CHANGES_REQUESTED',
         merge_state: 'BLOCKED',
         auto_merge: true,
-        reviews_through: at(5),
+        comments_through: at(5),
         review: { author: OWNER_LOGIN, submitted_at: at(5) },
+        comments: null,
         checks: {
           failed: [{ name: 'Checks', conclusion: 'FAILURE', required: true }],
           pending: ['Lint'],
@@ -144,7 +164,7 @@ describe('pr-watch', () => {
       expect(result.auto_merge).toBe(false)
       expect(result.is_draft).toBe(true)
       expect(result.review).toBeNull()
-      expect(result.reviews_through).toBeNull()
+      expect(result.comments_through).toBeNull()
     })
   })
 
@@ -215,6 +235,13 @@ describe('pr-watch', () => {
       const result = report(await watch(sandbox, failing, '--ignore', 'checks-failed'))
       expect(result.event).toBe('approved')
       expect(result.checks.failed).toHaveLength(1)
+    })
+
+    test('--ignore takes commented', async () => {
+      const commented = pullRequest({ comments: [comment(6, 'colleague')] })
+
+      expect(await atOnce(sandbox, commented)).toBe('commented')
+      expect(await atOnce(sandbox, commented, '--ignore', 'commented')).toBe('timeout')
     })
 
     test('--ignore can be given more than once', async () => {
