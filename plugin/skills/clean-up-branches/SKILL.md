@@ -103,8 +103,9 @@ Say what was deleted, what stays and why, and anything the user has to look
 at themselves.
 
 When branches on origin keep piling up after merges, the repository doesn't
-delete a branch when its pull request merges. That is a repository setting,
-and `solo-developer-toolkit:set-up-repo` covers it.
+delete a branch when its pull request merges. That is the repository setting
+"Automatically delete head branches". `solo-developer-toolkit:set-up-repo`
+covers it, where it is installed.
 
 ## Gotchas
 

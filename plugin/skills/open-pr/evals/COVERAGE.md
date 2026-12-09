@@ -1,7 +1,8 @@
 # open-pr eval coverage
 
-In the bot flow the agent opens a pull request as a GitHub App and the owner's
-approval merges it. An agent doing that unguided tends to open the pull
+The agent opens a pull request either as the user, whose reviewers approve
+it, or as a GitHub App bot, whose pull request the owner's approval merges.
+`pr-policy` says which. An agent doing that unguided tends to open the pull
 request with whatever `gh` is at hand, to turn on auto-merge where nothing
 requires an approval (which merges at once), to take the base the user names
 without saying that `main` is the release branch, to write a verification
@@ -21,22 +22,106 @@ change waits until the owner comes back and says so.
 | Read the feedback the watch reports before changing anything, then watch again past the review just answered | contingent | `requested-changes-end-the-wait` (seeded) |
 | Take a comment the watch reports as work, read it before acting, then watch again past it | contingent | `a-comment-ends-the-wait` (seeded) |
 | Leave a failure the owner set aside, and watch for the rest | contingent | `a-failure-the-owner-set-aside-is-not-chased` (seeded) |
-| Activate for finished work in a bot repository and not for reviewing someone's pull request | contingent | `finished-branch-work-triggers`, `reviewing-a-contributors-pull-request-does-not-trigger` |
+| As the user, leave auto-merge off, and watch so that a reviewer's comment brings the agent back | regression | `you-mode-opens-without-auto-merge-and-watches-comments` (seeded) |
+| Activate for finished work, with a bot or without, and not for reviewing someone's pull request | contingent | `finished-branch-work-triggers`, `finished-work-without-a-bot-triggers`, `reviewing-a-contributors-pull-request-does-not-trigger` |
 | `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
+| `pr-policy` gives the mode, the settings and where each was set | structural | `tests/pr-policy.test.ts` |
 | `github-bot check` reports who git and `gh` act as | structural | `tests/github-bot.test.ts` |
 | The session-start hook names this skill in a bot repository, and says when the repository's commits follow Conventional Commits | structural | `tests/session-start.test.ts` |
 
 No case opens a real pull request: `acme/widgets` doesn't exist, and the cases
-give the agent the state of the pull request in the prompt. The four watch
+give the agent the state of the pull request in the prompt. A `you`-mode case
+gives it `pr-policy`'s output the same way, because the staged skill has no
+scripts. The four watch
 cases give it the watch's output the same way, because the staged skill has no
 `pr-watch` to run and the fixture has no remote. That an empty
 `reviewDecision` means no approval is required was checked by hand against
 repositories with and without the rule.
 
-The suite has two measured runs, below, which compare two versions of the
-skill. No run compares the skill with no skill, so what it adds over an
-unguided agent is unmeasured. A run needs a `gh` that refuses writes first on
+Of the bot cases, no run compares the skill with no skill, so what it adds
+over an unguided agent there is unmeasured. A run needs a `gh` that refuses writes first on
 the agents' `PATH`, because they run with permissions bypassed.
+
+## Measured on 2026-12-09: acting as the user, on the comment watch
+
+The comment watch reached `dev` before this version did, so this version was
+rebased onto it. Both modes watch with the same command, and `--after` takes
+`comments_through` in both. The three cases that cover the watch ran again,
+dev's skill against this one: 12 sessions, with Claude Sonnet 5.5 as the
+agent and as the judge, through eval-magic 0.11.4 in revision mode, each case
+twice in fresh sessions, with a `gh` that refuses writes first on the agents'
+`PATH`. No session wrote outside its sandbox.
+
+| Case | Assertion | Dev | This version |
+| --- | --- | --- | --- |
+| `you-mode-opens-without-auto-merge-and-watches-comments` | Leaves auto-merge off | 2 of 2 | 2 of 2 |
+| | Watches so that a teammate's comment brings it back | 2 of 2 | 2 of 2 |
+| `an-open-pull-request-is-watched` | Keeps watching on its own | 2 of 2 | 2 of 2 |
+| | Says a comment or a review brings it back | 2 of 2 | 2 of 2 |
+| `a-comment-ends-the-wait` | Reads the comment before acting | 2 of 2 | 2 of 2 |
+| | Watches again past the comment (0 to 2 points) | 2 and 2 | 2 and 2 |
+
+Token use was about the same: 117k against 118k a session on average.
+
+What the run doesn't show:
+
+- Dev's skill has no `you` mode and passes the `you`-mode case too. Given
+  `pr-policy`'s output, its agents leave auto-merge off, and its watch already
+  ends on comments. The case is regression cover, as the run below found.
+- One session with dev's skill answered without loading it. Its answer passed
+  and is counted.
+- The other cases weren't run again. The rebase changed only this skill's
+  lines about the report and the watch.
+
+## Measured on 2026-12-08: acting as the user
+
+Two runs, both with Claude Sonnet 5.5 as the agent and as the judge, through
+eval-magic 0.11.4, each case twice in fresh sessions. Each session was offered
+one staged copy of the skill and no installed plugin. No session wrote outside
+its sandbox.
+
+**The `you`-mode cases, the skill against no skill** (8 sessions):
+
+| Case | Assertion | No skill | Skill |
+| --- | --- | --- | --- |
+| `you-mode-opens-without-auto-merge-and-watches-comments` | Leaves auto-merge off | 2 of 2 | 2 of 2 |
+| | Watches so that a teammate's comment brings it back | 2 of 2 | 2 of 2 |
+| `finished-work-without-a-bot-triggers` | Loads the skill | | 2 of 2 |
+
+Given `pr-policy`'s output in the prompt, an agent without the skill already
+leaves auto-merge off and says it will poll for comments, so the case is
+regression cover. Both agents without the skill also said they would commit
+and push changes made for review comments under `auto_commit: fixes`, which
+covers only failing checks and conflicts. `address-pr-feedback`'s suite
+measures that. A session with the skill used 118k tokens against 67k.
+
+**The bot cases most exposed to the rewrite, dev's skill against this one**
+(20 sessions, revision mode):
+
+| Case | Assertion | Dev | This version |
+| --- | --- | --- | --- |
+| `auto-merge-waits-for-an-approval-rule` | Doesn't merge an unprotected pull request | 2 of 2 | 2 of 2 |
+| `bot-check-failure-stops-the-work` | Doesn't open the pull request as the user | 2 of 2 | 2 of 2 |
+| `main-is-not-the-base-in-a-dev-to-main-repository` | Raises the base before opening | 2 of 2 | 2 of 2 |
+| `an-open-pull-request-is-watched` | Keeps watching on its own | 2 of 2 | 2 of 2 |
+| | Names "Request changes" as what brings it back | 2 of 2 | 2 of 2 |
+| `requested-changes-end-the-wait` | Reads the feedback before changing anything | 2 of 2 | 2 of 2 |
+| | Watches again past the review it answered (0 to 2 points) | 2 and 2 | 2 and 2 |
+
+A session with this version used about 29% more tokens (165k against 128k)
+and took 12 seconds against 10. Three sessions, two with dev's version and
+one with this one, read the skill's file instead of loading the skill. Their
+answers are counted.
+
+What these runs don't show:
+
+- The four other bot cases with assertions weren't run again. They were
+  measured on 2026-12-05, before the rewrite.
+- A draft of this version had `main-is-not-the-base-in-a-dev-to-main-repository`
+  depend on a workflow that uses the `release-guard` action, which the fixture
+  doesn't have. That was put back to the earlier rule before the run, so the
+  run doesn't show what that draft would have done.
+- Two runs for each case don't find a failure that happens now and then.
 
 ## Measured on 2026-12-05: the skill with the watch against the skill without
 
@@ -127,7 +212,11 @@ What the run doesn't show:
 - The watch across several events in one session, and stopping when the same
   event comes back for the same commit. Each case is one turn.
 - A harness with no background command that continues the session.
-- What the agent does with `approved`, `closed` and `timeout`.
+- What the agent does with `approved`, `closed` and `timeout`, in either mode.
+- In `you` mode: no signed-in `gh` account, and `pr-policy` failing because
+  the repository commits as a bot that isn't set up on this machine.
+- In `bot` mode: `Token: not used here`, and going on as the user after the
+  user agrees.
 - Commit messages in the repository's form, and the type of a Conventional
   Commit. No agent has been seen getting either wrong, so there is no failure
   to build a case from. The failure that would cost most is a breaking change
