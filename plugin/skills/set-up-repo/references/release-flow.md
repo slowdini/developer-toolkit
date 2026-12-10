@@ -50,7 +50,7 @@ user's: they choose the commit that `main` starts from.
 ### 2. The ruleset on `dev`
 
 `repo-apply ruleset default` now applies to `dev`. Run it as the skill's
-section 3 says, with its dry run first. Where the older ruleset names `main`
+section 4 says, with its dry run first. Where the older ruleset names `main`
 instead of the default branch, it creates a ruleset for `dev`. The older one
 stays on `main`, and step 5 brings it to the baseline for `main`.
 
@@ -152,9 +152,9 @@ required check as passed.
 The workflow also has to run for pull requests into both branches. If its
 `pull_request` trigger lists branches, add `dev` and `main`.
 
-If the push is refused because a GitHub App may not create or update a
-workflow, the bot's App lacks the Workflows permission. Adding it is the
-user's step, in the App's settings.
+If the push goes out as a bot and is refused because a GitHub App may not
+create or update a workflow, the bot's App lacks the Workflows permission.
+Adding it is the user's step, in the App's settings.
 
 ### 4. The release token
 

@@ -42,7 +42,7 @@ Each step is a skill. Ask for it in your own words, or name it — as `/solo-dev
 
 1. **Set up the bot, once per machine.** `set-up-github-bot` registers a GitHub App or adopts one you already have, stores its key, and wires agent sessions (`--harness claude|antigravity|all`) so that git and `gh` act as the bot in your repositories.
 2. **Set up each repository.** `set-up-repo` audits the repository and applies what you pick. Nothing changes before you have seen what would. It has three layers, and each can be taken alone:
-   - the pull request flow: one required approval, a required check, auto-merge
+   - the pull request flow: a required check and, where someone approves pull requests, one required approval and auto-merge
    - the release flow: `dev` as the default branch, the three workflows, rules for `main`
    - security: Dependabot, secret scanning, private vulnerability reporting
 3. **Work.** In a repository that commits as the bot, the agent is told at the start of each session which skills handle pull requests there. [The pull request flow](#the-pull-request-flow) has what happens from there.

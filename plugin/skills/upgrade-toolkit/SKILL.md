@@ -99,6 +99,9 @@ go on: the repository can be upgraded without it.
 "${CLAUDE_PLUGIN_ROOT}/scripts/repo-audit"
 ```
 
+Where nobody approves pull requests into the default branch, because the user
+merges their own, add `--approvals 0`.
+
 A release can add a finding to a repository that matched before. Where a
 finding is `false`, **REQUIRED:** take the findings through
 `solo-developer-toolkit:set-up-repo`, which shows what each fix would change

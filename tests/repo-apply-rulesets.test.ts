@@ -137,6 +137,54 @@ describe('ruleset default', () => {
     expect(body.bypass_actors).toEqual([team, ADMIN])
   })
 
+  test('with --approvals 0, creates a ruleset that takes pull requests without an approval', async () => {
+    const result = await apply(covering('dev', []), ['ruleset', 'default', '--approvals', '0'])
+
+    expect(result.code).toBe(0)
+    const body = sent(writes()[0])
+    expect(rule(body, 'pull_request').parameters).toMatchObject({
+      required_approving_review_count: 0,
+      require_last_push_approval: false,
+    })
+  })
+
+  test('with --approvals 0, lowers an approval count that nobody is there to meet, and says so', async () => {
+    const existing = legacy(7, 'protect dev', [
+      {
+        type: 'pull_request',
+        parameters: { required_approving_review_count: 2, require_last_push_approval: true },
+      },
+    ])
+
+    const dryRun = await apply(covering('dev', [existing]), [
+      '--dry-run',
+      'ruleset',
+      'default',
+      '--approvals',
+      '0',
+    ])
+    expect(dryRun.stdout).toContain('required_approving_review_count becomes 0')
+    expect(dryRun.stdout).toContain('require_last_push_approval becomes false')
+    expect(writes()).toEqual([])
+
+    await apply(covering('dev', [existing]), ['ruleset', 'default', '--approvals', '0'])
+    expect(rule(sent(writes()[0]), 'pull_request').parameters).toMatchObject({
+      required_approving_review_count: 0,
+      require_last_push_approval: false,
+    })
+  })
+
+  test('takes --approvals 0 or 1, and only with ruleset default or flags', async () => {
+    const two = await apply(covering('dev', []), ['ruleset', 'default', '--approvals', '2'])
+    expect(two.code).not.toBe(0)
+    expect(two.stderr).toContain('--approvals takes 0 or 1')
+
+    const main = await apply(covering('dev', []), ['ruleset', 'main', '--approvals', '0'])
+    expect(main.code).not.toBe(0)
+    expect(main.stderr).toContain('--approvals goes with ruleset default or flags')
+    expect(writes()).toEqual([])
+  })
+
   test('adds a check without dropping the ones already required', async () => {
     const existing = legacy(7, 'protect dev', [
       {

@@ -15,8 +15,8 @@ Tell the user the two ways to get layer A: make the repository public, or move
 its owner to a plan that has rulesets for private repositories. That is their
 call. Until then:
 
-- The bot still opens pull requests, and the user still reviews them. Nothing
-  stops a merge without a review.
+- Pull requests still go out, and the user still reviews them. Nothing stops
+  a merge without a review.
 - `repo-apply flags` turns on deleting merged branches and leaves auto-merge
   off.
 - `repo-apply security` turns on Dependabot alerts and security updates. It
@@ -84,7 +84,7 @@ each one to the user:
 
 - "these changes apply to every branch this ruleset covers". An approval rule
   on a ruleset for many branches requires a pull request for each of them,
-  the bot's working branches included.
+  the agent's working branches included.
 - "enforcement becomes active, which puts the rules it already has into force".
   The ruleset was switched off. A check it requires that nothing reports any
   more would block every pull request.
@@ -153,15 +153,6 @@ says that the repository doesn't release through a `dev` to `main` pull
 request. Report that in one line and don't list its findings as problems. If
 the user asks for that flow, follow
 [setting up the release flow](release-flow.md).
-
-## The clone uses an SSH remote
-
-`remote-https` is `false`. Git acts as the bot only for a plain
-`https://github.com/OWNER/REPO` remote, with the owner spelled as it is in the
-bot's config. The fix changes this clone only.
-
-After it, the user's own terminal pushes over HTTPS too. If they have only ever
-used SSH, they need a credential for it: `gh auth setup-git` sets one up.
 
 ## The repository has other release tooling
 
