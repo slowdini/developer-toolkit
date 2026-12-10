@@ -1,0 +1,189 @@
+#!/bin/bash
+# merge-check: says what a pull request still needs before it can merge, other than an
+# approval, and whether you could merge it past the rules. It only reads.
+#
+#   merge-check [--repo owner/repo] NUMBER
+#
+# It prints one JSON object:
+#
+#   approval          what the base branch's rules ask for: `required`, how many
+#                     approvals, and `code_owners`, whether a code owner has to approve.
+#                     Both are null when the rules couldn't be read
+#   other_approvers   how many people with write access aren't its author: the people
+#                     who could approve it. null when they couldn't be read
+#   bypass            whether you may merge past those rules, as GitHub says it: always,
+#                     pull_requests_only, exempt or never. null when it couldn't be read
+#   unmet             what it needs besides an approval: not being a draft, no conflict,
+#                     a branch up to date where the rules want one, each required check
+#                     passed, no request for changes, the review threads the rules want
+#                     resolved
+#   unknown           what it couldn't tell, and why
+#   ready_but_for_approval   true when `unmet` and `unknown` are both empty
+#   bypass_command    the command that merges it past the rules, pinned to the commit it
+#                     checked. It is set only when the pull request is ready but for an
+#                     approval, an approval is required, and you may bypass; else null
+#
+# and `number`, `url`, `base`, `head_oid` and `author` beside them.
+#
+# It runs gh as you. It reads the base branch's rulesets. Classic branch protection, where
+# the base has any, shows under `unknown`.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DTK_PROGRAM="merge-check"
+# shellcheck source-path=SCRIPTDIR source=lib/common.sh
+. "$HERE/lib/common.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/github-api.sh
+. "$HERE/lib/github-api.sh"
+
+# GitHub works out whether a pull request conflicts only once someone asks, so a first
+# read often says UNKNOWN. It reads this many times in all, this many seconds apart.
+READS=3
+WAIT=5
+
+# shellcheck disable=SC2016 # GraphQL's variables, not the shell's
+QUERY='query($owner:String!,$name:String!,$number:Int!){
+  repository(owner:$owner,name:$name){
+    mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
+    pullRequest(number:$number){
+      number url state isDraft mergeable
+      baseRefName headRefOid
+      author{ login }
+      latestOpinionatedReviews(first:100, writersOnly:true){
+        nodes{ state author{ login } }
+      }
+      reviewThreads(first:100){ totalCount nodes{ isResolved } }
+      statusCheckRollup{
+        contexts(first:100){
+          pageInfo{ hasNextPage }
+          nodes{
+            __typename
+            ... on CheckRun{
+              name status conclusion databaseId startedAt
+              checkSuite{ app{ databaseId } workflowRun{ event workflow{ name } } }
+            }
+            ... on StatusContext{ context state }
+          }
+        }
+      }
+    }
+  }
+}'
+
+usage() {
+  sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
+}
+
+# Prints the pull request as GitHub describes it now, or {"error":...}.
+look() {
+  graphql "$QUERY" -f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$number"
+}
+
+# Takes GitHub's answer $1 as the pull request to check: sets answer, mergeable, base
+# and head from it. Returns 1, and changes nothing, when the answer doesn't hold a pull
+# request it can use. Stops when the pull request is no longer open.
+take() {
+  local facts state m b h
+  facts=$(printf '%s' "$1" | jq -r '.data.repository.pullRequest | objects
+    | (.state, .mergeable, .baseRefName, .headRefOid) | strings // ""' 2>/dev/null) || return 1
+  [ -n "$facts" ] || return 1
+  {
+    read -r state
+    read -r m
+    read -r b
+    read -r h
+  } <<FACTS
+$facts
+FACTS
+  [ -n "$state" ] || return 1
+  [ "$state" = OPEN ] || die "pull request $number of $repo is $(lower "$state"), not open"
+  # The base and the head commit go into the paths it reads.
+  [[ $b =~ ^[A-Za-z0-9._/-]+$ && $h =~ ^[0-9a-f]{40,64}$ ]] || return 1
+  answer=$1 mergeable=$m base=$b head=$h
+}
+
+# Records the JSON $2 under key $1.
+put() {
+  printf '%s' "$2" | jq -c --arg key "$1" '{key: $key, value: .}' >>"$ANSWERS" \
+    || die "GitHub's answer for $1 isn't JSON"
+}
+
+repo="" number=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --repo)
+      [ $# -ge 2 ] || die "--repo needs a value"
+      repo=$2
+      shift 2
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    -*) die "unknown option: $1" ;;
+    *)
+      [ -z "$number" ] || die "too many arguments: $1"
+      number=$1
+      shift
+      ;;
+  esac
+done
+[[ $number =~ ^[1-9][0-9]*$ ]] \
+  || die "give the number of the pull request to check. Got: ${number:-nothing}"
+[ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
+valid_repo "$repo" || die "not a GitHub repository name: $repo"
+
+answer="" mergeable="" base="" head=""
+first=$(look)
+if ! take "$first"; then
+  case $first in
+    *'"type":"NOT_FOUND"'*) die "$repo has no pull request $number" ;;
+  esac
+  is_error "$first" \
+    || die "GitHub's answer about pull request $number of $repo wasn't one this program can read"
+  die "couldn't read pull request $number of $repo as you (HTTP $(error_status "$first")). Check that gh is signed in (gh auth status)."
+fi
+# A read that fails keeps the answer before it.
+reads=1
+while [ "$mergeable" = UNKNOWN ] && [ "$reads" -lt "$READS" ]; do
+  sleep "$WAIT"
+  reads=$((reads + 1))
+  take "$(look)" || :
+done
+
+SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/dtk.XXXXXX") || die "couldn't make a temporary folder"
+trap 'rm -rf "$SCRATCH"' EXIT
+ANSWERS="$SCRATCH/answers"
+put pr "$answer"
+
+# --- The rules of the base branch, and the rulesets behind them ---
+rules=$(get "repos/$repo/rules/branches/$base?per_page=100")
+put rules "$rules"
+: >"$SCRATCH/rulesets"
+printf '%s' "$rules" \
+  | jq -r 'if type == "array" then .[]
+      | select(.type == "pull_request" or .type == "required_status_checks")
+      | .ruleset_id | numbers else empty end' \
+  | sort -u \
+  | while IFS= read -r id; do
+    get "repos/$repo/rulesets/$id" | jq -c --arg key "$id" '{key: $key, value: .}' >>"$SCRATCH/rulesets"
+  done
+put rulesets "$(jq -s 'from_entries' "$SCRATCH/rulesets")"
+put protection "$(get "repos/$repo/branches/$base/protection")"
+
+# --- Who could approve it ---
+put collaborators "$(get "repos/$repo/collaborators?permission=push&per_page=100")"
+
+# --- Whether it is behind its base, where the rules want it up to date ---
+strict=$(printf '%s' "$rules" | jq 'if type == "array" then any(.[];
+    .type == "required_status_checks" and .parameters.strict_required_status_checks_policy == true)
+  else false end')
+if [ "$strict" = true ]; then
+  put compare "$(get "repos/$repo/compare/$base...$head")"
+else
+  put compare null
+fi
+
+jq -s 'from_entries' "$ANSWERS" \
+  | jq -c --arg repo "$repo" -f "$HERE/lib/merge-check.jq" \
+  || die "couldn't make sense of GitHub's answers about pull request $number of $repo"
