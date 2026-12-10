@@ -378,7 +378,7 @@ esac`,
     stubKeychain(sandbox, { withKey: false })
     stubConversion()
     const child = sandbox.spawn([BOT_SETUP, 'create-app', '--name', 'me-claude'], {
-      env: { SDT_NO_BROWSER: '1' },
+      env: { DTK_NO_BROWSER: '1' },
     })
     const base = await readUntil(child.stderr, /(http:\/\/127\.0\.0\.1:\d+)\//)
 
@@ -429,7 +429,7 @@ esac`,
     const server = join(BOT_SCRIPTS, 'lib', 'app-manifest-server.py')
     const child = sandbox.spawn(
       ['python3', server, '--name', 'x', '--homepage', 'https://github.com/', '--timeout', '1'],
-      { env: { SDT_NO_BROWSER: '1' } },
+      { env: { DTK_NO_BROWSER: '1' } },
     )
     const base = await readUntil(child.stderr, /(http:\/\/127\.0\.0\.1:\d+)\//)
     const idle = connect(Number(new URL(base).port), '127.0.0.1')
@@ -446,7 +446,7 @@ esac`,
     stubKeychain(sandbox)
 
     const result = await botSetup(sandbox, ['create-app', '--name', 'me-claude'], {
-      SDT_NO_BROWSER: '1',
+      DTK_NO_BROWSER: '1',
     })
 
     expect(result.code).toBe(1)
@@ -459,7 +459,7 @@ esac`,
     stubConversion()
     const child = sandbox.spawn(
       [BOT_SETUP, 'create-app', '--name', 'me-claude', '--org', 'my-org'],
-      { env: { SDT_NO_BROWSER: '1' } },
+      { env: { DTK_NO_BROWSER: '1' } },
     )
     const base = await readUntil(child.stderr, /(http:\/\/127\.0\.0\.1:\d+)\//)
 
@@ -476,7 +476,7 @@ esac`,
     setUpBot(sandbox)
 
     const result = await botSetup(sandbox, ['create-app', '--name', 'me-claude'], {
-      SDT_NO_BROWSER: '1',
+      DTK_NO_BROWSER: '1',
     })
 
     expect(result.code).toBe(1)

@@ -49,7 +49,7 @@ export interface Sandbox {
 
 export function createSandbox(): Sandbox {
   // realpath, because macOS reports /var/... while processes see /private/var/...
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'sdt-test-')))
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'dtk-test-')))
   const home = join(root, 'home')
   const bin = join(root, 'bin')
   const callLog = join(root, 'calls')
@@ -102,7 +102,7 @@ export function createSandbox(): Sandbox {
         TMPDIR: temp,
         GIT_CONFIG_NOSYSTEM: '1',
         // The Keychain code path runs against the stub on every platform, CI's Linux included.
-        SDT_KEYSTORE: 'keychain',
+        DTK_KEYSTORE: 'keychain',
         ...options.env,
       },
       stdin: options.stdin === undefined ? 'ignore' : new TextEncoder().encode(options.stdin),

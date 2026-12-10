@@ -7,8 +7,8 @@ import { BOT_SCRIPTS } from './plugins.ts'
 import type { RunResult, Sandbox } from './sandbox.ts'
 
 export const BOT_SETUP = join(BOT_SCRIPTS, 'bot-setup')
-export const MARKER = '# solo-developer-toolkit'
-export const AGY_MARKER = '# solo-developer-toolkit-antigravity'
+export const MARKER = '# developer-toolkit'
+export const AGY_MARKER = '# developer-toolkit-antigravity'
 export const CONFIGURE = ['configure', '--slug', BOT.slug, '--app-id', BOT.appId, '--owner', 'acme']
 
 export function botSetup(
@@ -96,7 +96,7 @@ export function ghFunctionInSnapshotOf(shell: 'zsh' | 'bash', shim: string): str
 }
 
 export function backups(dir: string, name: string): string[] {
-  return readdirSync(dir).filter((entry) => entry.startsWith(`${name}.sdt-backup-`))
+  return readdirSync(dir).filter((entry) => entry.startsWith(`${name}.dtk-backup-`))
 }
 
 export function legacyDir(sandbox: Sandbox): string {

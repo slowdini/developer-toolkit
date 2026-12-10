@@ -1,4 +1,4 @@
-# Solo developer toolkit
+# Developer toolkit
 
 Three plugins for Claude Code and Antigravity, in one marketplace called `developer-toolkit`. `dtk-dev-tools` lets an agent open pull requests and see them through review, `dtk-maintainer-tools` sets up repository rules and cuts releases through a `dev` to `main` release pull request, and `dtk-bot` lets the agent work as a GitHub App bot.
 
@@ -86,7 +86,7 @@ A release reaches the people who already use the toolkit in one of four ways. De
 - Where an optional step suits only some repositories, "Do" says which, how to tell, and to say with the offer how the repository compares. The step is offered wherever it applies, and the owner decides.
 - A step changes files, through a pull request. It never calls the GitHub API: a setting belongs in `repo-audit`.
 - A released step keeps its name and its meaning, because repositories record the ids they have reviewed. A change that replaces a step deletes its file and adds another.
-- A repository keeps that record in `.github/solo-developer-toolkit.json`, as `{"upgrades_reviewed": ["ID"]}`. The format is an interface, like an action's inputs.
+- A repository keeps that record in `.github/developer-toolkit.json`, as `{"upgrades_reviewed": ["ID"]}`. The format is an interface, like an action's inputs.
 
 ## Before handing work back
 

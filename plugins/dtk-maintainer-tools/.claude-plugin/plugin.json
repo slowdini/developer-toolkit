@@ -5,8 +5,8 @@
   "author": {
     "name": "slowdini"
   },
-  "homepage": "https://github.com/slowdini/solo-developer-toolkit",
-  "repository": "https://github.com/slowdini/solo-developer-toolkit",
+  "homepage": "https://github.com/slowdini/developer-toolkit",
+  "repository": "https://github.com/slowdini/developer-toolkit",
   "license": "MIT",
   "keywords": ["github", "rulesets", "releases", "repository-setup"],
   "dependencies": ["dtk-dev-tools"],

@@ -237,7 +237,7 @@ describe('token', () => {
     setUpBot(sandbox)
 
     const result = await sandbox.run([GITHUB_BOT, 'token', 'acme/widgets'], {
-      env: { SDT_KEYSTORE: 'libsecret' },
+      env: { DTK_KEYSTORE: 'libsecret' },
     })
 
     expect(result.code).toBe(1)

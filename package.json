@@ -1,5 +1,5 @@
 {
-  "name": "solo-developer-toolkit",
+  "name": "developer-toolkit",
   "private": true,
   "description": "Development tooling for the toolkit's plugins, which live in plugins/. An install gets only its plugin's folder, so none of this reaches plugin users.",
   "license": "MIT",

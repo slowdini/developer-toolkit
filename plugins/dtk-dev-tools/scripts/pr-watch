@@ -34,7 +34,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SDT_PROGRAM="pr-watch"
+DTK_PROGRAM="pr-watch"
 # shellcheck source-path=SCRIPTDIR source=lib/common.sh
 . "$HERE/lib/common.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/github-api.sh

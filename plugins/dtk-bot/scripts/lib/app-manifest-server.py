@@ -133,7 +133,7 @@ def main():
     server.timeout = 1
     url = "http://127.0.0.1:%d/" % server.server_address[1]
     print("Open %s in your browser to register the App." % url, file=sys.stderr, flush=True)
-    if not os.environ.get("SDT_NO_BROWSER"):
+    if not os.environ.get("DTK_NO_BROWSER"):
         webbrowser.open(url)
 
     deadline = time.time() + args.timeout

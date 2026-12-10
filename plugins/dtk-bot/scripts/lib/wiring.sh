@@ -3,7 +3,7 @@
 # settings, Antigravity's env file, and the shell profile. Source it; don't run it.
 #
 # It expects SETTINGS, AGY_ENV, GITCONFIG, OWNERS, MARKER, AGY_MARKER, STAMP and
-# SDT_CONFIG_DIR to be set, and die from common.sh.
+# DTK_CONFIG_DIR to be set, and die from common.sh.
 #
 # The functions that write report through CHANGED instead of their exit status: it is
 # 1 after a write and empty when the file already said the same. Call them as plain
@@ -32,7 +32,7 @@ def owner_of:
 def owners_pointing_at($path): [entries[] | select(.value == $path) | .key | owner_of];
 '
 
-AGY_MARKER="# solo-developer-toolkit-antigravity"
+AGY_MARKER="# developer-toolkit-antigravity"
 CHANGED=""
 SCRATCH=""
 
@@ -47,7 +47,7 @@ detect_harness() {
 # Makes a private folder for the files being built, and removes it when the script
 # ends, however it ends. The settings can hold the user's own secrets.
 use_scratch() {
-  SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/sdt.XXXXXX") || die "couldn't make a temporary folder"
+  SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/dtk.XXXXXX") || die "couldn't make a temporary folder"
   trap 'rm -rf "$SCRATCH"' EXIT
 }
 
@@ -61,7 +61,7 @@ replace_file() {
     return 0
   fi
   if [ -f "$file" ]; then
-    backup="$file.sdt-backup-$STAMP"
+    backup="$file.dtk-backup-$STAMP"
     cp -p "$file" "$backup" || die "couldn't back up $file, so it was left alone"
   fi
   mkdir -p "$(dirname "$file")" || die "couldn't make the folder for $file"
@@ -119,7 +119,7 @@ default_antigravity_profile() {
 # gone, and the shim leaves gh alone wherever git doesn't commit as the bot, which is
 # every shell outside Claude Code.
 profile_line() {
-  local shim="$SDT_CONFIG_DIR/current/scripts/shims/gh"
+  local shim="$DTK_CONFIG_DIR/current/scripts/shims/gh"
   # shellcheck disable=SC2016 # the profile expands these, not this script
   printf 'gh() { if [ -x "%s" ]; then "%s" "$@"; else command gh "$@"; fi; } %s: gh acts as the bot in bot repositories\n' \
     "$shim" "$shim" "$MARKER"
@@ -134,8 +134,8 @@ antigravity_profile_line() {
 # Writes Antigravity's environment file holding GIT_CONFIG_* entries and shims PATH.
 write_antigravity_env() {
   local owners_str=${1:-}
-  case $SDT_CONFIG_DIR in
-    *[\'\"\\\$\`]*) die "the config folder's path can't hold a quote, a backslash, a dollar sign or a backtick: $SDT_CONFIG_DIR" ;;
+  case $DTK_CONFIG_DIR in
+    *[\'\"\\\$\`]*) die "the config folder's path can't hold a quote, a backslash, a dollar sign or a backtick: $DTK_CONFIG_DIR" ;;
   esac
   local new="$SCRATCH/antigravity.env" owner i=0 owners=()
   for owner in $owners_str; do
@@ -150,9 +150,9 @@ write_antigravity_env() {
       i=$((i + 1))
     done
     printf 'case ":$PATH:" in\n'
-    printf '  *":%s/current/scripts/shims:"*) ;;\n' "$SDT_CONFIG_DIR"
+    printf '  *":%s/current/scripts/shims:"*) ;;\n' "$DTK_CONFIG_DIR"
     # shellcheck disable=SC2016 # written file expands PATH when sourced
-    printf '  *) export PATH="%s/current/scripts/shims:$PATH" ;;\n' "$SDT_CONFIG_DIR"
+    printf '  *) export PATH="%s/current/scripts/shims:$PATH" ;;\n' "$DTK_CONFIG_DIR"
     printf 'esac\n'
   } >"$new" || die "couldn't write in the temporary folder"
   CHANGED=""

@@ -6,7 +6,7 @@ import { BOT_PLUGIN, DEV_TOOLS, MAINTAINER_TOOLS } from './helpers/plugins.ts'
 import { createSandbox, type RunResult, type Sandbox } from './helpers/sandbox.ts'
 
 const UPGRADE_SKILL = '`dtk-maintainer-tools:upgrade-toolkit`'
-const RECORD = join('.github', 'solo-developer-toolkit.json')
+const RECORD = join('.github', 'developer-toolkit.json')
 
 let sandbox: Sandbox
 
@@ -166,7 +166,7 @@ describe('antigravity session-start hook', () => {
 
     writeFileSync(
       join(sandbox.home, '.zshenv'),
-      `if [ -n "\${ANTIGRAVITY_AGENT:-}" ]; then . "${join(configDir(sandbox), 'antigravity.env')}"; fi # solo-developer-toolkit-antigravity\n`,
+      `if [ -n "\${ANTIGRAVITY_AGENT:-}" ]; then . "${join(configDir(sandbox), 'antigravity.env')}"; fi # developer-toolkit-antigravity\n`,
     )
 
     const wired = await runAntigravityHook(BOT_PLUGIN, repo)

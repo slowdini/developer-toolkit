@@ -8,7 +8,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SDT_PROGRAM=github-bot
+DTK_PROGRAM=github-bot
 # shellcheck source-path=SCRIPTDIR source=lib/common.sh
 . "$HERE/lib/common.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/bot-config.sh
@@ -31,7 +31,7 @@ api() {
 
 # A short-lived JWT signed with the App's private key.
 jwt() {
-  [ -n "$APP_ID" ] || die "APP_ID is empty in $SDT_CONFIG_DIR/config"
+  [ -n "$APP_ID" ] || die "APP_ID is empty in $DTK_CONFIG_DIR/config"
   keystore_require
   local key now header payload sig
   key=$(keystore_get) || die "no private key in the key store (service $KEYCHAIN_SERVICE)"
@@ -187,7 +187,7 @@ session_snapshot() {
 # the function. A zsh snapshot holds the function over several lines; a bash one holds
 # it on a single line, quoted for eval.
 snapshot_wraps_gh() {
-  local shim="$SDT_CONFIG_DIR/current/scripts/shims/gh" found
+  local shim="$DTK_CONFIG_DIR/current/scripts/shims/gh" found
   [ -x "$shim" ] || return 1
   ! grep -qE '^alias (-- )?gh=' "$1" 2>/dev/null || return 1
   found=$(
@@ -225,7 +225,7 @@ gh_line() {
 
 check() {
   echo "App:       $APP_SLUG (id ${APP_ID:-unset})"
-  echo "Config:    $SDT_CONFIG_DIR/config"
+  echo "Config:    $DTK_CONFIG_DIR/config"
   keystore_require
   if keystore_has; then
     echo "Key:       in the key store ($KEYCHAIN_SERVICE)"

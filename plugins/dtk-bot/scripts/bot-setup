@@ -21,7 +21,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SDT_PROGRAM=bot-setup
+DTK_PROGRAM=bot-setup
 # shellcheck source-path=SCRIPTDIR source=lib/common.sh
 . "$HERE/lib/common.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/bot-config.sh
@@ -31,11 +31,11 @@ SDT_PROGRAM=bot-setup
 
 PLUGIN_ROOT="$(cd "$HERE/.." && pwd -P)"
 SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
-LEGACY_DIR="${SDT_LEGACY_DIR:-$HOME/.claude/github-bot}"
-GITCONFIG="$SDT_CONFIG_DIR/bot.gitconfig"
-AGY_ENV="$SDT_CONFIG_DIR/antigravity.env"
+LEGACY_DIR="${DTK_LEGACY_DIR:-$HOME/.claude/github-bot}"
+GITCONFIG="$DTK_CONFIG_DIR/bot.gitconfig"
+AGY_ENV="$DTK_CONFIG_DIR/antigravity.env"
 API=https://api.github.com
-MARKER="# solo-developer-toolkit"
+MARKER="# developer-toolkit"
 STAMP=$(date +%Y%m%d%H%M%S)
 
 # --- Validation. The config file is sourced as shell, so only plain values go in. ---
@@ -74,13 +74,13 @@ write_files() {
   valid_number "$BOT_USER_ID" || die "not a user ID: $BOT_USER_ID"
   valid_service "$KEYCHAIN_SERVICE" || die "not a key store service name: $KEYCHAIN_SERVICE"
   [ -n "$OWNERS" ] || die "name at least one owner whose repositories the bot works in, with --owner"
-  case $SDT_CONFIG_DIR in
-    *[\'\"\\\$\`]*) die "the config folder's path can't hold a quote, a backslash, a dollar sign or a backtick: $SDT_CONFIG_DIR" ;;
+  case $DTK_CONFIG_DIR in
+    *[\'\"\\\$\`]*) die "the config folder's path can't hold a quote, a backslash, a dollar sign or a backtick: $DTK_CONFIG_DIR" ;;
   esac
 
-  mkdir -p "$SDT_CONFIG_DIR"
-  cat >"$SDT_CONFIG_DIR/config" <<EOF
-# Settings for the solo-developer-toolkit bot. Written by bot-setup; sourced by its scripts.
+  mkdir -p "$DTK_CONFIG_DIR"
+  cat >"$DTK_CONFIG_DIR/config" <<EOF
+# Settings for the developer-toolkit bot. Written by bot-setup; sourced by its scripts.
 APP_SLUG=$APP_SLUG
 APP_ID=$APP_ID
 BOT_USER_ID=$BOT_USER_ID
@@ -100,11 +100,11 @@ EOF
 	# quit=true ends git's search when github-bot fails or is missing. Without it git
 	# would go on to an askpass program, which answers with your own sign-in.
 	helper =
-	helper = "!f() { '$SDT_CONFIG_DIR/current/scripts/github-bot' git-credential \\"\$@\\" || echo quit=true; }; f"
+	helper = "!f() { '$DTK_CONFIG_DIR/current/scripts/github-bot' git-credential \\"\$@\\" || echo quit=true; }; f"
 	useHttpPath = true
 EOF
 
-  ln -sfn "$PLUGIN_ROOT" "$SDT_CONFIG_DIR/current"
+  ln -sfn "$PLUGIN_ROOT" "$DTK_CONFIG_DIR/current"
 }
 
 # --- Commands ---
@@ -123,7 +123,7 @@ configure() {
   done
 
   APP_SLUG="" APP_ID="" BOT_USER_ID="" KEYCHAIN_SERVICE="" OWNERS=""
-  [ ! -f "$SDT_CONFIG_DIR/config" ] || load_config
+  [ ! -f "$DTK_CONFIG_DIR/config" ] || load_config
   APP_SLUG=${slug:-$APP_SLUG}
   APP_ID=${app_id:-$APP_ID}
   KEYCHAIN_SERVICE=${service:-${KEYCHAIN_SERVICE:-claude-github-bot}}
@@ -142,7 +142,7 @@ configure() {
   fi
 
   write_files
-  echo "Wrote $SDT_CONFIG_DIR/config for ${APP_SLUG}[bot], working in: $OWNERS"
+  echo "Wrote $DTK_CONFIG_DIR/config for ${APP_SLUG}[bot], working in: $OWNERS"
 }
 
 store_key() {
@@ -172,7 +172,7 @@ wire() {
   esac
   [ "$harness" != all ] || [ -z "$profile" ] || die "--profile can't be combined with --harness all"
   load_config
-  [ -n "$OWNERS" ] || die "no owners in $SDT_CONFIG_DIR/config; add one with: bot-setup configure --owner NAME"
+  [ -n "$OWNERS" ] || die "no owners in $DTK_CONFIG_DIR/config; add one with: bot-setup configure --owner NAME"
   use_scratch
   case $harness in
     claude) wire_claude "$OWNERS" "$profile" ;;
@@ -293,8 +293,8 @@ create_app() {
       *) die "create-app doesn't take $1" ;;
     esac
   done
-  [ ! -f "$SDT_CONFIG_DIR/config" ] \
-    || die "a bot is already set up in $SDT_CONFIG_DIR. Remove that folder first to start over."
+  [ ! -f "$DTK_CONFIG_DIR/config" ] \
+    || die "a bot is already set up in $DTK_CONFIG_DIR. Remove that folder first to start over."
   [ -n "$name" ] || die "create-app needs a --name for the App; it becomes the bot's login, NAME[bot]"
   [ -z "$org" ] || valid_owner "$org" || die "not an organization name: $org"
   valid_service "$service" || die "not a key store service name: $service"
@@ -358,14 +358,14 @@ status() {
   command -v jq >/dev/null || die "status needs jq"
   local configured=false key_stored=false link=missing target tool missing=() python=false
   APP_SLUG="" APP_ID="" BOT_USER_ID="" KEYCHAIN_SERVICE="" OWNERS=""
-  if [ -f "$SDT_CONFIG_DIR/config" ]; then
+  if [ -f "$DTK_CONFIG_DIR/config" ]; then
     load_config
     configured=true
-    case ${SDT_KEYSTORE:-auto}:$(uname -s) in
+    case ${DTK_KEYSTORE:-auto}:$(uname -s) in
       keychain:* | auto:Darwin) ! keystore_has || key_stored=true ;;
     esac
   fi
-  if target=$(readlink "$SDT_CONFIG_DIR/current" 2>/dev/null); then
+  if target=$(readlink "$DTK_CONFIG_DIR/current" 2>/dev/null); then
     if [ "$target" = "$PLUGIN_ROOT" ]; then link=ok; else link=stale; fi
   fi
   for tool in git gh jq openssl curl; do
@@ -438,7 +438,7 @@ status() {
         python3: $python
       }' \
     --argjson settings "$settings" --arg gitconfig "$GITCONFIG" \
-    --arg config_dir "$SDT_CONFIG_DIR" --argjson configured "$configured" \
+    --arg config_dir "$DTK_CONFIG_DIR" --argjson configured "$configured" \
     --arg slug "$APP_SLUG" --arg app_id "$APP_ID" --arg user_id "$BOT_USER_ID" \
     --arg owners "$OWNERS" --argjson key_stored "$key_stored" --arg link "$link" \
     --arg harness "$harness" --arg agy_env "$AGY_ENV" --argjson agy_wired "$agy_wired" \

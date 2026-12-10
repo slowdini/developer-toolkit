@@ -96,7 +96,7 @@ done
 count=$(($(cat '${dir}/count' 2>/dev/null || echo 0) + 1))
 echo "$count" > '${dir}/count'
 printf '%s' "$body" > '${dir}/bodies/'"$count"
-printf '%s\\t%s\\t%s\\t%s\\n' "$method" "$path" "\${SDT_GH_AS_USER:-}" "\${GH_TOKEN:+set}" >> '${dir}/requests'
+printf '%s\\t%s\\t%s\\t%s\\n' "$method" "$path" "\${DTK_GH_AS_USER:-}" "\${GH_TOKEN:+set}" >> '${dir}/requests'
 case "$method $path" in
 ${cases.join('\n')}
   *) echo '{"message":"Not Found","status":"404"}'; exit 1 ;;

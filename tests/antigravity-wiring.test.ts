@@ -35,7 +35,7 @@ afterEach(() => {
 })
 
 function temporaryFiles(): string[] {
-  return readdirSync(join(sandbox.root, 'tmp')).filter((entry) => entry.startsWith('sdt.'))
+  return readdirSync(join(sandbox.root, 'tmp')).filter((entry) => entry.startsWith('dtk.'))
 }
 
 describe('antigravity wire and unwire', () => {

@@ -4,10 +4,10 @@
 
 # Sets APP_SLUG, APP_ID, BOT_USER_ID, KEYCHAIN_SERVICE and OWNERS from the config file.
 load_config() {
-  [ -f "$SDT_CONFIG_DIR/config" ] \
-    || die "the bot isn't set up yet: $SDT_CONFIG_DIR/config is missing. The set-up-github-bot skill creates it."
+  [ -f "$DTK_CONFIG_DIR/config" ] \
+    || die "the bot isn't set up yet: $DTK_CONFIG_DIR/config is missing. The set-up-github-bot skill creates it."
   # shellcheck source=/dev/null
-  . "$SDT_CONFIG_DIR/config"
+  . "$DTK_CONFIG_DIR/config"
   APP_SLUG=${APP_SLUG:-}
   APP_ID=${APP_ID:-}
   BOT_USER_ID=${BOT_USER_ID:-}
@@ -17,17 +17,17 @@ load_config() {
 
 # --- Key store ---
 # The App's private key is stored base64-encoded. The macOS Keychain is the only backend
-# so far; another one is a new branch in each of these functions. SDT_KEYSTORE names the
+# so far; another one is a new branch in each of these functions. DTK_KEYSTORE names the
 # backend, and by default it follows the platform.
 
 keystore_require() {
-  case ${SDT_KEYSTORE:-auto} in
+  case ${DTK_KEYSTORE:-auto} in
     keychain) ;;
     auto)
       [ "$(uname -s)" = Darwin ] \
         || die "only the macOS Keychain is supported as a key store so far"
       ;;
-    *) die "unknown key store: $SDT_KEYSTORE" ;;
+    *) die "unknown key store: $DTK_KEYSTORE" ;;
   esac
 }
 

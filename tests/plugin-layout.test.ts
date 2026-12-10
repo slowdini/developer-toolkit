@@ -155,7 +155,7 @@ describe('the plugins together', () => {
     for (const entry of marketplace.plugins) {
       expect(entry.source).toEqual({
         source: 'git-subdir',
-        url: 'slowdini/solo-developer-toolkit',
+        url: 'slowdini/developer-toolkit',
         path: `plugins/${entry.name}`,
         ref: 'main',
       })

@@ -22,7 +22,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SDT_PROGRAM="repo-apply"
+DTK_PROGRAM="repo-apply"
 # shellcheck source-path=SCRIPTDIR source=lib/common.sh
 . "$HERE/lib/common.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/github-api.sh
@@ -291,8 +291,8 @@ apply_security() {
   fi
 
   [ -z "$UNREAD" ] \
-    || echo "$SDT_PROGRAM: couldn't read whether these are on, so left them alone: $UNREAD" >&2
-  [ -z "$FAILED" ] || echo "$SDT_PROGRAM: GitHub didn't turn on: $FAILED" >&2
+    || echo "$DTK_PROGRAM: couldn't read whether these are on, so left them alone: $UNREAD" >&2
+  [ -z "$FAILED" ] || echo "$DTK_PROGRAM: GitHub didn't turn on: $FAILED" >&2
   [ -z "$UNREAD$FAILED" ] || exit 1
 }
 

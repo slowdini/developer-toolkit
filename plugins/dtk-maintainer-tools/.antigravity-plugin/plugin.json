@@ -7,8 +7,8 @@
     "name": "slowdini",
     "url": "https://github.com/slowdini"
   },
-  "homepage": "https://github.com/slowdini/solo-developer-toolkit",
-  "repository": "https://github.com/slowdini/solo-developer-toolkit",
+  "homepage": "https://github.com/slowdini/developer-toolkit",
+  "repository": "https://github.com/slowdini/developer-toolkit",
   "suggestedPrompts": [
     "Audit this repository's settings against the toolkit's baseline",
     "Cut a release of this repository",

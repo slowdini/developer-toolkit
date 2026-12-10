@@ -56,12 +56,12 @@ test('leaves gh alone outside a repository', async () => {
   expect(result.stdout).toBe('token=none\n')
 })
 
-test('SDT_GH_AS_USER runs gh as the user even in a bot repository', async () => {
+test('DTK_GH_AS_USER runs gh as the user even in a bot repository', async () => {
   const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
 
   const result = await sandbox.run(['bash', '-c', 'gh api repos/acme/widgets'], {
     cwd: repo,
-    env: { ...pathWith(SHIMS), SDT_GH_AS_USER: '1' },
+    env: { ...pathWith(SHIMS), DTK_GH_AS_USER: '1' },
   })
 
   expect(result.stdout).toBe('token=none\n')
@@ -159,5 +159,5 @@ test('says so when there is no gh behind it', async () => {
   })
 
   expect(result.code).toBe(127)
-  expect(result.stderr).toContain('no gh on PATH behind the solo-developer-toolkit shim')
+  expect(result.stderr).toContain('no gh on PATH behind the developer-toolkit shim')
 })
