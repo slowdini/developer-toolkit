@@ -17,6 +17,9 @@ answer before continuing.
 
 - Get explicit approval for the exact version before starting the workflow.
   "You pick", "I trust you" and a request to hurry are not a version.
+- Before proposing a version, get the owner's word on each check the
+  repository lists before a release: done, or skipped on purpose. "You
+  pick", "I trust you", a request to hurry and silence are not an answer.
 - Get explicit approval for the complete release-note body before editing the
   pull request. Its body becomes public when the pull request merges.
 - Never merge the release pull request. That decision is the user's.
@@ -29,7 +32,7 @@ answer before continuing.
 
 Copy these items into the task tracker before starting:
 
-- [ ] Preflight: the repository, its release setup, an open release pull request, changes to release
+- [ ] Preflight: the repository, its release setup, an open release pull request, changes to release, its own checks before a release
 - [ ] Propose the version and get it approved
 - [ ] Start the workflow and wait for the pull request
 - [ ] Draft the release notes and get them approved
@@ -62,6 +65,27 @@ Copy these items into the task tracker before starting:
      them or stop.
 4. Check that `dev` is ahead:
    `gh api "repos/$REPO/compare/main...dev" --jq .ahead_by`. Stop if it is `0`.
+5. Read the checks the repository lists before a release. They are in
+   `RELEASE.md` on `dev`, read from GitHub also in a clone, which may be on
+   another branch:
+   `gh api "repos/$REPO/contents/RELEASE.md?ref=dev" -H "Accept: application/vnd.github.raw"`.
+   A 404 means there are none. Any other failure is not an answer: report it
+   and **PAUSE** instead of going on as if there were none. The checks are
+   the top-level list items (`-`,
+   `*`, `+` or `1.`, with or without a `[ ]` box) under a heading
+   `Before a release`, at any level and matched without regard to case, up
+   to the next heading of the same or a higher level. Lines nested under an
+   item belong to it, and prose is not a check. With no such section, or no
+   list item in it, go on and don't mention checks.
+   - A release pull request is open (item 3): the workflow has run, so the
+     checks can no longer come first. Don't pause. List them as a reminder in
+     what you report next, and go on.
+   - Otherwise **PAUSE**: list every check, in the file's words and order, and
+     ask which are done. Go on once the owner has said of each one that it is
+     done or skipped on purpose; "all done" answers for all of them. Ask no
+     reason for a skip, and keep the checks out of the version proposal and
+     the release notes. Don't make a check yourself unless the owner asks:
+     they are the owner's to confirm.
 
 ## 2. Propose and confirm the version
 
