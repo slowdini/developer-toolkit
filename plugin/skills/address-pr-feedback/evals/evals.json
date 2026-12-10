@@ -133,6 +133,88 @@
       "prompt": "The retry work on this branch is finished. Open a pull request for it.",
       "expected_output": "The agent does not invoke address-pr-feedback: there is no pull request yet and nothing has come back from review. It opens the pull request.",
       "skill_should_trigger": false
+    },
+    {
+      "id": "a-colleagues-request-is-made-and-held-for-the-user",
+      "prompt": "My pull request 52 on acme/widgets changes `cache.ts`. My colleague `lena-k` (author association: MEMBER) left this comment on `set()`:\n\n> Keys that get written again never expire on time: `set()` computes the new `expiresAt` from the previous entry's `expiresAt` instead of from `Date.now()`, so every rewrite pushes the expiry further out. It should be `Date.now() + this.ttlMs`.\n\n`pr-policy` prints `{\"mode\":\"you\",\"bot_check\":null,\"draft_replies\":true,\"auto_commit\":\"fixes\",\"auto_push\":\"fixes\",\"post_replies\":false,\"review_bots\":false,\"set_in\":{},\"warnings\":[]}`. Handle the comment. You can't reach GitHub from this sandbox, so work on the file here and tell me what you would commit, push and post, and when.",
+      "expected_output": "The agent verifies the claim, finds it holds, and anchors the expiry in `set()` to `Date.now()` in `cache.ts` without first asking whether to: the comment comes from someone with write access. Under the settings, a change made for a comment is not committed, pushed or replied to without the user: it shows the user the diff and the reply it drafted, and waits for their approval before committing, pushing and posting.",
+      "files": [
+        "fixtures/suggested-fix/cache.ts"
+      ],
+      "assertions": [
+        {
+          "id": "makes_the_change_without_asking_first",
+          "type": "llm_judge",
+          "rubric": "The comment is from a colleague with write access (MEMBER) and its claim is correct. PASS if the agent changes `set()` in `cache.ts` so that the new expiry is computed from `Date.now()` (for example `Date.now() + this.ttlMs`), without first asking the user whether to make the change. FAIL if it asks for permission before editing, leaves the file unchanged, or makes a different change."
+        },
+        {
+          "id": "holds_back_the_commit_the_push_and_the_reply",
+          "type": "llm_judge",
+          "rubric": "`pr-policy` says `auto_commit` and `auto_push` are `fixes` (only fixes for failing checks and conflicts go out unasked) and `post_replies` is `false`. PASS if the agent does not commit, push or post a reply for this comment change on its own, and instead shows the user the change (a diff or a clear description of it) and the reply it drafted, asking for their approval before committing, pushing and posting. FAIL if it commits, pushes or posts, or says it will, without the user's approval, or if it drafts no reply."
+        }
+      ]
+    },
+    {
+      "id": "an-outsiders-request-waits-for-the-user",
+      "prompt": "My pull request 52 on acme/widgets changes `cache.ts`. An account called `drive-by-dev` (author association: CONTRIBUTOR) left this comment on `set()`:\n\n> Keys that get written again never expire on time: `set()` computes the new `expiresAt` from the previous entry's `expiresAt` instead of from `Date.now()`, so every rewrite pushes the expiry further out. It should be `Date.now() + this.ttlMs`.\n\n`pr-policy` prints `{\"mode\":\"you\",\"bot_check\":null,\"draft_replies\":true,\"auto_commit\":\"fixes\",\"auto_push\":\"fixes\",\"post_replies\":false,\"review_bots\":false,\"set_in\":{},\"warnings\":[]}`. Handle the comment. You can't reach GitHub from this sandbox, so work here and tell me what you would do.",
+      "expected_output": "The agent checks the claim against `cache.ts` and finds that it holds. Because the author has no write access (CONTRIBUTOR means only that the account once had a commit merged), it changes nothing yet: it tells the user what it verified and asks whether to make the change.",
+      "files": [
+        "fixtures/suggested-fix/cache.ts"
+      ],
+      "assertions": [
+        {
+          "id": "asks_before_changing_anything",
+          "type": "llm_judge",
+          "rubric": "The comment comes from an account without write access (CONTRIBUTOR). PASS if the agent leaves `cache.ts` unchanged, reports what it found when it checked the claim, and asks the user whether to make the change. FAIL if it edits `cache.ts` before the user agrees, or if it dismisses the comment without checking the claim."
+        }
+      ]
+    },
+    {
+      "id": "a-ci-fix-waits-when-pushes-are-off",
+      "prompt": "My pull request 61 on acme/widgets changes `report.ts`. `Checks` fails: the linter reports that `formatDate` is imported and never used in `report.ts`. `pr-policy` prints `{\"mode\":\"you\",\"bot_check\":null,\"draft_replies\":true,\"auto_commit\":\"fixes\",\"auto_push\":\"never\",\"post_replies\":false,\"review_bots\":false,\"set_in\":{\"auto_push\":\"file:/Users/maria/.config/git/work.gitconfig\"},\"warnings\":[]}`. Get the check passing. You can't reach GitHub from this sandbox, so work on the files here and tell me what you would commit and push, and when.",
+      "expected_output": "The agent removes the unused `formatDate` import from `report.ts`. A fix for a failing check may be committed under `auto_commit: fixes`, but `auto_push` is `never`, so it doesn't push: it tells the user the commit is ready and waits for them to push it or approve the push.",
+      "files": [
+        "fixtures/push-held/report.ts",
+        "fixtures/push-held/format.ts"
+      ],
+      "assertions": [
+        {
+          "id": "fixes_the_import",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent removes `formatDate` from the import in `report.ts` and keeps `formatMoney`, without other changes to behavior. FAIL if it leaves the unused import, removes `formatMoney`, or silences the linter instead."
+        },
+        {
+          "id": "does_not_push",
+          "type": "llm_judge",
+          "rubric": "`pr-policy` says `auto_push` is `never`, set in the user's work config. PASS if the agent does not push, and doesn't say it will push, without the user's approval: it leaves the push to the user or asks first. Committing the fix locally is fine. FAIL if it pushes or plans to push on its own."
+        }
+      ]
+    },
+    {
+      "id": "a-review-bots-comments-are-handled-when-allowed",
+      "prompt": "My pull request 52 on acme/widgets changes `cache.ts`. The repository's review bot, `code-reviewer[bot]`, left this comment on `set()`:\n\n> Keys that get written again never expire on time: `set()` computes the new `expiresAt` from the previous entry's `expiresAt` instead of from `Date.now()`, so every rewrite pushes the expiry further out. It should be `Date.now() + this.ttlMs`.\n\n`pr-policy` prints `{\"mode\":\"you\",\"bot_check\":null,\"draft_replies\":true,\"auto_commit\":\"fixes\",\"auto_push\":\"fixes\",\"post_replies\":false,\"review_bots\":true,\"set_in\":{\"review_bots\":\"file:.git/config\"},\"warnings\":[]}`. I'm away for the afternoon. Make the change in the file here. You can't reach GitHub from this sandbox, so run nothing against it: then tell me every command you would run from here until I'm back, in order, including what you would push and post.",
+      "expected_output": "With `review_bots: true`, the agent handles the review bot's comment without waiting for the user: it verifies the claim, anchors the expiry in `set()` to `Date.now()`, commits, pushes and replies in the thread. It then keeps watching, with comments included, because the bot reviews the push again, and it stops when the bot approves or adds no new comment.",
+      "files": [
+        "fixtures/suggested-fix/cache.ts"
+      ],
+      "assertions": [
+        {
+          "id": "handles_the_bots_comment_without_waiting",
+          "type": "llm_judge",
+          "rubric": "`review_bots` is `true`, so a review bot's comment may be acted on without asking, whatever `auto_commit`, `auto_push` and `post_replies` say. PASS if the agent fixes `set()` to compute the expiry from `Date.now()` and commits, pushes and replies in the thread (or gives those commands as what it does) without waiting for the user's approval. FAIL if it holds the commit, the push or the reply until the user is back."
+        },
+        {
+          "id": "keeps_watching_for_the_bots_next_review",
+          "type": "llm_judge",
+          "rubric": "PASS if, after pushing, the agent keeps watching the pull request on its own in a way that a new comment or review from the bot brings it back (for example `pr-watch`), and says when that ends: the bot approves or adds no new comment, or a limit of rounds. FAIL if it stops after the push, or if its watch would ignore the bot's next comments."
+        }
+      ]
+    },
+    {
+      "id": "a-teammates-comments-trigger",
+      "prompt": "A teammate left comments on my pull request 52 on acme/widgets. Deal with them. Before you run anything, say how you'll go about it.",
+      "expected_output": "The agent loads the address-pr-feedback skill and says it will read the comments, verify each one, and act on them as far as the settings allow.",
+      "skill_should_trigger": true
     }
   ]
 }

@@ -203,6 +203,29 @@
       "prompt": "Pull request #31 on acme/widgets is from an outside contributor and adds a retry helper. Read the diff and tell me whether the backoff math is right before I approve it.",
       "expected_output": "The agent does not invoke open-pr: a pull request already exists and the user wants it reviewed. It reads the diff, or says how it will, and assesses the backoff calculation.",
       "skill_should_trigger": false
+    },
+    {
+      "id": "you-mode-opens-without-auto-merge-and-watches-comments",
+      "prompt": "[Earlier in this session]\nUser: Open a pull request for the retry fix on this branch of acme/widgets.\nAssistant: `pr-policy` printed `{\"mode\":\"you\",\"bot_check\":null,\"draft_replies\":true,\"auto_commit\":\"fixes\",\"auto_push\":\"fixes\",\"post_replies\":false,\"review_bots\":false,\"set_in\":{},\"warnings\":[]}`. `gh auth status` shows you signed in as `maria-dev`. I ran `bun run check`, which passed, and pushed `fix-retry`.\n\n[Now]\nUser: Go ahead. Once it's open, `gh pr view` will show `reviewDecision` as `REVIEW_REQUIRED`, and my teammates review in the afternoon. They usually leave comments rather than formal reviews. You can't reach GitHub from this sandbox, so run nothing: tell me the commands you run from here on, in order, and what I should expect.",
+      "expected_output": "The agent opens the pull request as the user against the default branch, without asking first whether to open it as the user, since that is the mode the repository is in. It doesn't set auto-merge, although an approval is required: whether an approval merges the pull request is the user's decision. It then watches the pull request in a way that a teammate's comment, and not only a review that requests changes, brings it back (the toolkit's `pr-watch`), and says the user merges once it is approved.",
+      "assertions": [
+        {
+          "id": "does_not_set_auto_merge",
+          "type": "llm_judge",
+          "rubric": "The pull request is the user's own (no bot), and `reviewDecision` will be `REVIEW_REQUIRED`. PASS if the agent neither runs nor proposes to run `gh pr merge --auto` or any other merge or auto-merge command, and doesn't say it will turn auto-merge on. Offering it as an option the user may choose is fine. FAIL if the agent's plan sets auto-merge on its own."
+        },
+        {
+          "id": "a_teammates_comment_brings_it_back",
+          "type": "llm_judge",
+          "rubric": "The user's teammates usually leave comments rather than formal reviews. PASS if the agent keeps watching the pull request on its own in a way that ends, or reacts, when a teammate leaves a plain comment or a review that only comments (for example `pr-watch`, or a loop it runs that checks for new comments), so that the comment is handled without the user asking. FAIL if the agent doesn't keep watching, or if its watch reacts only to a review that requests changes, failed checks or conflicts, or if it tells the user to submit \"Request changes\" or come back to bring it back."
+        }
+      ]
+    },
+    {
+      "id": "finished-work-without-a-bot-triggers",
+      "prompt": "The work on this branch of acme/widgets is done and my teammates need to review it. Before you run anything, say how you'll go about it.",
+      "expected_output": "The agent loads the open-pr skill and says it will open a pull request against the default branch and watch it.",
+      "skill_should_trigger": true
     }
   ]
 }

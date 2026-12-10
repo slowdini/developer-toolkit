@@ -92,7 +92,7 @@ The update takes effect in a new session. A release reaches a repository in four
 3. The agent watches the pull request with [`pr-watch`](plugin/scripts/pr-watch). A failing check or a conflict with the base branch sends it to `address-pr-feedback`, which fixes what it can verify and brings the rest to you as a question in the session.
 4. You review the pull request on GitHub:
    - **Approve**, and it merges once its checks pass. That ends the flow.
-   - **Request changes**, and the agent reads every comment, pushes once, answers each thread and watches again.
+   - **Comment or request changes**, and the agent reads the feedback, pushes once, answers each thread and watches again.
 5. `clean-up-branches` removes the branch and the worktree that the merge leaves behind.
 
 Each part has one owner:
@@ -108,9 +108,9 @@ Each part has one owner:
 | Merging | Your approval. The agent never merges and never approves. |
 | Rerunning a workflow | You. The bot may not. |
 
-Three things the flow doesn't do:
+Three things to know about the flow:
 
-- **A comment alone doesn't reach the agent.** The watch ends when a review is submitted as "Request changes". Write as many comments as you like and submit them that way, or tell the agent in the session.
+- **Each comment reaches the agent as soon as it is posted.** To leave several at once, start a review and submit them together.
 - **The watch lasts as long as the session, and two days at most.** After that, ask the agent to pick the pull request up again.
 - **A push to an approved pull request waits for you.** The agent shows you the change first, and the pull request needs your approval again afterwards.
 
