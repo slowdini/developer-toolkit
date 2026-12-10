@@ -45,7 +45,7 @@ Each step is a skill. Ask for it in your own words, or name it — as `/solo-dev
    - the pull request flow: a required check and, where someone approves pull requests, one required approval and auto-merge
    - the release flow: `dev` as the default branch, the three workflows, rules for `main`
    - security: Dependabot, secret scanning, private vulnerability reporting
-3. **Work.** In a repository that commits as the bot, the agent is told at the start of each session which skills handle pull requests there. [The pull request flow](#the-pull-request-flow) has what happens from there.
+3. **Work.** In a repository that commits as the bot, the agent is told at the start of each session which skills handle pull requests there. In any repository, it is told to write Conventional Commits where the recent commits do, and when upgrade steps are pending. [The pull request flow](#the-pull-request-flow) has what happens from there.
 
 ## Skills
 

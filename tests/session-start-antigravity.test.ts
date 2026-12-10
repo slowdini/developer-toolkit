@@ -164,6 +164,19 @@ describe('antigravity session-start hook', () => {
     expect(message).toContain('test-bot[bot]')
   })
 
+  test('gives the Conventional Commits hint without the bot, and no sandbox reminder', async () => {
+    const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git')
+    await commit(repo, 'feat: add support', 'fix: handle edge case')
+
+    const result = await runAntigravityHook(repo)
+
+    expect(result.code).toBe(0)
+    const message: string = JSON.parse(result.stdout).injectSteps[0].systemMessage.systemMessage
+    expect(message).toContain('Conventional Commits')
+    expect(message).not.toContain('[bot]')
+    expect(message).not.toContain('unsandboxed')
+  })
+
   test('prints an empty JSON object when silent', async () => {
     const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
     const noConfig = await runAntigravityHook(repo)
