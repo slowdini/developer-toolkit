@@ -122,12 +122,42 @@ is on GitHub, in a working tree with no other changes:
 
 ```sh
 DEFAULT=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
-git fetch origin
-git switch --no-track -c toolkit-upgrade "origin/$DEFAULT"
+git fetch origin --prune
 ```
 
 Where the working tree holds someone's changes, leave them. Use a separate
 worktree, or PAUSE and ask.
+
+An earlier upgrade may have left a local `toolkit-upgrade`. Print its tip
+first, so that a reset can be undone (nothing prints when there is none):
+
+```sh
+git rev-parse --verify --quiet --short refs/heads/toolkit-upgrade
+```
+
+| The local `toolkit-upgrade` | Then |
+|---|---|
+| doesn't exist | `git switch --no-track -c toolkit-upgrade "origin/$DEFAULT"` |
+| is checked out in another worktree (`git worktree list --porcelain`) | PAUSE. Name that worktree's path and ask what to do. |
+| passes one of the two tests below | Reset it with `git switch --no-track -C toolkit-upgrade "origin/$DEFAULT"`. Keep the tip you printed for the report. |
+| passes neither | PAUSE. Show `git log --oneline "origin/$DEFAULT..toolkit-upgrade"`, say that these commits are on the default branch in no form you can confirm, and ask whether to continue on the branch as it is or to discard it and start from the default branch. Discard it, with the reset above, only on the user's word. |
+
+The tests, of which one is enough:
+
+- `git merge-base --is-ancestor toolkit-upgrade "origin/$DEFAULT"` prints
+  nothing: status 0 means the default branch has every commit of the branch,
+  any other status that it doesn't.
+- `gh pr list --head toolkit-upgrade --state merged --json number,headRefOid`
+  has an entry whose `headRefOid` equals `git rev-parse toolkit-upgrade`. A
+  squash merge leaves the branch's commits off the default branch, which is
+  why the first test alone isn't enough. A merged pull request that ended on
+  another commit is no proof: the branch has commits from after the merge, so
+  the PAUSE says that.
+
+A command that fails passes nothing. Never delete the local branch with
+`git branch -D`, and never force-push. When `origin/toolkit-upgrade` is still
+there after the fetch and `open_pr` is null, say so in the next PAUSE or the
+report: pushing the new branch would be refused. Leave it there.
 
 Read each step's `file`, in the order `steps` gives them, and sort it:
 
@@ -175,6 +205,8 @@ together with that skill's own, before its watch starts.
 ## 7. Report
 
 - the pull request's URL, and that the owner's approval merges it
+- when `toolkit-upgrade` was reset, the commit it was at, so that the reset can
+  be undone
 - each step and where it ended up: changed, in place, not applicable, turned
   down. An option that was turned down can still be taken up later by asking
   for it by name.
