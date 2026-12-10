@@ -157,8 +157,9 @@ Run the agreed commands in this order. Each depends on the one before it.
 
 Stop at the first command that fails and report what it printed.
 
-Layer B's commands, `default-branch dev` and `ruleset main`, are not part of
-this order. [Setting up the release flow](references/release-flow.md) says
+Layer B's commands, `default-branch dev`, `ruleset main` and
+`release-environment`, are not part of this order.
+[Setting up the release flow](references/release-flow.md) says
 where each goes.
 
 ## 5. Put file changes in a pull request

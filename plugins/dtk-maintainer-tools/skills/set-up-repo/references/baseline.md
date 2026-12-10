@@ -48,6 +48,7 @@ Work lands on `dev`. Merging `dev` into `main` is the release.
 | `release-workflows`, `shared-actions` | The release logic lives in the toolkit's actions, so a fix reaches every repository. `release-pr.yml` is known by its name, which `create-release-pr` starts it by. The workflow that publishes is the one that calls `publish-release`, under any file name. Where none does, `release.yml` counts as the repository's own. |
 | `check-names` | A required check that no job reports stays pending, and nothing merges. A check tied to another service isn't judged. |
 | `release-token`, `release-token-expiry` | The release workflow needs the owner's token, because a push made with the default workflow token doesn't trigger CI. GitHub doesn't show when a secret's token runs out, so a variable records it. |
+| `release-token-environment` | The release token gets past the rules on `dev`. Any workflow pushed to any branch can read a repository secret, also one the bot pushes, so the token is a secret of the `release-pr` environment, which only `dev` may deploy to. A private repository needs a paid plan for environments. |
 | `unused-secrets` | A secret nothing uses is a credential with no purpose. |
 
 A release pull request needs no approval on `main`. The owner opens it, through
