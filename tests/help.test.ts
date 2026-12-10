@@ -8,6 +8,7 @@ const PROGRAMS: Record<string, string> = {
   'bot-setup': BOT_SCRIPTS,
   'branch-cleanup': DEV_SCRIPTS,
   'github-bot': BOT_SCRIPTS,
+  'merge-check': DEV_SCRIPTS,
   'pr-policy': DEV_SCRIPTS,
   'pr-watch': DEV_SCRIPTS,
   'release-check': MAINTAINER_SCRIPTS,
