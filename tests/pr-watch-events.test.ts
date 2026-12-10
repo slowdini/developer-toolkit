@@ -261,6 +261,48 @@ describe('what pr-watch makes of a look', () => {
       expect(report(await watch(sandbox, pullRequest(approvedState))).event).toBe('approved')
     })
 
+    test('an approval with line comments is a comment', async () => {
+      const approved = pullRequest({
+        reviewDecision: 'APPROVED',
+        reviews: [{ ...review('APPROVED', 5, 'colleague'), comments: { totalCount: 2 } }],
+      })
+
+      const result = report(await watch(sandbox, approved))
+      expect(result.event).toBe('commented')
+      expect(result.comments).toEqual([{ author: 'colleague', is_bot: false, at: at(5) }])
+    })
+
+    test('after it is answered, the same approval is approved', async () => {
+      const approved = pullRequest({
+        reviewDecision: 'APPROVED',
+        reviews: [{ ...review('APPROVED', 5, 'colleague'), comments: { totalCount: 2 } }],
+      })
+
+      const result = report(await watch(sandbox, approved, '--after', at(5)))
+      expect(result.event).toBe('approved')
+    })
+
+    test('an approval with a body and no line comments is not a comment', async () => {
+      const approved = pullRequest({
+        reviewDecision: 'APPROVED',
+        reviews: [{ ...review('APPROVED', 5, 'colleague'), comments: { totalCount: 0 } }],
+      })
+
+      expect(report(await watch(sandbox, approved)).event).toBe('approved')
+    })
+
+    test('a later approval answers an approval that had line comments', async () => {
+      const approved = pullRequest({
+        reviewDecision: 'APPROVED',
+        reviews: [
+          { ...review('APPROVED', 5, 'colleague'), comments: { totalCount: 2 } },
+          review('APPROVED', 8, 'colleague'),
+        ],
+      })
+
+      expect(report(await watch(sandbox, approved)).event).toBe('approved')
+    })
+
     test('an unsubmitted or dismissed review is not a comment', async () => {
       const quiet = pullRequest({
         reviews: [review('PENDING', null, 'colleague'), review('DISMISSED', 5, 'colleague')],

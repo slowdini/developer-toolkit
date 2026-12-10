@@ -28,6 +28,8 @@ export interface Review {
   state: string
   submittedAt: string | null
   author: Author | null
+  /** The line comments the review carries. A review without the field says nothing about them. */
+  comments?: { totalCount: number }
 }
 
 export interface Comment {

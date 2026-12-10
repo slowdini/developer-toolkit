@@ -41,11 +41,14 @@ def waiting: . == "PENDING" or . == "EXPECTED";
 # --- Comments ---
 # Every review that says something, and every comment on the pull request, from anyone
 # but its author. An approval says it is done, and answers what its reviewer said before
-# it. A dismissed review no longer counts. A request for changes that is left out with
-# --ignore isn't brought back as a comment.
+# it, unless it carries line comments: then it is a comment itself, and its body doesn't
+# matter. A later approval of the same reviewer answers it. A dismissed review no longer
+# counts. A request for changes that is left out with --ignore isn't brought back as a
+# comment.
 | [$reviews[] | select(.state == "APPROVED")] as $approvals
 | ($ignored | index("changes-requested") != null) as $no_requests
-| ([$reviews[] | select(by != $author and .state != "APPROVED" and .state != "DISMISSED")
+| ([$reviews[] | select(by != $author and .state != "DISMISSED")
+    | select(.state != "APPROVED" or (.comments.totalCount // 0) > 0)
     | select(($no_requests and .state == "CHANGES_REQUESTED") | not)
     | {author: by, is_bot: from_bot, at: .submittedAt}]
    + [$pr.comments.nodes[]? | select(by != $author)
