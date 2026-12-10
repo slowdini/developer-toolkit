@@ -2,8 +2,6 @@
 // that contradict each other, and checks or secrets that only look unused.
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { join } from 'node:path'
-import { initRepo, SCRIPTS, setUpBot, stubGitHubApi } from './helpers/bot.ts'
 import {
   at,
   baselineRepo,
@@ -234,20 +232,5 @@ describe('secrets that only look unused', () => {
     )
 
     unknown(report, ['unused-secrets'])
-  })
-})
-
-describe('whether the App is installed', () => {
-  test('asks about this repository, whatever token is cached for its owner', async () => {
-    setUpBot(sandbox)
-    const clone = await initRepo(sandbox, 'https://github.com/acme/widgets.git')
-    // From here on a token for another repository of the same owner is cached.
-    const cached = await sandbox.run([join(SCRIPTS, 'github-bot'), 'token', 'acme/other'])
-    expect(cached.code).toBe(0)
-    stubGitHubApi(sandbox, { installed: false })
-
-    const { report } = await audit(baselineRepo(), { cwd: clone, args: [] })
-
-    expect(finding(report, 'app-installed').ok).toBe(false)
   })
 })

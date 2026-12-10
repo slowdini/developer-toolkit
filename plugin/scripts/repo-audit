@@ -1,13 +1,19 @@
 #!/bin/bash
 # repo-audit: compares a GitHub repository with the toolkit's baseline. It only reads.
 #
-#   repo-audit [owner/repo]   print the findings as JSON (default: this repo's origin)
+#   repo-audit [--approvals N] [owner/repo]
+#                             print the findings as JSON (default: this repo's origin)
 #
-# The baseline has three layers: A, pull requests from the bot that the owner approves;
-# B, releases through a dev-to-main pull request; C, security settings. Each finding
-# says which layer it belongs to, whether it holds, and what would fix it.
+#   --approvals 1|0           how many approvals a pull request into the default branch
+#                             needs: 1 (the default), or 0 where nobody approves them
 #
-# Most of what it reads is visible to admins only, so it runs gh as you, not as the bot.
+# The baseline has three layers: A, pull requests into the default branch that pass
+# their checks and get an approval where someone approves; B, releases through a
+# dev-to-main pull request; C, security settings. Each finding says which layer it
+# belongs to, whether it holds, and what would fix it.
+#
+# Most of what it reads is visible to admins only, so it runs gh as you, also where gh
+# otherwise acts as a bot.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,14 +47,28 @@ present() {
   if [ -n "$unsure" ]; then echo null; else echo false; fi
 }
 
-case ${1:-} in
-  -h | --help)
-    sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
-    exit 0
-    ;;
-esac
+repo="" approvals=1
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h | --help)
+      sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
+      exit 0
+      ;;
+    --approvals)
+      [ $# -ge 2 ] || die "--approvals needs a value"
+      approvals=$2
+      shift 2
+      ;;
+    -*) die "unknown option: $1" ;;
+    *)
+      [ -z "$repo" ] || die "too many arguments: $1"
+      repo=$1
+      shift
+      ;;
+  esac
+done
+[[ $approvals =~ ^[01]$ ]] || die "--approvals takes 0 or 1"
 
-repo=${1:-}
 [ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
 valid_repo "$repo" || die "not a GitHub repository name: $repo"
 
@@ -64,6 +84,7 @@ default=$(printf '%s' "$answer" | jq -r '.default_branch // empty')
 put repo "$answer"
 put_text name "$repo"
 put_text today "${SDT_TODAY:-$(date +%Y-%m-%d)}"
+put approvals "$approvals"
 
 # --- Rules ---
 put rulesets "$(get "repos/$repo/rulesets?includes_parents=false&per_page=100")"
@@ -110,25 +131,5 @@ put workflow_permissions "$(get "repos/$repo/actions/permissions/workflow")"
 
 put dependabot "$(present .github/dependabot.yml .github/dependabot.yaml)"
 put policy "$(present SECURITY.md .github/SECURITY.md docs/SECURITY.md)"
-
-# --- This machine: the clone the audit runs in, and the bot ---
-remote=""
-if url=$(git remote get-url origin 2>/dev/null) && here=$(github_repo "$url") \
-  && [ "$(lower "$here")" = "$(lower "$repo")" ]; then
-  case $url in
-    https://github.com/*) remote=https ;;
-    *) remote=other ;;
-  esac
-fi
-put_text remote "$remote"
-
-app="" slug=""
-if [ -f "$SDT_CONFIG_DIR/config" ]; then
-  load_config
-  slug=$APP_SLUG
-  if "$HERE/github-bot" installed "$repo" >/dev/null 2>&1; then app=true; else app=false; fi
-fi
-put_text app "$app"
-put_text app_slug "$slug"
 
 jq -s 'from_entries' "$ANSWERS" | jq -L "$HERE/lib" -f "$HERE/lib/repo-audit.jq"

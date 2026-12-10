@@ -3,18 +3,22 @@
 #
 #   repo-apply [--repo owner/repo] [--dry-run] <piece>
 #
-#   ruleset default [--check NAME]... [--ruleset ID]
-#                         pull requests into the default branch need the owner's approval
+#   ruleset default [--check NAME]... [--ruleset ID] [--approvals 1|0]
+#                         pull requests into the default branch need an approval, or
+#                         with --approvals 0 none, where nobody approves them
 #   ruleset main [--ruleset ID]
 #                         main takes release pull requests only, as merge commits
-#   flags                 auto-merge and deleting merged branches
+#   flags [--approvals 1|0]
+#                         auto-merge and deleting merged branches; with --approvals 0,
+#                         deleting merged branches only
 #   security              Dependabot, secret scanning and a read-only workflow token
 #   default-branch NAME   make NAME the default branch, creating it first if needed
 #
 # Each piece changes only what differs, so running it again does nothing. --dry-run says
 # what would change and changes nothing. repo-audit names the piece that fixes a finding.
 #
-# These are settings only an admin may change, so it runs gh as you, not as the bot.
+# These are settings only an admin may change, so it runs gh as you, also where gh
+# otherwise acts as a bot.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -107,7 +111,8 @@ apply_ruleset() {
 
   plan=$(printf '%s' "$existing" | jq -L "$HERE/lib" \
     --argjson baseline "$baseline" --argjson checks "$CHECKS" --arg which "$which" \
-    'include "rulesets"; plan($baseline; $which; $checks)') \
+    --argjson approvals "$APPROVALS" \
+    'include "rulesets"; plan($baseline; $which; $checks; $approvals)') \
     || die "couldn't work out the changes to the ruleset"
   name=$(field "$plan" .name)
   create=$(field "$plan" .create)
@@ -152,22 +157,27 @@ apply_ruleset() {
 # --- flags ---
 
 apply_flags() {
-  local rules approval auto delete body='{}' turning="" note="" answer
+  local rules approval=false auto delete body='{}' turning="" note="" answer
   auto=$(field "$repo_json" '.allow_auto_merge == true')
   delete=$(field "$repo_json" '.delete_branch_on_merge == true')
-  rules=$(get "repos/$repo/rules/branches/$default?per_page=100")
-  if [ "$rules" = '{"error":403}' ]; then
-    # No rulesets on this plan, so no rule that requires an approval either.
-    rules='[]'
-  elif is_error "$rules"; then
-    unreadable_rules "$default" "$rules"
+  if [ "$APPROVALS" != 0 ]; then
+    rules=$(get "repos/$repo/rules/branches/$default?per_page=100")
+    if [ "$rules" = '{"error":403}' ]; then
+      # No rulesets on this plan, so no rule that requires an approval either.
+      rules='[]'
+    elif is_error "$rules"; then
+      unreadable_rules "$default" "$rules"
+    fi
+    approval=$(field "$rules" \
+      'any(.[]; .type == "pull_request" and (.parameters.required_approving_review_count // 0) >= 1)')
   fi
-  approval=$(field "$rules" \
-    'any(.[]; .type == "pull_request" and (.parameters.required_approving_review_count // 0) >= 1)')
 
   # Auto-merge without a required approval merges a pull request as soon as its checks
-  # pass, so it goes on only once the approval rule is there.
-  if [ "$auto" != true ]; then
+  # pass, so it goes on only once the approval rule is there. Where nobody approves,
+  # it is left as it is.
+  if [ "$APPROVALS" = 0 ]; then
+    :
+  elif [ "$auto" != true ]; then
     if [ "$approval" = true ]; then
       body=$(field "$body" '.allow_auto_merge = true | tojson')
       turning="auto-merge"
@@ -183,7 +193,11 @@ apply_flags() {
   fi
 
   if [ -z "$turning" ]; then
-    [ -n "$note" ] || echo "Auto-merge and deleting merged branches are already on."
+    if [ "$APPROVALS" = 0 ]; then
+      echo "Deleting merged branches is already on."
+    else
+      [ -n "$note" ] || echo "Auto-merge and deleting merged branches are already on."
+    fi
   elif [ -n "$DRY_RUN" ]; then
     echo "Would turn on: $turning."
   else
@@ -316,7 +330,7 @@ apply_default_branch() {
 
 # --- Arguments ---
 
-repo="" DRY_RUN="" piece="" what="" checks="" RULESET_ID=""
+repo="" DRY_RUN="" piece="" what="" checks="" RULESET_ID="" APPROVALS=""
 while [ $# -gt 0 ]; do
   case $1 in
     --repo)
@@ -332,6 +346,11 @@ while [ $# -gt 0 ]; do
     --ruleset)
       need "$@"
       RULESET_ID=$2
+      shift 2
+      ;;
+    --approvals)
+      need "$@"
+      APPROVALS=$2
       shift 2
       ;;
     --dry-run)
@@ -370,6 +389,14 @@ esac
   || die "--check goes with ruleset default. The ruleset for main always requires Checks and Release guard."
 [ -z "$RULESET_ID" ] || [ "$piece" = ruleset ] || die "--ruleset goes with ruleset"
 [[ $RULESET_ID =~ ^[0-9]*$ ]] || die "--ruleset takes the number of a ruleset"
+case "$APPROVALS" in
+  "") APPROVALS=1 ;;
+  0 | 1)
+    [ "$piece $what" = "ruleset default" ] || [ "$piece" = flags ] \
+      || die "--approvals goes with ruleset default or flags"
+    ;;
+  *) die "--approvals takes 0 or 1" ;;
+esac
 CHECKS=$(printf '%s' "$checks" | jq -R . | jq -s -c 'map(select(. != ""))')
 
 [ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1

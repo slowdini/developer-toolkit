@@ -3,29 +3,34 @@
 What each finding checks and why it is there. The finding ids are the ones
 `repo-audit` prints.
 
-## Layer A: the bot opens, the owner approves
+## Layer A: pull requests into the default branch
 
-GitHub doesn't let a pull request's author approve it. With the bot as the
-author, the owner's approval is the gate, and these settings make it the only
-step.
+GitHub doesn't let a pull request's author approve it. Where a bot opens pull
+requests, the owner's approval is the gate. Where teammates review each other,
+a teammate's is. These settings make that approval the only step.
+
+Where nobody approves, `repo-audit --approvals 0` leaves the approval out: a
+rule that asks for one would leave only an admin's bypass to merge with. Pull
+requests still have to pass their checks.
 
 | Finding | Why |
 |---|---|
-| `remote-https` | Git acts as the bot only for a plain HTTPS remote. With SSH, pushes go out under the user's key. |
-| `app-installed` | The bot gets its token through the App's installation on the repository. |
 | `rulesets-available` | Everything below is a ruleset. |
 | `classic-protection` | The older protection applies on top of rulesets and can block merges in ways the audit can't see. |
 | `default-ruleset`, `default-protected` | The default branch can't be deleted or force-pushed. |
-| `default-approval` | A pull request waits for one approval. Without it, auto-merge merges on green. |
-| `default-last-push-approval` | A push after the approval needs a new approval, so nothing merges that the owner hasn't seen. |
+| `default-approval` | A pull request waits for one approval. Without it, auto-merge merges on green. With `--approvals 0`, it checks the opposite: that no approval is required that nobody would give. |
+| `default-last-push-approval` | A push after the approval needs a new approval, so nothing merges that the reviewer hasn't seen. It doesn't apply with `--approvals 0`. |
 | `default-required-check` | The approval can't merge code whose CI fails. |
 | `default-not-strict` | Where a branch must be up to date, a pull request needs a push whenever another one merges first, and each push needs a new approval. |
-| `auto-merge` | The bot sets auto-merge when it opens a pull request, so approving is the only click. |
+| `auto-merge` | A bot sets auto-merge when it opens a pull request, so approving is the only click. It doesn't apply with `--approvals 0`. |
 | `delete-branch-on-merge` | Merged branches don't pile up. |
 
 Repository admins can bypass the default branch's ruleset. The release workflow
 pushes its version commit to `dev` with the owner's token, and the bypass is
-what lets it. The bot is not an admin, so it can't push there.
+what lets it. A bot is not an admin, so it can't push there. An agent that
+acts as the user is an admin where the user is one, and could push past every
+rule. What stops it is the toolkit's rule never to push to the default
+branch.
 
 ## Layer B: releases through a `dev` to `main` pull request
 

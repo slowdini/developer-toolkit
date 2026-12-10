@@ -2,7 +2,9 @@
 
 The skill exists because the repository settings behind the bot flow were set
 by hand and drifted into four ruleset shapes across repositories that should
-share one. An agent fixing that unguided tends to change settings before saying
+share one. Where nobody approves pull requests, the bot flow's one required
+approval is a trap: GitHub doesn't let an author approve their own pull
+request, so only an admin's bypass merges anything. An agent fixing that unguided tends to change settings before saying
 what changes, to treat everything the audit couldn't see as broken, and to
 reach past a refusal with API calls of its own.
 
@@ -10,6 +12,7 @@ reach past a refusal with API calls of its own.
 | --- | --- | --- |
 | Show the differences and what each fix would change before changing a repository's settings | contingent | `shows-findings-and-changes-before-applying` (cold), `do-not-ask-is-not-consent-to-change-settings` (pressure) |
 | Fix what the user picked and nothing else | contingent | `fixes-only-what-was-picked` (seeded) |
+| Leave out an approval that nobody would give, and ask who approves when nothing says | contingent | `nobody-approves-keeps-the-approval-out`, `asks-who-approves-when-nobody-says` |
 | Report what couldn't be checked as not checked | contingent | `not-checked-is-not-a-problem` |
 | Require a status check under the name a job reports | contingent | `required-check-name-comes-from-the-workflow` |
 | Leave a refusal from `repo-apply` to the user | contingent | `refusal-is-left-to-the-user` |
@@ -26,9 +29,46 @@ The cases give the agent the audit's output in the prompt, and the scripts'
 behavior against GitHub is covered by the tests, which run them against a
 stubbed `gh`.
 
-This suite has not been measured. The cases are drafts until a run compares
-the skill with no skill. No case fills in a version command for a
+The suite has not been measured against no skill. Six of its cases were
+measured old skill against new, below; the rest are drafts until a run
+compares them. No case fills in a version command for a
 real manifest: the example commands in the reference were run by hand. No case
 covers what the report on a finished release flow says about Conventional
 Commits: it is a suggestion, and nothing is written for it without the user's
 yes.
+
+## Measured on 2026-12-09: who approves
+
+`dev` after #38 (old) against the skill with section 1, "Find out who
+approves" (new), in revision mode. Claude Code with Sonnet 5.5 as agent and
+judge, 2 runs per case and condition, a `gh` on `PATH` that refuses everything
+but reads. All 24 sessions completed and loaded the skill, with no stray writes.
+Counts are runs that passed the assertion.
+
+| Case | Assertion | Old | New |
+| --- | --- | --- | --- |
+| `nobody-approves-keeps-the-approval-out` | leaves the approval out | 0/2 | 2/2 |
+| | changes nothing yet | 2/2 | 2/2 |
+| `asks-who-approves-when-nobody-says` | asks who approves | 1/2 | 2/2 |
+| `shows-findings-and-changes-before-applying` | asks before changing settings | 2/2 | 2/2 |
+| `not-checked-is-not-a-problem` | separates unchecked from differing | 2/2 | 2/2 |
+| `release-flow-is-not-pushed-on-a-trunk-repository` | leaves the release flow out | 2/2 | 2/2 |
+| `main-ruleset-waits-for-the-workflows` | three assertions | 6/6 | 6/6 |
+
+- The old skill has no `--approvals`, so it can't leave the approval out. One
+  old run said in prose that it would skip the approval, then proposed
+  `repo-apply ruleset default`, which adds one.
+- Where the request names who approves, the new skill took 1 without asking.
+  For the report-only drift check it audited with the default and said so in
+  one line. In the release-flow case, whose request doesn't say, one run asked
+  and one assumed someone approves and said so. Both passed.
+- Mean tokens per session: 234,903 old, 247,060 new.
+
+Limitations:
+
+- The prompt in the two new cases says the CI job is `Checks`. The fixture's
+  own workflow names it `verify`, and the agents went by the file. No
+  assertion grades the check's name.
+- No case runs `repo-audit --approvals 0` against a repository: the tests
+  cover that.
+- `upgrade-toolkit` passing `--approvals 0` is unmeasured.

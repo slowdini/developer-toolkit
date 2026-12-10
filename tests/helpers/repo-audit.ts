@@ -19,6 +19,7 @@ export interface Report {
   repo: string
   default_branch: string
   visibility: string
+  approvals: number
   findings: Finding[]
 }
 

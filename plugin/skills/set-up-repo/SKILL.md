@@ -1,14 +1,14 @@
 ---
 name: set-up-repo
-description: Use when a GitHub repository needs the settings that make an agent's pull requests wait for the owner's approval — setting up a new repository, adopting one that already has branch protection or rulesets, or checking whether one has drifted. Also when a bot's pull request merged without review, can't merge, or auto-merge isn't offered, for a repository's security settings such as Dependabot, secret scanning and a security policy, and for giving a repository releases through a dev-to-main release pull request.
+description: Use when a GitHub repository needs the settings that make an agent's pull requests wait for passing checks and a reviewer's approval — setting up a new repository, adopting one that already has branch protection or rulesets, or checking whether one has drifted. Also when a pull request merged without review, can't merge, or auto-merge isn't offered, for a repository's security settings such as Dependabot, secret scanning and a security policy, and for giving a repository releases through a dev-to-main release pull request.
 ---
 
 # Set up a repository
 
-A bot that opens pull requests is half of the flow. The repository supplies the
-other half: a rule that the owner approves before anything merges, auto-merge
-so that the approval is the only click, and a required check so that the
-approval isn't given to failing code.
+An agent that opens pull requests is half of the flow. The repository supplies
+the other half: a required check, so that nothing merges with failing CI, and,
+where someone reviews, a rule that a pull request waits for their approval,
+with auto-merge so that the approval is the only click.
 
 This skill compares a repository with that baseline and applies what the user
 picks. The baseline also covers security settings and, for a repository that
@@ -21,7 +21,7 @@ reference in this skill):
 - `repo-audit` reads the repository and prints findings.
 - `repo-apply` changes one piece of it.
 
-Both run `gh` as the user, also in a session where `gh` otherwise acts as the
+Both run `gh` as the user, also in a session where `gh` otherwise acts as a
 bot, because only an admin may read or change these settings.
 
 **PAUSE** means ask the stated question and end the turn. Wait for the user's
@@ -54,6 +54,7 @@ answer before continuing.
 
 Copy these items into the task tracker before starting:
 
+- [ ] Find out who approves pull requests into the default branch
 - [ ] Audit the repository
 - [ ] Show the findings with what each fix would change, and agree what to fix
 - [ ] Apply the agreed settings in order
@@ -61,15 +62,31 @@ Copy these items into the task tracker before starting:
 - [ ] Hand over the manual fixes
 - [ ] Audit again and report
 
-## 1. Audit
+## 1. Find out who approves
+
+Layer A depends on who approves pull requests into the default branch:
+
+| Who approves | `--approvals` |
+|---|---|
+| The owner approves a bot's pull requests. A clone that commits as a bot has a `git config user.email` that ends in `[bot]@users.noreply.github.com`. | 1, the default |
+| Teammates review each other's. | 1 |
+| Nobody: the user merges their own pull requests. | 0 |
+
+Take it from the request or the clone. When neither says, PAUSE and ask,
+unless the user asked only for a report. Then audit with the default and say
+in one line that the audit assumed someone approves.
+
+GitHub doesn't let anyone approve their own pull request. A rule that asks for
+an approval that nobody gives leaves only an admin's bypass to merge with, and
+auto-merge never fires. With 0, pass `--approvals 0` to `repo-audit`. The fixes
+it prints keep it.
+
+## 2. Audit
 
 ```sh
 "${CLAUDE_PLUGIN_ROOT}/scripts/repo-audit"              # the clone you are in
 "${CLAUDE_PLUGIN_ROOT}/scripts/repo-audit" OWNER/REPO   # any other repository
 ```
-
-Run it inside a clone when there is one. Only there can it check the clone's
-remote.
 
 It prints `findings`, each with a `layer`, an `id`, a `summary` and:
 
@@ -81,7 +98,7 @@ It prints `findings`, each with a `layer`, an `id`, a `summary` and:
 
 | Layer | What it is | Who needs it |
 |---|---|---|
-| A | Pull requests into the default branch wait for the owner's approval, then merge themselves. | Every repository the bot works in. |
+| A | Pull requests into the default branch pass their checks and, where someone approves, wait for that approval, then merge themselves. | Every repository an agent opens pull requests in. |
 | B | Releases through a `dev` to `main` pull request. | Only a repository that releases that way. |
 | C | Security settings and files. | Any repository. It doesn't depend on A or B. |
 
@@ -89,7 +106,7 @@ If `rulesets-available` is `false`, nothing in layer A can be applied. Read
 [adopting an existing setup](references/adopting-an-existing-setup.md) before
 going on.
 
-## 2. Agree what to fix
+## 3. Agree what to fix
 
 For each `false` finding in layers A and C whose `fix` is a `repo-apply`
 command, run that command with `--dry-run`. Several findings share one command;
@@ -126,7 +143,7 @@ PAUSE with:
 
 Ask which of these to fix.
 
-## 3. Apply the settings
+## 4. Apply the settings
 
 Run the agreed commands in this order. Each depends on the one before it.
 
@@ -134,7 +151,8 @@ Run the agreed commands in this order. Each depends on the one before it.
 2. `repo-apply flags`. It leaves auto-merge off while no approval is required,
    because auto-merge would then merge a pull request as soon as its checks
    pass. Its dry run therefore doesn't list auto-merge before step 1 has run;
-   say at the PAUSE that this step turns it on.
+   say at the PAUSE that this step turns it on. With `--approvals 0` it leaves
+   auto-merge as it is.
 3. `repo-apply security`
 
 Stop at the first command that fails and report what it printed.
@@ -143,7 +161,7 @@ Layer B's commands, `default-branch dev` and `ruleset main`, are not part of
 this order. [Setting up the release flow](references/release-flow.md) says
 where each goes.
 
-## 4. Put file changes in a pull request
+## 5. Put file changes in a pull request
 
 The templates are in `${CLAUDE_PLUGIN_ROOT}/baseline/`.
 
@@ -159,24 +177,23 @@ in.
 Branch from the default branch, commit the files and open a pull request
 against the default branch. Don't merge it.
 
-## 5. Hand over the manual fixes
+## 6. Hand over the manual fixes
 
-Give the user each agreed `manual:` fix with its command. Two are different:
+Give the user each agreed `manual:` fix with its command.
 
-- `remote-https` changes only this clone. Run its command once the user agrees.
-- `app-installed` is a link. The user installs the App there.
+## 7. Audit again and report
 
-## 6. Audit again and report
-
-Run `repo-audit` again and report from its output, not from memory:
+Run `repo-audit` again, with the same `--approvals`, and report from its
+output, not from memory:
 
 - what now matches
 - what is still open, and why: not picked, manual, or waiting for the pull
   request to merge. A file finding stays `false` until then.
 - what was not checked
 
-When layer A has no `false` finding left, say what that means for the user: a
-pull request from the bot waits for their approval, and approving it merges it.
+When layer A has no `false` finding left, say what that means for the user.
+With one approval, a pull request waits for it, and approving merges it once
+its checks pass. With none, a pull request can merge once its checks pass.
 
 To explain why a setting is in the baseline, read
 [the baseline](references/baseline.md).

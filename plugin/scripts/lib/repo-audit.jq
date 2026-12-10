@@ -1,7 +1,8 @@
 # Turns what repo-audit read from GitHub into findings.
 #
 # Input: one object, keyed as repo-audit names its answers. An answer of {"error": N}
-# stands for an HTTP error with status N.
+# stands for an HTTP error with status N. `approvals` is how many approvals a pull
+# request into the default branch should need: 1, or 0 where nobody approves.
 #
 # Each finding is {layer, id, ok, summary, fix}. `ok` is true, false, or null when it
 # couldn't be told from here. `fix` is set only when `ok` is false: a repo-apply
@@ -29,6 +30,10 @@ def listed: map("`\(.)`") | join(", ");
 . as $in
 | $in.repo as $repo
 | $in.name as $name
+| ($in.approvals // 1) as $approvals
+| ($approvals == 0) as $nobody
+  # Fixes for the default branch keep the approval count the audit was run for.
+| (if $nobody then " --approvals 0" else "" end) as $keep
 | $repo.default_branch as $default
 | ($repo.private == true) as $private
 # GitHub answers 403 for the rulesets of a private repository on a free plan.
@@ -118,20 +123,9 @@ def listed: map("`\(.)`") | join(", ");
     repo: $name,
     default_branch: $default,
     visibility: ($repo.visibility // (if $private then "private" else "public" end)),
+    approvals: $approvals,
     findings: [
-      # --- A: pull requests from the bot, approved by the owner ---
-      finding("A"; "remote-https";
-        (if $in.remote == "" then null else $in.remote == "https" end);
-        (if $in.remote == "" then "Not checked: the audit didn't run in a clone of this repository."
-         elif $in.remote == "https" then "This clone's origin is a plain HTTPS remote."
-         else "This clone's origin isn't a plain HTTPS remote, so git doesn't act as the bot here." end);
-        "manual: git remote set-url origin https://github.com/\($name).git"),
-      finding("A"; "app-installed";
-        (if $in.app == "" then null else $in.app == "true" end);
-        (if $in.app == "" then "Not checked: the bot isn't set up on this machine."
-         elif $in.app == "true" then "The bot's GitHub App is installed on this repository."
-         else "The bot's GitHub App didn't answer for this repository. It may not be installed here." end);
-        "manual: install the App at https://github.com/apps/\($in.app_slug)/installations/new"),
+      # --- A: pull requests into the default branch, approved where someone approves ---
       finding("A"; "rulesets-available";
         (if $no_rulesets then false elif $rulesets_unread then null else true end);
         (if $no_rulesets then "Rulesets aren't available here. A private repository needs a paid plan to have them."
@@ -147,45 +141,62 @@ def listed: map("`\(.)`") | join(", ");
       rule_finding("A"; "default-ruleset"; $in.rules_default;
         ($rd | length > 0);
         "A ruleset covers `\($default)`."; "No active ruleset covers `\($default)`.";
-        "repo-apply ruleset default"),
-      rule_finding("A"; "default-approval"; $in.rules_default;
-        $approval;
-        "A pull request into `\($default)` needs an approval."; "A pull request into `\($default)` needs no approval, so nothing waits for the owner.";
-        "repo-apply ruleset default"),
-      rule_finding("A"; "default-last-push-approval"; $in.rules_default;
-        $reapproval;
-        "A push after the approval needs a new approval."; "An approval stays valid after a later push, so unreviewed commits can merge.";
-        "repo-apply ruleset default"),
+        "repo-apply ruleset default\($keep)"),
+      (if $nobody then
+        rule_finding("A"; "default-approval"; $in.rules_default;
+          ($approval | not);
+          "A pull request into `\($default)` needs no approval, and nobody here gives one.";
+          "A pull request into `\($default)` needs an approval, and nobody here gives one, so only an admin's bypass merges it.";
+          "repo-apply ruleset default --approvals 0")
+       else
+        rule_finding("A"; "default-approval"; $in.rules_default;
+          $approval;
+          "A pull request into `\($default)` needs an approval."; "A pull request into `\($default)` needs no approval, so nothing waits for a review.";
+          "repo-apply ruleset default")
+       end),
+      (if $nobody then
+        finding("A"; "default-last-push-approval"; null; "Doesn't apply: nobody approves pull requests here."; null)
+       else
+        rule_finding("A"; "default-last-push-approval"; $in.rules_default;
+          $reapproval;
+          "A push after the approval needs a new approval."; "An approval stays valid after a later push, so unreviewed commits can merge.";
+          "repo-apply ruleset default")
+       end),
       rule_finding("A"; "default-protected"; $in.rules_default;
         $default_protected;
         "`\($default)` can't be deleted or force-pushed."; "`\($default)` can be deleted or force-pushed.";
-        "repo-apply ruleset default"),
+        "repo-apply ruleset default\($keep)"),
       rule_finding("A"; "default-required-check"; $in.rules_default;
         ($default_checks | length > 0);
         "`\($default)` requires \($default_checks | listed) to pass."; "`\($default)` requires no status check, so a pull request can merge with failing CI.";
-        "repo-apply ruleset default --check NAME, with the name of the CI job"),
+        "repo-apply ruleset default\($keep) --check NAME, with the name of the CI job"),
       rule_finding("A"; "default-not-strict"; $in.rules_default;
         ($default_strict | not);
         "`\($default)` doesn't require branches to be up to date.";
-        "`\($default)` requires branches to be up to date. A pull request then needs a push whenever another one merges first, and each push needs the owner's approval again.";
-        "repo-apply ruleset default"),
-      finding("A"; "auto-merge";
-        (if ($repo | has("allow_auto_merge") | not) then null
-         elif $repo.allow_auto_merge != true then false
-         elif $default_dark != null then null
-         else $approval end);
-        (if ($repo | has("allow_auto_merge") | not) then "Not checked: only someone who can push to the repository sees whether auto-merge is on."
-         elif $repo.allow_auto_merge != true then "Auto-merge is off, so the owner's approval doesn't merge a pull request by itself."
-         elif $default_dark != null then "Not checked: auto-merge is on, and whether an approval is required couldn't be read."
-         elif $approval then "Auto-merge is on, and it waits for the owner's approval."
-         else "Auto-merge is on and no approval is required, so a pull request merges as soon as its checks pass." end);
-        (if $repo.allow_auto_merge != true then "repo-apply flags" else "repo-apply ruleset default" end)),
+        "`\($default)` requires branches to be up to date. A pull request then needs a push whenever another one merges first\(if $nobody then "" else ", and each push needs a new approval" end).";
+        "repo-apply ruleset default\($keep)"),
+      (if $nobody then
+        finding("A"; "auto-merge"; null;
+          "Doesn't apply: with no approval required, auto-merge would merge a pull request as soon as its checks pass."; null)
+       else
+        finding("A"; "auto-merge";
+          (if ($repo | has("allow_auto_merge") | not) then null
+           elif $repo.allow_auto_merge != true then false
+           elif $default_dark != null then null
+           else $approval end);
+          (if ($repo | has("allow_auto_merge") | not) then "Not checked: only someone who can push to the repository sees whether auto-merge is on."
+           elif $repo.allow_auto_merge != true then "Auto-merge is off, so an approval doesn't merge a pull request by itself."
+           elif $default_dark != null then "Not checked: auto-merge is on, and whether an approval is required couldn't be read."
+           elif $approval then "Auto-merge is on, and it waits for an approval."
+           else "Auto-merge is on and no approval is required, so a pull request merges as soon as its checks pass." end);
+          (if $repo.allow_auto_merge != true then "repo-apply flags" else "repo-apply ruleset default" end))
+       end),
       finding("A"; "delete-branch-on-merge";
         (if ($repo | has("delete_branch_on_merge") | not) then null else $repo.delete_branch_on_merge == true end);
         (if ($repo | has("delete_branch_on_merge") | not) then "Not checked: only someone who can push to the repository sees whether merged branches are deleted."
          elif $repo.delete_branch_on_merge == true then "Merged branches are deleted."
          else "Merged branches are left behind." end);
-        "repo-apply flags"),
+        "repo-apply flags\($keep)"),
 
       # --- B: releases through a dev-to-main pull request ---
       finding("B"; "default-branch-dev";
@@ -238,7 +249,7 @@ def listed: map("`\(.)`") | join(", ");
          elif $default_bypass == null then "Not checked: the bypass list of `\($default)`'s ruleset is visible to admins only."
          elif ($default_bypass | all(admin_always)) then "A repository admin can push to `\($default)`, which the release workflow does for its version bump."
          else "No admin bypass on `\($default)`, so the release workflow can't push its version bump." end);
-        "repo-apply ruleset default"),
+        "repo-apply ruleset default\($keep)"),
       finding("B"; "release-workflows";
         (if $workflows_unread then null else ($absent | length == 0) end);
         (if $workflows_unread then $no_workflows
@@ -333,7 +344,7 @@ def listed: map("`\(.)`") | join(", ");
                and $in.workflow_permissions.can_approve_pull_request_reviews != true) end);
         (if ($in.workflow_permissions | failed) then "Not checked: the workflow token's default rights are visible to admins only."
          elif $in.workflow_permissions.default_workflow_permissions != "read" then "Workflows get a read and write token by default."
-         elif $in.workflow_permissions.can_approve_pull_request_reviews == true then "Workflows may create and approve pull requests, which would let one approve the bot's."
+         elif $in.workflow_permissions.can_approve_pull_request_reviews == true then "Workflows may create and approve pull requests, which would let one approve a pull request."
          else "Workflows get a read-only token by default and can't approve pull requests." end);
         "repo-apply security")
     ]

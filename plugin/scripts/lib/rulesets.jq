@@ -23,21 +23,26 @@ def add_checks($names):
   reduce $names[] as $name (.;
     if any(.[]; .context == $name) then . else . + [{context: $name, integration_id: 15368}] end);
 
-# The default branch: pull requests that the owner approves. A required check is added
-# only by name, because a check that no workflow reports blocks every pull request.
+# The default branch: pull requests that someone approves, or with $approvals 0, pull
+# requests that nobody has to approve. A required check is added only by name, because
+# a check that no workflow reports blocks every pull request.
 #
 # Branches needn't be up to date. Where they must be, a pull request needs a push
 # whenever another one merges first, and with a new approval required after each push,
-# the owner approves it again every time.
-def to_default($baseline; $checks):
+# the reviewer approves it again every time.
+def to_default($baseline; $checks; $approvals):
   ($baseline | parameters("pull_request")) as $pull_request
   | ($baseline | parameters("required_status_checks")) as $status_checks
   | .enforcement = "active"
   | reduce ($baseline.rules[] | select(.type != "required_status_checks")) as $rule (.; ensure_rule($rule))
   | with_parameters("pull_request";
-      .required_approving_review_count =
-        ([.required_approving_review_count // 0, $pull_request.required_approving_review_count] | max)
-      | .require_last_push_approval = $pull_request.require_last_push_approval)
+      if $approvals == 0 then
+        .required_approving_review_count = 0 | .require_last_push_approval = false
+      else
+        .required_approving_review_count =
+          ([.required_approving_review_count // 0, $pull_request.required_approving_review_count] | max)
+        | .require_last_push_approval = $pull_request.require_last_push_approval
+      end)
   | if ($checks | length) > 0 then
       ensure_rule($baseline.rules[] | select(.type == "required_status_checks")
         | .parameters.required_status_checks = [])
@@ -169,10 +174,10 @@ def pick:
 # Input: the ruleset as GitHub returns it, or null to create one. Output: {create, name,
 # body, changes, added_checks, blockers}, where an empty `changes` means there is
 # nothing to write and a `blockers` entry is a reason not to write.
-def plan($baseline; $which; $checks):
+def plan($baseline; $which; $checks; $approvals):
   (if . == null then null else body end) as $old
   | (($old // ($baseline | .rules = [] | body))
-      | if $which == "main" then to_main($baseline) else to_default($baseline; $checks) end) as $new
+      | if $which == "main" then to_main($baseline) else to_default($baseline; $checks; $approvals) end) as $new
   | {
       create: ($old == null),
       name: $new.name,
