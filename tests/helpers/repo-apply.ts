@@ -1,7 +1,6 @@
 // Running repo-apply against a stubbed GitHub, and reading back what it sent.
 
 import { join } from 'node:path'
-import { SCRIPTS } from './bot.ts'
 import {
   type Answer,
   at,
@@ -15,9 +14,10 @@ import {
   rulesFor,
   stubGitHub,
 } from './github.ts'
+import { MAINTAINER_SCRIPTS } from './plugins.ts'
 import type { RunResult, Sandbox } from './sandbox.ts'
 
-export const REPO_APPLY = join(SCRIPTS, 'repo-apply')
+export const REPO_APPLY = join(MAINTAINER_SCRIPTS, 'repo-apply')
 
 export const ADMIN = { actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }
 
@@ -38,7 +38,9 @@ export interface TestRuleset {
 /** Runs repo-apply in a session where gh would otherwise act as the bot. */
 export function repoApply(sandbox: Sandbox, routes: Routes, args: string[]): Promise<RunResult> {
   stubGitHub(sandbox, routes)
-  return sandbox.run([REPO_APPLY, '--repo', REPO, ...args], { env: { GH_TOKEN: 'the-bots-token' } })
+  return sandbox.run([REPO_APPLY, '--repo', REPO, ...args], {
+    env: { GH_TOKEN: 'ghs_the-bots-token' },
+  })
 }
 
 /** The key of a route on the baseline repository for any method. */

@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The rulesets require this job by its name, so renaming it blocks every pull request.
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # SETUP: install the toolchain, then run the linters and the tests.
+      - name: Run the checks
+        run: CHECK_COMMAND
+
+  # A merge into main is the release, so a pull request into main must come from dev
+  # or a hotfix branch and raise the version. The ruleset for main requires this job
+  # by its name.
+  release-guard:
+    name: Release guard
+    if: github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: slowdini/developer-toolkit/actions/release-guard@v0
+        with:
+          version-command: VERSION_COMMAND

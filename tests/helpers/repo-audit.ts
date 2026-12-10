@@ -1,11 +1,11 @@
 // Running repo-audit against a stubbed GitHub, and reading its findings.
 
 import { join } from 'node:path'
-import { SCRIPTS } from './bot.ts'
 import { REPO, type Routes, stubGitHub } from './github.ts'
+import { MAINTAINER_SCRIPTS } from './plugins.ts'
 import type { RunResult, Sandbox } from './sandbox.ts'
 
-export const REPO_AUDIT = join(SCRIPTS, 'repo-audit')
+export const REPO_AUDIT = join(MAINTAINER_SCRIPTS, 'repo-audit')
 
 export interface Finding {
   layer: 'A' | 'B' | 'C'
@@ -19,6 +19,7 @@ export interface Report {
   repo: string
   default_branch: string
   visibility: string
+  approvals: number
   findings: Finding[]
 }
 
@@ -31,7 +32,7 @@ export async function runAudit(
   stubGitHub(sandbox, routes)
   const result = await sandbox.run([REPO_AUDIT, ...(options.args ?? [REPO])], {
     cwd: options.cwd,
-    env: { SDT_TODAY: '2026-12-01', GH_TOKEN: 'the-bots-token' },
+    env: { DTK_TODAY: '2026-12-01', GH_TOKEN: 'ghs_the-bots-token' },
   })
   const report: Report | null = result.code === 0 ? JSON.parse(result.stdout) : null
   return { result, report }

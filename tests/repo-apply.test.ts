@@ -88,6 +88,29 @@ describe('flags', () => {
     expect(sent(writes()[0])).toEqual({ delete_branch_on_merge: true })
   })
 
+  test('with --approvals 0, leaves auto-merge alone and says nothing about it', async () => {
+    const routes = withRepo(off)
+    routes[rulesAt('dev')] = { body: [{ type: 'deletion', ruleset_id: 1 }] }
+    routes[on('PATCH', '')] = { body: { allow_auto_merge: false, delete_branch_on_merge: true } }
+
+    const result = await apply(routes, ['flags', '--approvals', '0'])
+
+    expect(result.code).toBe(0)
+    expect(sent(writes()[0])).toEqual({ delete_branch_on_merge: true })
+    expect(result.stdout).not.toContain('auto-merge')
+  })
+
+  test('with --approvals 0, needs no rules to read', async () => {
+    const routes = withRepo(off)
+    routes[rulesAt('dev')] = { status: 502 }
+    routes[on('PATCH', '')] = { body: { allow_auto_merge: false, delete_branch_on_merge: true } }
+
+    const result = await apply(routes, ['flags', '--approvals', '0'])
+
+    expect(result.code).toBe(0)
+    expect(sent(writes()[0])).toEqual({ delete_branch_on_merge: true })
+  })
+
   test('writes nothing when both are on', async () => {
     const result = await apply(baselineRepo(), ['flags'])
 

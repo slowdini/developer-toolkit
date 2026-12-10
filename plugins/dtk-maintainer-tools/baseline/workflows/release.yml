@@ -1,0 +1,26 @@
+name: Release
+
+# Tags each new version that reaches main and publishes its GitHub release.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  release:
+    name: Tag and publish the release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: slowdini/developer-toolkit/actions/publish-release@v0
+        id: release
+        with:
+          version-command: VERSION_COMMAND
+
+      # A step that ships the release somewhere else, such as a package registry, goes
+      # here with: if: steps.release.outputs.is-new == 'true'

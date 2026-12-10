@@ -1,0 +1,216 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { BOT, configDir, initRepo } from './helpers/bot.ts'
+import { DEV_SCRIPTS } from './helpers/plugins.ts'
+import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
+
+const PR_POLICY = join(DEV_SCRIPTS, 'pr-policy')
+const REMOTE = 'https://github.com/acme/widgets.git'
+
+interface Policy {
+  mode: 'you' | 'bot'
+  bot_check: string | null
+  draft_replies: boolean
+  auto_commit: 'never' | 'fixes' | 'all'
+  auto_push: 'never' | 'fixes' | 'all'
+  post_replies: boolean
+  review_bots: boolean
+  set_in: Record<string, string>
+  warnings: string[]
+}
+
+let sandbox: Sandbox
+
+beforeEach(() => {
+  sandbox = createSandbox()
+})
+
+afterEach(() => {
+  sandbox.cleanup()
+})
+
+async function policy(cwd: string): Promise<Policy> {
+  const result = await sandbox.run([PR_POLICY], { cwd })
+  expect(result.stderr).toBe('')
+  expect(result.code).toBe(0)
+  return JSON.parse(result.stdout)
+}
+
+async function git(...args: string[]): Promise<void> {
+  const result = await sandbox.run(['git', ...args])
+  if (result.code !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`)
+}
+
+/** The program the bot's `current` link leads to, as bot-setup leaves it. */
+function installBotCheck(): string {
+  const scripts = join(configDir(sandbox), 'current', 'scripts')
+  mkdirSync(scripts, { recursive: true })
+  const program = join(scripts, 'github-bot')
+  writeFileSync(program, '#!/bin/bash\n')
+  chmodSync(program, 0o755)
+  return program
+}
+
+describe('pr-policy', () => {
+  describe('acting as you', () => {
+    test('a repository that commits as a person is `you`, with the defaults', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+
+      expect(await policy(repo)).toEqual({
+        mode: 'you',
+        bot_check: null,
+        draft_replies: true,
+        auto_commit: 'fixes',
+        auto_push: 'fixes',
+        post_replies: false,
+        review_bots: false,
+        set_in: {},
+        warnings: [],
+      })
+    })
+
+    test('reads each setting from git config, and says where it is set', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.draftReplies', 'false')
+      await git('-C', repo, 'config', 'agent-pr.autoCommit', 'all')
+      await git('-C', repo, 'config', 'agent-pr.autoPush', 'all')
+      await git('-C', repo, 'config', 'agent-pr.postReplies', 'yes')
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', 'on')
+
+      const result = await policy(repo)
+      expect(result).toMatchObject({
+        draft_replies: false,
+        auto_commit: 'all',
+        auto_push: 'all',
+        post_replies: true,
+        review_bots: true,
+        warnings: [],
+      })
+      const local = `file:${join('.git', 'config')}`
+      expect(result.set_in).toEqual({
+        draft_replies: local,
+        auto_commit: local,
+        auto_push: local,
+        post_replies: local,
+        review_bots: local,
+      })
+    })
+
+    test('takes the setting for a folder from an includeIf in the global config', async () => {
+      const work = join(sandbox.home, 'work.gitconfig')
+      writeFileSync(work, '[agent-pr]\n\tautoPush = never\n')
+      await git('config', '--global', `includeIf.gitdir:${sandbox.home}/work/.path`, work)
+      const atWork = await initRepo(sandbox, REMOTE, { name: 'work/widgets' })
+      const elsewhere = await initRepo(sandbox, REMOTE, { name: 'personal/widgets' })
+
+      const workPolicy = await policy(atWork)
+      expect(workPolicy.auto_push).toBe('never')
+      expect(workPolicy.set_in).toEqual({ auto_push: `file:${work}` })
+      expect((await policy(elsewhere)).auto_push).toBe('fixes')
+    })
+
+    test("the repository's own config wins over the global one", async () => {
+      await git('config', '--global', 'agent-pr.autoCommit', 'never')
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.autoCommit', 'all')
+
+      expect((await policy(repo)).auto_commit).toBe('all')
+    })
+
+    test('reads the values without regard to case', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.autoCommit', 'All')
+
+      expect((await policy(repo)).auto_commit).toBe('all')
+    })
+
+    test('pushes go no further than commits, and it says so', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.autoCommit', 'never')
+      await git('-C', repo, 'config', 'agent-pr.autoPush', 'all')
+
+      const result = await policy(repo)
+      expect(result.auto_commit).toBe('never')
+      expect(result.auto_push).toBe('never')
+      expect(result.warnings).toHaveLength(1)
+      expect(result.warnings[0]).toContain('agent-pr.autoPush')
+    })
+
+    test('a value it cannot read keeps the default, with a warning', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.autoCommit', 'sometimes')
+      await git('-C', repo, 'config', 'agent-pr.postReplies', 'maybe')
+
+      const result = await policy(repo)
+      expect(result.auto_commit).toBe('fixes')
+      expect(result.post_replies).toBe(false)
+      expect(result.warnings).toHaveLength(2)
+      expect(result.warnings.join('\n')).toContain('agent-pr.autoCommit')
+      expect(result.warnings.join('\n')).toContain('agent-pr.postReplies')
+    })
+  })
+
+  describe('acting as the bot', () => {
+    test('a repository that commits as a bot is `bot`, with the bot flow as its defaults', async () => {
+      const program = installBotCheck()
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+
+      expect(await policy(repo)).toEqual({
+        mode: 'bot',
+        bot_check: `"${program}" check`,
+        draft_replies: true,
+        auto_commit: 'all',
+        auto_push: 'all',
+        post_replies: true,
+        review_bots: true,
+        set_in: {},
+        warnings: [],
+      })
+    })
+
+    test('git config overrides the bot flow too', async () => {
+      installBotCheck()
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+      await git('-C', repo, 'config', 'agent-pr.postReplies', 'false')
+
+      expect((await policy(repo)).post_replies).toBe(false)
+    })
+
+    test('stops when the repository commits as a bot that is not set up here', async () => {
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+
+      const result = await sandbox.run([PR_POLICY], { cwd: repo })
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toStartWith('pr-policy: ')
+      expect(result.stderr).toContain(`${BOT.slug}[bot]`)
+      expect(result.stderr).toContain(join(configDir(sandbox), 'current', 'scripts', 'github-bot'))
+    })
+
+    test('finds the bot through DTK_CONFIG_DIR when it is set', async () => {
+      const elsewhere = join(sandbox.root, 'bot-config')
+      const program = join(elsewhere, 'current', 'scripts', 'github-bot')
+      mkdirSync(join(elsewhere, 'current', 'scripts'), { recursive: true })
+      writeFileSync(program, '#!/bin/bash\n')
+      chmodSync(program, 0o755)
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+
+      const result = await sandbox.run([PR_POLICY], {
+        cwd: repo,
+        env: { DTK_CONFIG_DIR: elsewhere },
+      })
+      expect(result.code).toBe(0)
+      expect(JSON.parse(result.stdout).bot_check).toBe(`"${program}" check`)
+    })
+  })
+
+  test('refuses an argument', async () => {
+    const repo = await initRepo(sandbox, REMOTE)
+
+    const result = await sandbox.run([PR_POLICY, 'extra'], { cwd: repo })
+    expect(result.code).toBe(1)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toStartWith('pr-policy: ')
+  })
+})

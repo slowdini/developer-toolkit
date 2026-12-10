@@ -2,12 +2,12 @@
 
 import { expect } from 'bun:test'
 import { join } from 'node:path'
-import { SCRIPTS } from './bot.ts'
 import { type Answer, REPO, stubGitHub } from './github.ts'
+import { DEV_SCRIPTS } from './plugins.ts'
 import { NUMBER, review } from './pull-request.ts'
 import { createSandbox, type RunResult, type Sandbox } from './sandbox.ts'
 
-export const PR_WATCH = join(SCRIPTS, 'pr-watch')
+export const PR_WATCH = join(DEV_SCRIPTS, 'pr-watch')
 
 /** What pr-watch prints. */
 export interface Report {
@@ -19,8 +19,9 @@ export interface Report {
   review_decision: string
   merge_state: string
   auto_merge: boolean
-  reviews_through: string | null
+  comments_through: string | null
   review: { author: string; submitted_at: string } | null
+  comments: Array<{ author: string; is_bot: boolean; at: string }> | null
   checks: {
     failed: Array<{ name: string; conclusion: string; required: boolean }>
     pending: string[]

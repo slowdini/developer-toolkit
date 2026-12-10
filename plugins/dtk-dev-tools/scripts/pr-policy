@@ -1,0 +1,169 @@
+#!/bin/bash
+# pr-policy: says who the agent acts as in the repository it runs in, and what it may do
+# on a pull request there without asking first. It changes nothing.
+#
+#   pr-policy [--help]
+#
+# It prints one JSON object:
+#
+#   mode           "bot" where git commits as a GitHub App bot, "you" anywhere else
+#   bot_check      in bot mode, the command that confirms git and gh act as the bot;
+#                  null in you mode
+#   draft_replies  whether to write a reply to each comment, as well as changing the
+#                  code. A comment the agent pushes back on always gets its reason.
+#   auto_commit    which changes to commit without asking: "never", "fixes" (failing
+#                  checks and conflicts) or "all" (changes made for comments as well)
+#   auto_push      which commits to push without asking, the same way. It never goes
+#                  further than auto_commit.
+#   post_replies   whether to post the replies without showing them first
+#   review_bots    whether a review bot's comments may be acted on without asking,
+#                  until the bot approves or stops commenting
+#   set_in         for each setting git's config gives, where it is set
+#   warnings       a line for each setting it couldn't use
+#
+# The settings are git config keys, so they can be set for one repository, for every
+# repository under a folder with includeIf "gitdir:...", or for all of them:
+#
+#   agent-pr.draftReplies  true or false     you: true    bot: true
+#   agent-pr.autoCommit    never|fixes|all   you: fixes   bot: all
+#   agent-pr.autoPush      never|fixes|all   you: fixes   bot: all
+#   agent-pr.postReplies   true or false     you: false   bot: true
+#   agent-pr.reviewBots    true or false     you: false   bot: true
+#
+# A repository that commits as a bot needs the bot set up on this machine. When it isn't,
+# part of the work would go out as you, so it stops with an error instead.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DTK_PROGRAM="pr-policy"
+# shellcheck source-path=SCRIPTDIR source=lib/common.sh
+. "$HERE/lib/common.sh"
+
+usage() {
+  sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
+}
+
+case ${1:-} in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  '') ;;
+  *) die "takes no arguments. Got: $1" ;;
+esac
+
+warnings=""
+set_in=""
+
+warn() {
+  warnings="$warnings$1
+"
+}
+
+# Sets found to where agent-pr.$1 is set and its value, separated by a tab, or to
+# nothing when it isn't set. Git gives the last value it reads, so a repository's own
+# config wins over the global one.
+lookup() {
+  found=$(git config --show-origin --get "agent-pr.$1" 2>/dev/null) || found=""
+}
+
+# Records that the setting named $1 in the output comes from what lookup found.
+record() {
+  set_in="$set_in$1	${found%%	*}
+"
+}
+
+# Sets value to true or false for the boolean key $1, or to $2 when it is unset or
+# unreadable. $3 is the setting's name in the output.
+boolean() {
+  value=$2
+  lookup "$1"
+  [ -n "$found" ] || return 0
+  local raw
+  if raw=$(git config --type=bool --get "agent-pr.$1" 2>/dev/null); then
+    value=$raw
+    record "$3"
+  else
+    warn "agent-pr.$1 is \"${found#*	}\", which is neither true nor false. It stays $2."
+  fi
+}
+
+# Sets value to never, fixes or all for the key $1, or to $2 when it is unset or
+# unreadable. $3 is the setting's name in the output.
+level() {
+  value=$2
+  lookup "$1"
+  [ -n "$found" ] || return 0
+  local raw
+  raw=$(lower "${found#*	}")
+  case $raw in
+    never | fixes | all)
+      value=$raw
+      record "$3"
+      ;;
+    *) warn "agent-pr.$1 is \"${found#*	}\", which is none of never, fixes and all. It stays $2." ;;
+  esac
+}
+
+rank() {
+  case $1 in
+    never) echo 0 ;;
+    fixes) echo 1 ;;
+    all) echo 2 ;;
+  esac
+}
+
+if commits_as_bot; then
+  mode=bot
+  program="$DTK_CONFIG_DIR/current/scripts/github-bot"
+  [ -x "$program" ] \
+    || die "this repository commits as $(git config user.name 2>/dev/null || echo a bot), but the bot isn't set up on this machine: $program is missing. Part of the work would go out as you. The set-up-github-bot skill sets the bot up."
+  bot_check="\"$program\" check"
+  # The bot flow: the owner approves the pull request, so nothing waits for them before.
+  defaults="true all all true true"
+else
+  mode=you
+  bot_check=""
+  defaults="true fixes fixes false false"
+fi
+# shellcheck disable=SC2086 # split into the five defaults on purpose
+set -- $defaults
+
+boolean draftReplies "$1" draft_replies
+draft_replies=$value
+level autoCommit "$2" auto_commit
+auto_commit=$value
+level autoPush "$3" auto_push
+auto_push=$value
+boolean postReplies "$4" post_replies
+post_replies=$value
+boolean reviewBots "$5" review_bots
+review_bots=$value
+
+if [ "$(rank "$auto_push")" -gt "$(rank "$auto_commit")" ]; then
+  warn "agent-pr.autoPush is $auto_push, but agent-pr.autoCommit is $auto_commit, and a push goes no further than the commits. It is $auto_commit."
+  auto_push=$auto_commit
+fi
+
+jq -n \
+  --arg mode "$mode" \
+  --arg bot_check "$bot_check" \
+  --argjson draft_replies "$draft_replies" \
+  --arg auto_commit "$auto_commit" \
+  --arg auto_push "$auto_push" \
+  --argjson post_replies "$post_replies" \
+  --argjson review_bots "$review_bots" \
+  --arg set_in "$set_in" \
+  --arg warnings "$warnings" \
+  '{
+    mode: $mode,
+    bot_check: (if $bot_check == "" then null else $bot_check end),
+    draft_replies: $draft_replies,
+    auto_commit: $auto_commit,
+    auto_push: $auto_push,
+    post_replies: $post_replies,
+    review_bots: $review_bots,
+    set_in: ($set_in | split("\n") | map(select(. != "") | split("\t") | {key: .[0], value: .[1]})
+      | from_entries),
+    warnings: ($warnings | split("\n") | map(select(. != "")))
+  }'

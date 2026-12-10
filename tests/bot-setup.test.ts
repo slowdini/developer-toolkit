@@ -14,9 +14,7 @@ import {
   BOT,
   configDir,
   keyFile,
-  PLUGIN,
   PRIVATE_KEY_PEM,
-  SCRIPTS,
   setUpBot,
   stubKeychain,
   writeConfig,
@@ -32,6 +30,7 @@ import {
   writeLegacyInstall,
   writeSettings,
 } from './helpers/bot-setup.ts'
+import { BOT_PLUGIN, BOT_SCRIPTS } from './helpers/plugins.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
 
 let sandbox: Sandbox
@@ -59,7 +58,7 @@ describe('configure', () => {
     const gitconfig = readFileSync(gitconfigPath(sandbox), 'utf8')
     expect(gitconfig).toContain('name = test-bot[bot]')
     expect(gitconfig).toContain(`email = ${BOT.email}`)
-    expect(readlinkSync(join(configDir(sandbox), 'current'))).toBe(PLUGIN)
+    expect(readlinkSync(join(configDir(sandbox), 'current'))).toBe(BOT_PLUGIN)
     expect(sandbox.calls('curl')).toEqual([])
   })
 
@@ -379,7 +378,7 @@ esac`,
     stubKeychain(sandbox, { withKey: false })
     stubConversion()
     const child = sandbox.spawn([BOT_SETUP, 'create-app', '--name', 'me-claude'], {
-      env: { SDT_NO_BROWSER: '1' },
+      env: { DTK_NO_BROWSER: '1' },
     })
     const base = await readUntil(child.stderr, /(http:\/\/127\.0\.0\.1:\d+)\//)
 
@@ -427,10 +426,10 @@ esac`,
   })
 
   test('gives up at its deadline even while a connection sits idle', async () => {
-    const server = join(SCRIPTS, 'lib', 'app-manifest-server.py')
+    const server = join(BOT_SCRIPTS, 'lib', 'app-manifest-server.py')
     const child = sandbox.spawn(
       ['python3', server, '--name', 'x', '--homepage', 'https://github.com/', '--timeout', '1'],
-      { env: { SDT_NO_BROWSER: '1' } },
+      { env: { DTK_NO_BROWSER: '1' } },
     )
     const base = await readUntil(child.stderr, /(http:\/\/127\.0\.0\.1:\d+)\//)
     const idle = connect(Number(new URL(base).port), '127.0.0.1')
@@ -447,7 +446,7 @@ esac`,
     stubKeychain(sandbox)
 
     const result = await botSetup(sandbox, ['create-app', '--name', 'me-claude'], {
-      SDT_NO_BROWSER: '1',
+      DTK_NO_BROWSER: '1',
     })
 
     expect(result.code).toBe(1)
@@ -460,7 +459,7 @@ esac`,
     stubConversion()
     const child = sandbox.spawn(
       [BOT_SETUP, 'create-app', '--name', 'me-claude', '--org', 'my-org'],
-      { env: { SDT_NO_BROWSER: '1' } },
+      { env: { DTK_NO_BROWSER: '1' } },
     )
     const base = await readUntil(child.stderr, /(http:\/\/127\.0\.0\.1:\d+)\//)
 
@@ -477,7 +476,7 @@ esac`,
     setUpBot(sandbox)
 
     const result = await botSetup(sandbox, ['create-app', '--name', 'me-claude'], {
-      SDT_NO_BROWSER: '1',
+      DTK_NO_BROWSER: '1',
     })
 
     expect(result.code).toBe(1)

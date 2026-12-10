@@ -1,0 +1,25 @@
+{
+  "name": "dtk-dev-tools",
+  "version": "0.4.0",
+  "description": "Opens pull requests on GitHub and sees them through to merge: watches them and answers review comments, failing checks and conflicts, as you or as a bot. Cleans up merged branches.",
+  "author": {
+    "name": "slowdini"
+  },
+  "homepage": "https://github.com/slowdini/developer-toolkit",
+  "repository": "https://github.com/slowdini/developer-toolkit",
+  "license": "MIT",
+  "keywords": ["github", "pull-requests", "code-review", "branches"],
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/session-start\""
+          }
+        ]
+      }
+    ]
+  }
+}

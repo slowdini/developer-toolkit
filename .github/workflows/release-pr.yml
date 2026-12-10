@@ -1,6 +1,6 @@
 name: Release PR
 
-# Raises plugin.json's version on dev and opens the dev to main pull request. Merging
+# Raises the plugins' version on dev and opens the dev to main pull request. Merging
 # that pull request is the release: release.yml tags it.
 
 on:
@@ -29,8 +29,16 @@ jobs:
       - uses: ./actions/open-release-pr
         with:
           version: ${{ inputs.version }}
-          version-command: jq -r .version plugin/.claude-plugin/plugin.json
-          # perl keeps the file's formatting, which jq would rewrite.
+          version-command: jq -r .version plugins/dtk-dev-tools/.claude-plugin/plugin.json
+          # perl keeps the files' formatting, which jq would rewrite. The three plugins are
+          # released together, so all six manifests carry one version.
           bump-command: |
-            perl -pi -e 's/("version": ")[^"]+/$1$ENV{VERSION}/' plugin/.claude-plugin/plugin.json
+            perl -pi -e 's/("version": ")[^"]+/$1$ENV{VERSION}/' \
+              plugins/dtk-dev-tools/.claude-plugin/plugin.json \
+              plugins/dtk-dev-tools/.antigravity-plugin/plugin.json \
+              plugins/dtk-maintainer-tools/.claude-plugin/plugin.json \
+              plugins/dtk-maintainer-tools/.antigravity-plugin/plugin.json \
+              plugins/dtk-bot/.claude-plugin/plugin.json \
+              plugins/dtk-bot/.antigravity-plugin/plugin.json
           token: ${{ secrets.RELEASE_PR_TOKEN }}
+          commit-message: "chore: bump the version to {version}"

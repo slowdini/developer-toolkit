@@ -2,11 +2,13 @@
 
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BOT, configDir, SCRIPTS } from './bot.ts'
+import { BOT, configDir } from './bot.ts'
+import { BOT_SCRIPTS } from './plugins.ts'
 import type { RunResult, Sandbox } from './sandbox.ts'
 
-export const BOT_SETUP = join(SCRIPTS, 'bot-setup')
-export const MARKER = '# solo-developer-toolkit'
+export const BOT_SETUP = join(BOT_SCRIPTS, 'bot-setup')
+export const MARKER = '# developer-toolkit'
+export const AGY_MARKER = '# developer-toolkit-antigravity'
 export const CONFIGURE = ['configure', '--slug', BOT.slug, '--app-id', BOT.appId, '--owner', 'acme']
 
 export function botSetup(
@@ -35,6 +37,14 @@ export function writeSettings(sandbox: Sandbox, value: unknown): void {
 
 export function profilePath(sandbox: Sandbox): string {
   return join(sandbox.home, '.zshrc')
+}
+
+export function zshenvPath(sandbox: Sandbox): string {
+  return join(sandbox.home, '.zshenv')
+}
+
+export function antigravityEnvPath(sandbox: Sandbox): string {
+  return join(configDir(sandbox), 'antigravity.env')
 }
 
 /** The git config key that includes bot.gitconfig in repositories of one owner. */
@@ -86,7 +96,7 @@ export function ghFunctionInSnapshotOf(shell: 'zsh' | 'bash', shim: string): str
 }
 
 export function backups(dir: string, name: string): string[] {
-  return readdirSync(dir).filter((entry) => entry.startsWith(`${name}.sdt-backup-`))
+  return readdirSync(dir).filter((entry) => entry.startsWith(`${name}.dtk-backup-`))
 }
 
 export function legacyDir(sandbox: Sandbox): string {

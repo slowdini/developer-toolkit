@@ -6,9 +6,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Sandbox } from './sandbox.ts'
 
-export const PLUGIN = join(import.meta.dir, '..', '..', 'plugin')
-export const SCRIPTS = join(PLUGIN, 'scripts')
-
 export const BOT = {
   slug: 'test-bot',
   appId: '12345',
@@ -27,7 +24,7 @@ const { privateKey } = generateKeyPairSync('rsa', {
 export const PRIVATE_KEY_PEM = privateKey
 
 export function configDir(sandbox: Sandbox): string {
-  return join(sandbox.home, '.config', 'solo-developer-toolkit')
+  return join(sandbox.home, '.config', 'developer-toolkit')
 }
 
 export function keyFile(sandbox: Sandbox): string {

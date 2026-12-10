@@ -3,7 +3,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { PLUGIN } from './bot.ts'
+import { MAINTAINER_TOOLS } from './plugins.ts'
 import type { Sandbox } from './sandbox.ts'
 
 /** What one route answers. A status of 400 or more makes gh fail, as it does for an HTTP error. */
@@ -96,7 +96,7 @@ done
 count=$(($(cat '${dir}/count' 2>/dev/null || echo 0) + 1))
 echo "$count" > '${dir}/count'
 printf '%s' "$body" > '${dir}/bodies/'"$count"
-printf '%s\\t%s\\t%s\\t%s\\n' "$method" "$path" "\${SDT_GH_AS_USER:-}" "\${GH_TOKEN:+set}" >> '${dir}/requests'
+printf '%s\\t%s\\t%s\\t%s\\n' "$method" "$path" "\${DTK_GH_AS_USER:-}" "\${GH_TOKEN:+set}" >> '${dir}/requests'
 case "$method $path" in
 ${cases.join('\n')}
   *) echo '{"message":"Not Found","status":"404"}'; exit 1 ;;
@@ -134,7 +134,9 @@ interface Ruleset {
 }
 
 export function baselineRuleset(file: string, id: number): Ruleset {
-  const ruleset = JSON.parse(readFileSync(join(PLUGIN, 'baseline', 'rulesets', file), 'utf8'))
+  const ruleset = JSON.parse(
+    readFileSync(join(MAINTAINER_TOOLS, 'baseline', 'rulesets', file), 'utf8'),
+  )
   return { ...ruleset, id }
 }
 
@@ -149,7 +151,7 @@ export function rulesFor(ruleset: Ruleset): unknown[] {
 
 /** A caller workflow as the toolkit installs it. */
 function baselineWorkflow(file: string): string {
-  return readFileSync(join(PLUGIN, 'baseline', 'workflows', file), 'utf8')
+  return readFileSync(join(MAINTAINER_TOOLS, 'baseline', 'workflows', file), 'utf8')
 }
 
 /**

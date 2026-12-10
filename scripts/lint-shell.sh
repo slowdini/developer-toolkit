@@ -12,7 +12,7 @@ while IFS= read -r file; do
     *.*) ;;
     *) head -n 1 "$file" | grep -qE '^#!.*[/ ](ba)?sh( |$)' && files+=("$file") ;;
   esac
-done < <(git ls-files --cached --others --exclude-standard -- plugin actions scripts tests)
+done < <(git ls-files --cached --others --exclude-standard -- plugins shared actions scripts tests)
 
 if [ ${#files[@]} -eq 0 ]; then
   echo "No shell scripts to lint."

@@ -1,0 +1,26 @@
+{
+  "name": "dtk-bot",
+  "version": "0.4.0",
+  "description": "Lets an agent commit, push and open pull requests as a GitHub App bot, so that you review and approve its work like anyone else's.",
+  "author": {
+    "name": "slowdini"
+  },
+  "homepage": "https://github.com/slowdini/developer-toolkit",
+  "repository": "https://github.com/slowdini/developer-toolkit",
+  "license": "MIT",
+  "keywords": ["github", "github-app", "bot", "pull-requests"],
+  "dependencies": ["dtk-maintainer-tools", "dtk-dev-tools"],
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/session-start\""
+          }
+        ]
+      }
+    ]
+  }
+}

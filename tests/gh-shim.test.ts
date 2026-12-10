@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { chmodSync, cpSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BOT, initRepo, PLUGIN, SCRIPTS, setUpBot, stubGitHubApi } from './helpers/bot.ts'
+import { BOT, initRepo, setUpBot, stubGitHubApi } from './helpers/bot.ts'
+import { BOT_PLUGIN, BOT_SCRIPTS } from './helpers/plugins.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
 
-const SHIMS = join(SCRIPTS, 'shims')
+const SHIMS = join(BOT_SCRIPTS, 'shims')
 
 let sandbox: Sandbox
 
@@ -55,12 +56,12 @@ test('leaves gh alone outside a repository', async () => {
   expect(result.stdout).toBe('token=none\n')
 })
 
-test('SDT_GH_AS_USER runs gh as the user even in a bot repository', async () => {
+test('DTK_GH_AS_USER runs gh as the user even in a bot repository', async () => {
   const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
 
   const result = await sandbox.run(['bash', '-c', 'gh api repos/acme/widgets'], {
     cwd: repo,
-    env: { ...pathWith(SHIMS), SDT_GH_AS_USER: '1' },
+    env: { ...pathWith(SHIMS), DTK_GH_AS_USER: '1' },
   })
 
   expect(result.stdout).toBe('token=none\n')
@@ -91,7 +92,7 @@ test("passes gh's exit code through", async () => {
 
 test('skips itself when it is reached through a symlinked folder', async () => {
   const link = join(sandbox.home, 'current')
-  symlinkSync(PLUGIN, link)
+  symlinkSync(BOT_PLUGIN, link)
   const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
 
   const result = await sandbox.run(['bash', '-c', 'gh pr view'], {
@@ -120,7 +121,7 @@ test('works when it is reached through a symlink to the file itself', async () =
 
 test('skips another copy of itself further along PATH instead of handing the call back and forth', async () => {
   const copy = join(sandbox.root, 'copy', 'scripts')
-  cpSync(SCRIPTS, copy, { recursive: true })
+  cpSync(BOT_SCRIPTS, copy, { recursive: true })
   const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
 
   const result = await sandbox.run(['bash', '-c', 'gh pr list'], {
@@ -158,5 +159,5 @@ test('says so when there is no gh behind it', async () => {
   })
 
   expect(result.code).toBe(127)
-  expect(result.stderr).toContain('no gh on PATH behind the solo-developer-toolkit shim')
+  expect(result.stderr).toContain('no gh on PATH behind the developer-toolkit shim')
 })

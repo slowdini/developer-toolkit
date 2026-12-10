@@ -1,0 +1,291 @@
+#!/bin/bash
+# github-bot: GitHub App credentials for Claude Code sessions.
+#
+#   github-bot token [owner/repo]   print an installation token (default: this repo's origin)
+#   github-bot installed [owner/repo]   succeed when the App is installed on the repository
+#   github-bot git-credential get   git credential helper (bot.gitconfig points git here)
+#   github-bot check                show what is set up and what this repo would use
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DTK_PROGRAM=github-bot
+# shellcheck source-path=SCRIPTDIR source=lib/common.sh
+. "$HERE/lib/common.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/bot-config.sh
+. "$HERE/lib/bot-config.sh"
+
+CACHE="${TMPDIR:-/tmp}/github-bot-$(id -u)"
+API=https://api.github.com
+
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+# Calls the GitHub API with the bearer credential in $1. The credential goes to curl on
+# stdin, because a command line can be read by every user on the machine.
+api() {
+  local auth=$1
+  shift
+  printf 'Authorization: Bearer %s\n' "$auth" \
+    | curl -fsS -H @- -H "Accept: application/vnd.github+json" \
+      -H "X-GitHub-Api-Version: 2022-11-28" "$@"
+}
+
+# A short-lived JWT signed with the App's private key.
+jwt() {
+  [ -n "$APP_ID" ] || die "APP_ID is empty in $DTK_CONFIG_DIR/config"
+  keystore_require
+  local key now header payload sig
+  key=$(keystore_get) || die "no private key in the key store (service $KEYCHAIN_SERVICE)"
+  [ -n "$key" ] || die "no private key in the key store (service $KEYCHAIN_SERVICE)"
+  now=$(date +%s)
+  header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
+  payload=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "$APP_ID" | b64url)
+  sig=$(printf '%s.%s' "$header" "$payload" \
+    | openssl dgst -sha256 -binary -sign <(printf '%s' "$key" | openssl base64 -d -A) | b64url) \
+    || die "couldn't sign with the key in the key store (service $KEYCHAIN_SERVICE)"
+  [ -n "$sig" ] || die "couldn't sign with the key in the key store (service $KEYCHAIN_SERVICE)"
+  printf '%s.%s.%s' "$header" "$payload" "$sig"
+}
+
+# Writes token $2 to cache file $1 in one step, so no other call reads half of it.
+cache_token() {
+  if ! { mkdir -p "$CACHE" && chmod 700 "$CACHE" && [ -O "$CACHE" ]; }; then
+    die "can't keep tokens in $CACHE: it has to be a folder of your own"
+  fi
+  if ! (umask 077 && printf '%s' "$2" >"$1.$$") || ! mv -f "$1.$$" "$1"; then
+    die "couldn't write the token cache in $CACHE"
+  fi
+}
+
+# Prints an installation token for owner/repo $1, by default the current directory's.
+# Installation tokens last an hour; one per owner is cached for 50 minutes.
+#
+# Callers run this inside $(...) and in conditions, where `set -e` is off, so every
+# step that can fail ends the function itself.
+token() {
+  local repo=${1:-}
+  [ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
+  valid_repo "$repo" || die "not a GitHub repository name: $repo"
+  local owner=${repo%%/*} tok="" j inst
+  local file="$CACHE/$owner"
+  if [ -O "$CACHE" ] && [ -f "$file" ] && [ $(($(date +%s) - $(file_mtime "$file"))) -lt 3000 ]; then
+    tok=$(cat "$file")
+  fi
+  if [ -z "$tok" ]; then
+    j=$(jwt) || exit 1
+    inst=$(api "$j" "$API/repos/$repo/installation" 2>/dev/null | jq -er .id) \
+      || die "$APP_SLUG isn't installed on $repo"
+    tok=$(api "$j" -X POST "$API/app/installations/$inst/access_tokens" | jq -er .token) \
+      || die "couldn't create a token for $owner"
+    [ -n "$tok" ] || die "GitHub sent an empty token for $owner"
+    cache_token "$file" "$tok"
+  fi
+  printf '%s' "$tok"
+}
+
+# Succeeds when the App is installed on repository $1. It asks GitHub every time: a
+# token cached for the owner says nothing about one repository, since an App can be
+# installed on some of an owner's repositories.
+installed() {
+  local repo=${1:-} j
+  [ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
+  valid_repo "$repo" || die "not a GitHub repository name: $repo"
+  j=$(jwt) || exit 1
+  api "$j" "$API/repos/$repo/installation" 2>/dev/null | jq -e '.id' >/dev/null \
+    || die "$APP_SLUG isn't installed on $repo"
+}
+
+# git asks for a credential with "get"; "store" and "erase" are ignored, because the
+# only credential here is a token that github-bot can always make again.
+git_credential() {
+  if [ "${1:-}" != get ]; then
+    cat >/dev/null
+    return
+  fi
+  local key value host="" path="" tok
+  while IFS='=' read -r key value && [ -n "$key" ]; do
+    case $key in
+      host) host=$value ;;
+      path) path=$value ;;
+    esac
+  done
+  [ "$host" = github.com ] || return 0
+
+  # From here on, a failure has to end git's search for a credential. Without quit=true
+  # git moves on to the next helper or an askpass program, and those hand over the
+  # user's own sign-in.
+  if [ -z "$path" ]; then
+    echo quit=true
+    die "git didn't send the repo path; bot.gitconfig should set credential.useHttpPath"
+  fi
+  if tok=$(token "${path%.git}") && [ -n "$tok" ]; then
+    printf 'username=x-access-token\npassword=%s\n' "$tok"
+  else
+    echo quit=true
+    exit 1
+  fi
+}
+
+# Says why git doesn't commit as the bot in a repository whose owner is configured.
+why_not_bot() {
+  local url=$1 repo=$2 owner=${2%%/*} configured fix
+  for configured in $OWNERS; do
+    [ "$(lower "$configured")" = "$(lower "$owner")" ] || continue
+    fix="git remote set-url origin https://github.com/$configured/${repo#*/}.git"
+    case $url in
+      "https://github.com/$configured/"*)
+        if [ -n "${ANTIGRAVITY_AGENT:-}" ]; then
+          echo "Wiring:    this session doesn't include the bot's git config. Start a new Antigravity session; if that changes nothing, run: bot-setup wire --harness antigravity"
+        elif [ -n "${CLAUDECODE:-}" ]; then
+          echo "Wiring:    this session doesn't include the bot's git config. Start a new Claude Code session; if that changes nothing, run: bot-setup wire"
+        else
+          echo "Wiring:    this shell isn't a Claude Code or Antigravity session, and the bot acts only in the agent's shell. In a session, ask the agent to run this check."
+        fi
+        ;;
+      https://github.com/*)
+        echo "Remote:    spells the owner $owner, and git matches $configured letter for letter. Fix it: $fix"
+        ;;
+      http://* | https://*)
+        echo "Remote:    carries a user name, and git uses the bot only for plain https://github.com/$configured/ URLs. Fix it: $fix"
+        ;;
+      *)
+        echo "Remote:    not an HTTPS URL, and git uses the bot only for https://github.com/$configured/ URLs. Fix it: $fix"
+        ;;
+    esac
+    return
+  done
+}
+
+# Prints the snapshot the shell above this check was started from. Claude Code builds one
+# from the user's profile for each session and starts every command's shell with
+# `source SNAPSHOT`. Prints nothing when no shell above was started that way.
+session_snapshot() {
+  local pid=$$ args file depth=0
+  while [ "$depth" -lt 5 ]; do
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ') || return 0
+    case $pid in
+      '' | 0 | 1) return 0 ;;
+    esac
+    args=$(ps -ww -o args= -p "$pid" 2>/dev/null) || return 0
+    case $args in
+      *' -c source '*)
+        file=${args#* -c source }
+        case $file in
+          \'*) file=${file#\'} file=${file%%\'*} ;;
+          \"*) file=${file#\"} file=${file%%\"*} ;;
+          *) file=${file%% *} ;;
+        esac
+        [ ! -f "$file" ] || printf '%s\n' "$file"
+        return 0
+        ;;
+    esac
+    depth=$((depth + 1))
+  done
+}
+
+# Succeeds when snapshot $1 defines gh as the function `bot-setup wire` puts in the
+# profile, the shim that function runs is there, and no alias for gh stands in front of
+# the function. A zsh snapshot holds the function over several lines; a bash one holds
+# it on a single line, quoted for eval.
+snapshot_wraps_gh() {
+  local shim="$DTK_CONFIG_DIR/current/scripts/shims/gh" found
+  [ -x "$shim" ] || return 1
+  ! grep -qE '^alias (-- )?gh=' "$1" 2>/dev/null || return 1
+  found=$(
+    grep -A 8 '^gh ()' "$1" 2>/dev/null
+    grep "^eval \$'gh () " "$1" 2>/dev/null
+  ) || true
+  case $found in
+    *"\"$shim\" \"\$@\""*) return 0 ;;
+  esac
+  return 1
+}
+
+# Says whether gh calls go through the shim: by the function in the session's shell, or
+# with the shim first on PATH. Otherwise gh runs as the user while git pushes as the bot.
+gh_line() {
+  local first dir snapshot
+  first=$(command -v gh 2>/dev/null) || {
+    echo "gh:        not on PATH"
+    return
+  }
+  snapshot=$(session_snapshot)
+  if [ -n "$snapshot" ] && snapshot_wraps_gh "$snapshot"; then
+    echo "gh:        through the shim, as ${APP_SLUG}[bot]"
+    return
+  fi
+  dir=$(cd "$(dirname "$first")" 2>/dev/null && pwd -P) || dir=""
+  if [ "${dir##*/}" = shims ] && [ -e "$dir/../github-bot" ]; then
+    echo "gh:        through the shim, as ${APP_SLUG}[bot]"
+  elif [ -n "${ANTIGRAVITY_AGENT:-}" ]; then
+    echo "gh:        this shell runs $first without the bot's wrapper, so gh calls go out as you. Run bot-setup wire --harness antigravity, then start a new Antigravity session."
+  else
+    echo "gh:        this shell runs $first without the bot's wrapper, so gh calls go out as you. Run bot-setup wire, then start a new Claude Code session."
+  fi
+}
+
+check() {
+  echo "App:       $APP_SLUG (id ${APP_ID:-unset})"
+  echo "Config:    $DTK_CONFIG_DIR/config"
+  keystore_require
+  if keystore_has; then
+    echo "Key:       in the key store ($KEYCHAIN_SERVICE)"
+    local j
+    j=$(jwt)
+    echo "Access:    $(api "$j" "$API/app" \
+      | jq -r '.permissions | to_entries | map("\(.key):\(.value)") | join(", ")')"
+  else
+    echo "Key:       missing from the key store ($KEYCHAIN_SERVICE)"
+  fi
+
+  local url repo
+  url=$(git remote get-url origin 2>/dev/null) || {
+    echo "Repo:      (not in a repository with an origin remote)"
+    return
+  }
+  # Only the parsed name is printed: a remote URL can carry a password.
+  repo=$(github_repo "$url") || {
+    echo "Repo:      (origin isn't a github.com repository)"
+    return
+  }
+  echo "Repo:      $repo"
+  echo "Commits:   $(git config user.name) <$(git config user.email)>"
+  if commits_as_bot; then
+    case $url in
+      https://*) ;;
+      *) echo "Remote:    SSH, so pushes go out with your SSH key and not as the bot. Use an HTTPS remote." ;;
+    esac
+    token "$repo" >/dev/null && echo "Token:     ok, pushes go as ${APP_SLUG}[bot]"
+    gh_line
+  else
+    why_not_bot "$url" "$repo"
+    echo "Token:     not used here, pushes and gh calls go as you"
+  fi
+}
+
+usage() {
+  sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
+}
+
+case ${1:-} in
+  token)
+    load_config
+    token "${2:-}"
+    ;;
+  installed)
+    load_config
+    installed "${2:-}"
+    ;;
+  git-credential)
+    load_config
+    git_credential "${2:-}"
+    ;;
+  check)
+    load_config
+    check
+    ;;
+  -h | --help) usage ;;
+  *)
+    usage
+    exit 2
+    ;;
+esac

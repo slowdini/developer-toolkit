@@ -75,11 +75,68 @@ describe('a repository that matches the baseline', () => {
     expect(requests.every((request) => request.asUser && !request.hadToken)).toBe(true)
   })
 
-  test('leaves what it cannot see from here as unknown, not as a failure', async () => {
+  test('says how many approvals it audited for', async () => {
     const { report } = await audit(baselineRepo())
 
-    expect(finding(report, 'remote-https').ok).toBeNull()
-    expect(finding(report, 'app-installed').ok).toBeNull()
+    expect(report?.approvals).toBe(1)
+  })
+})
+
+describe('a repository where nobody approves pull requests', () => {
+  const nobody = (routes: Routes) => audit(routes, { args: ['--approvals', '0', REPO] })
+
+  test('flags a required approval that nobody is there to give', async () => {
+    const { report } = await nobody(baselineRepo())
+
+    expect(report?.approvals).toBe(0)
+    expect(notOk(report)).toEqual(['default-approval'])
+    expect(finding(report, 'default-approval').summary).toContain('nobody')
+    expect(finding(report, 'default-approval').fix).toBe('repo-apply ruleset default --approvals 0')
+  })
+
+  test('passes a default branch that takes pull requests without an approval', async () => {
+    const { report } = await nobody(
+      withRules('default', (rules) => {
+        parameters(rules, 'pull_request').required_approving_review_count = 0
+        parameters(rules, 'pull_request').require_last_push_approval = false
+      }),
+    )
+
+    expect(notOk(report)).toEqual([])
+    expect(finding(report, 'default-approval').ok).toBe(true)
+  })
+
+  test('leaves out what only matters when someone approves', async () => {
+    const { report } = await nobody(
+      withRules('default', (rules) => rules.filter((rule) => rule.type !== 'pull_request')),
+    )
+
+    for (const id of ['default-last-push-approval', 'auto-merge']) {
+      expect(finding(report, id).ok).toBeNull()
+      expect(finding(report, id).summary).toStartWith("Doesn't apply")
+    }
+  })
+
+  test('names fixes that keep the approval count at zero', async () => {
+    const routes = withRules('default', (rules) => {
+      parameters(rules, 'pull_request').required_approving_review_count = 0
+      parameters(rules, 'required_status_checks').required_status_checks = []
+    })
+    ;(routes[at('')]?.body as Record<string, unknown>).delete_branch_on_merge = false
+
+    const { report } = await nobody(routes)
+
+    expect(finding(report, 'default-required-check').fix).toStartWith(
+      'repo-apply ruleset default --approvals 0 --check NAME',
+    )
+    expect(finding(report, 'delete-branch-on-merge').fix).toBe('repo-apply flags --approvals 0')
+  })
+
+  test('takes 0 or 1 and nothing else', async () => {
+    const { result } = await audit(baselineRepo(), { args: ['--approvals', '2', REPO] })
+
+    expect(result.code).not.toBe(0)
+    expect(result.stderr).toContain('--approvals takes 0 or 1')
   })
 })
 
@@ -191,7 +248,7 @@ describe('the bot pull request flow', () => {
     }
   })
 
-  test('checks the remote of the clone it runs in, and whether the App is installed', async () => {
+  test('audits the repository of the clone it runs in, and leaves the clone and the bot to github-bot check', async () => {
     setUpBot(sandbox)
     stubGitHubApi(sandbox, { installed: false })
     const clone = await initRepo(sandbox, 'git@github.com:acme/widgets.git')
@@ -199,24 +256,10 @@ describe('the bot pull request flow', () => {
     const { report } = await audit(baselineRepo(), { cwd: clone, args: [] })
 
     expect(report?.repo).toBe(REPO)
-    expect(finding(report, 'remote-https').ok).toBe(false)
-    expect(finding(report, 'remote-https').fix).toContain(
-      'git remote set-url origin https://github.com/acme/widgets.git',
-    )
-    expect(finding(report, 'app-installed').ok).toBe(false)
-    expect(finding(report, 'app-installed').fix).toContain(
-      'https://github.com/apps/test-bot/installations/new',
-    )
-  })
-
-  test('passes both when the clone uses HTTPS and the App is installed', async () => {
-    setUpBot(sandbox)
-    const clone = await initRepo(sandbox, 'https://github.com/acme/widgets.git')
-
-    const { report } = await audit(baselineRepo(), { cwd: clone, args: [] })
-
-    expect(finding(report, 'remote-https').ok).toBe(true)
-    expect(finding(report, 'app-installed').ok).toBe(true)
+    expect(notOk(report)).toEqual([])
+    const ids = report?.findings.map((entry) => entry.id) ?? []
+    expect(ids).not.toContain('remote-https')
+    expect(ids).not.toContain('app-installed')
   })
 })
 

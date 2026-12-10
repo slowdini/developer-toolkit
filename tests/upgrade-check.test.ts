@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { cpSync, mkdirSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { initRepo, SCRIPTS } from './helpers/bot.ts'
+import { initRepo } from './helpers/bot.ts'
 import { at, githubRequests, REPO, type Routes, stubGitHub } from './helpers/github.ts'
+import { MAINTAINER_SCRIPTS, MAINTAINER_TOOLS } from './helpers/plugins.ts'
 import { createSandbox, type RunResult, type Sandbox } from './helpers/sandbox.ts'
 
-const TOOLKIT = 'slowdini/solo-developer-toolkit'
+const TOOLKIT = 'slowdini/developer-toolkit'
 const LATEST = `GET repos/${TOOLKIT}/releases/latest`
-const RECORD = at('contents/.github/solo-developer-toolkit.json?ref=dev')
+const RECORD = at('contents/.github/developer-toolkit.json?ref=dev')
 const OPEN_PR = at('pulls?state=open&head=acme:toolkit-upgrade&per_page=1')
 
 interface Step {
@@ -69,24 +70,38 @@ const STEPS = {
   '0002-second.md': stepFile('The second step: an option', true),
 }
 
+/** The steps the plugin ships, as `installPlugin` takes them. */
+function shippedSteps(): Record<string, string> {
+  const folder = join(MAINTAINER_TOOLS, 'upgrades')
+  return Object.fromEntries(
+    readdirSync(folder).map((name) => [name, readFileSync(join(folder, name), 'utf8')]),
+  )
+}
+
 /**
  * A copy of the plugin's scripts in a plugin folder of its own, at `version` and with
  * `steps` as its upgrade steps. Returns the folder.
  */
 function installPlugin(
-  options: { version?: string; steps?: Record<string, string> | null } = {},
+  options: {
+    version?: string
+    steps?: Record<string, string> | null
+    manifests?: Array<'.claude-plugin' | '.antigravity-plugin'>
+  } = {},
 ): string {
   const plugin = join(sandbox.root, 'plugin')
-  cpSync(SCRIPTS, join(plugin, 'scripts'), { recursive: true })
-  mkdirSync(join(plugin, '.claude-plugin'), { recursive: true })
-  writeFileSync(
-    join(plugin, '.claude-plugin', 'plugin.json'),
-    JSON.stringify({
-      name: 'solo-developer-toolkit',
-      version: options.version ?? '1.4.0',
-      repository: `https://github.com/${TOOLKIT}`,
-    }),
-  )
+  cpSync(MAINTAINER_SCRIPTS, join(plugin, 'scripts'), { recursive: true })
+  for (const dir of options.manifests ?? ['.claude-plugin']) {
+    mkdirSync(join(plugin, dir), { recursive: true })
+    writeFileSync(
+      join(plugin, dir, 'plugin.json'),
+      JSON.stringify({
+        name: 'dtk-maintainer-tools',
+        version: options.version ?? '1.4.0',
+        repository: `https://github.com/${TOOLKIT}`,
+      }),
+    )
+  }
   const steps = options.steps === undefined ? STEPS : options.steps
   if (steps !== null) {
     mkdirSync(join(plugin, 'upgrades'), { recursive: true })
@@ -113,19 +128,19 @@ function record(...ids: string[]): Routes {
 
 function run(
   routes: Routes,
-  options: { plugin?: string; args?: string[]; cwd?: string } = {},
+  options: { plugin?: string; args?: string[]; cwd?: string; env?: Record<string, string> } = {},
 ): Promise<RunResult> {
   stubGitHub(sandbox, routes)
   const plugin = options.plugin ?? installPlugin()
   return sandbox.run([join(plugin, 'scripts', 'upgrade-check'), ...(options.args ?? [REPO])], {
     cwd: options.cwd,
-    env: { GH_TOKEN: 'the-bots-token' },
+    env: { GH_TOKEN: 'ghs_the-bots-token', ...options.env },
   })
 }
 
 async function check(
   routes: Routes,
-  options: { plugin?: string; args?: string[]; cwd?: string } = {},
+  options: { plugin?: string; args?: string[]; cwd?: string; env?: Record<string, string> } = {},
 ): Promise<Report> {
   const result = await run(routes, options)
   expect(result.stderr).toBe('')
@@ -193,6 +208,18 @@ describe('the steps a repository has yet to review', () => {
     expect(finding(report, 'upgrade-steps').ok).toBe(true)
   })
 
+  // 0.3.0 shipped `0001-release-commit-message`, which applied only where the recent
+  // commits followed Conventional Commits. A repository whose commits didn't recorded
+  // it all the same, and was never asked again once they did.
+  test('include the step that replaced the one 0.3.0 shipped, for a record that names that one', async () => {
+    const plugin = installPlugin({ steps: shippedSteps() })
+
+    const report = await check(repository(record('0001-release-commit-message')), { plugin })
+
+    expect(report.steps.map((step) => step.id)).toContain('0002-version-commit-message')
+    expect(finding(report, 'upgrade-steps').ok).toBe(false)
+  })
+
   test('are told apart by their whole name where two share a number', async () => {
     const plugin = installPlugin({
       steps: {
@@ -245,7 +272,7 @@ describe('the steps a repository has yet to review', () => {
     expect(result.code).toBe(1)
     expect(result.stdout).toBe('')
     expect(result.stderr).toContain('upgrade-check: ')
-    expect(result.stderr).toContain('.github/solo-developer-toolkit.json')
+    expect(result.stderr).toContain('.github/developer-toolkit.json')
     expect(result.stderr).toContain('upgrades_reviewed')
   })
 })
@@ -268,8 +295,28 @@ describe('whether the plugin is the latest release', () => {
     expect(current.summary).toContain('1.4.0')
     expect(current.summary).toContain('1.5.0')
     expect(current.fix).toBe(
-      'manual: claude plugin update solo-developer-toolkit@solo-developer-toolkit, then start a new session',
+      'manual: claude plugin update dtk-dev-tools@developer-toolkit, then the same for dtk-maintainer-tools and, where it is installed, dtk-bot; then start a new session',
     )
+  })
+
+  test('reads .antigravity-plugin/plugin.json and prints the agy update command in Antigravity', async () => {
+    for (const manifests of [
+      ['.antigravity-plugin'] as const,
+      ['.claude-plugin', '.antigravity-plugin'] as const,
+    ]) {
+      const plugin = installPlugin({ version: '1.4.0', manifests: [...manifests] })
+      const report = await check(repository({ [LATEST]: { body: { tag_name: 'v1.5.0' } } }), {
+        plugin,
+        env: { ANTIGRAVITY_AGENT: '1' },
+      })
+
+      const current = finding(report, 'plugin-current')
+      expect(report.installed).toBe('1.4.0')
+      expect(current.ok).toBe(false)
+      expect(current.fix).toBe(
+        'manual: agy plugin install https://github.com/slowdini/developer-toolkit/tree/main/plugins/dtk-dev-tools, then the same for plugins/dtk-maintainer-tools and, where it is installed, plugins/dtk-bot; then start a new session',
+      )
+    }
   })
 
   test('compares the versions as numbers', async () => {
@@ -336,7 +383,7 @@ describe('upgrade-check', () => {
     const report = await check({
       ...repository(),
       [at('')]: { body: { full_name: REPO, default_branch: 'trunk' } },
-      [at('contents/.github/solo-developer-toolkit.json?ref=trunk')]: {
+      [at('contents/.github/developer-toolkit.json?ref=trunk')]: {
         text: JSON.stringify({ upgrades_reviewed: ['0001-first', '0002-second'] }),
       },
     })

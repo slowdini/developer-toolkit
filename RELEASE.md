@@ -1,12 +1,12 @@
 # Releases
 
-Work merges into `dev`, the default branch. It reaches users when a release merges `dev` into `main`: the marketplace installs the plugin from `main`.
+Work merges into `dev`, the default branch. It reaches users when a release merges `dev` into `main`: the marketplace installs the plugins from `main`.
 
 ## How it works
 
-- **The version lives in `plugin/.claude-plugin/plugin.json`.** Every release raises it. The **Release guard** check fails a pull request into `main` whose version isn't newer than the latest `v*` tag.
+- **The version lives in six manifests:** `.claude-plugin/plugin.json` and `.antigravity-plugin/plugin.json` in each of the three plugins under `plugins/`. The plugins are released together, so every release raises all six to one version, and a test fails while they differ. The **Release guard** check fails a pull request into `main` whose version isn't newer than the latest `v*` tag.
 - **A merge into `main` is the release.** `.github/workflows/release.yml` tags the merge commit `vX.Y.Z` and publishes a GitHub release.
-- **The major version tag moves with each release.** Other repositories call the actions as `slowdini/solo-developer-toolkit/actions/NAME@v0`, so a release reaches them at once.
+- **The major version tag moves with each release.** Other repositories call the actions as `slowdini/developer-toolkit/actions/NAME@v0`, so a release reaches them at once.
 
 ## Choosing the version
 
@@ -14,11 +14,11 @@ The actions in `actions/` are an interface that other repositories call. A chang
 
 Everything else follows semantic versioning as usual: a new skill, script command or action input is a minor version, and a fix is a patch.
 
-A change to `plugin/baseline/` breaks nobody, since repositories copy those files when they are set up. Their audit doesn't show it either: it checks that a file is there, not what it says. So the change comes with an upgrade step in `plugin/upgrades/`, and the release notes name that step. [AGENTS.md](AGENTS.md#what-a-change-owes-existing-users) has the rule for every kind of change.
+A change to `plugins/dtk-maintainer-tools/baseline/` breaks nobody, since repositories copy those files when they are set up. Their audit doesn't show it either: it checks that a file is there, not what it says. So the change comes with an upgrade step in `plugins/dtk-maintainer-tools/upgrades/`, and the release notes name that step. [AGENTS.md](AGENTS.md#what-a-change-owes-existing-users) has the rule for every kind of change.
 
 ## Cutting a release
 
-In a Claude Code session with the plugin, ask for a release: the `create-release-pr` skill does steps 1 and 2 and stops for you at each decision. By hand:
+In a Claude Code or Antigravity session with `dtk-maintainer-tools`, ask for a release: the `create-release-pr` skill does steps 1 and 2 and stops for you at each decision. By hand:
 
 1. Run the **Release PR** workflow with the new version, either from the Actions tab or from a shell:
 
@@ -30,11 +30,11 @@ In a Claude Code session with the plugin, ask for a release: the `create-release
 
 2. Replace the placeholder in that pull request's body with the release notes. The body becomes the GitHub release's notes. If the placeholder is left in, the release uses GitHub's generated notes instead.
 
-   The notes name each upgrade step the release adds under `plugin/upgrades/`, and say what it asks of a repository. The pull request's file list shows them.
+   The notes name each upgrade step the release adds under `plugins/dtk-maintainer-tools/upgrades/`, and say what it asks of a repository. Where a step replaces an earlier one, they say so: a repository that recorded the earlier step is asked about the one that replaces it. The pull request's file list shows both.
 3. Once **Checks** and **Release guard** pass, merge the pull request. `main` takes merge commits only: a squash or rebase merge would give `main` commits that `dev` doesn't have, and the next release pull request would conflict.
 4. `release.yml` tags `vX.Y.Z`, publishes the release and moves the major version tag.
 
-Afterwards, `plugin/scripts/release-check` reports whether each of those steps happened.
+Afterwards, `plugins/dtk-maintainer-tools/scripts/release-check` reports whether each of those steps happened.
 
 `dev` doesn't need `main` merged back into it afterwards. `main` only gains merge commits, whose content `dev` already has.
 
@@ -43,7 +43,7 @@ Afterwards, `plugin/scripts/release-check` reports whether each of those steps h
 To ship a fix without releasing everything on `dev`:
 
 1. Branch `hotfix/<name>` from `main`.
-2. Make the fix and raise the version in `plugin/.claude-plugin/plugin.json` in the same branch.
+2. Make the fix and raise the version in all six manifests in the same branch.
 3. Open a pull request into `main` and merge it. The release is tagged as usual.
 4. Merge `main` into `dev`, so `dev` has the fix and the new version.
 
@@ -51,7 +51,7 @@ A hotfix that asks something of existing users adds its upgrade step in the same
 
 ## What the flow depends on
 
-`plugin/scripts/repo-audit` checks all of this, and `repo-apply` sets up the rulesets.
+`plugins/dtk-maintainer-tools/scripts/repo-audit` checks all of this, and `repo-apply` sets up the rulesets.
 
 - **Default branch:** `dev`.
 - **Ruleset on `dev`:**

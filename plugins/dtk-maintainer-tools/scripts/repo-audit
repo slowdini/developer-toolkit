@@ -1,0 +1,135 @@
+#!/bin/bash
+# repo-audit: compares a GitHub repository with the toolkit's baseline. It only reads.
+#
+#   repo-audit [--approvals N] [owner/repo]
+#                             print the findings as JSON (default: this repo's origin)
+#
+#   --approvals 1|0           how many approvals a pull request into the default branch
+#                             needs: 1 (the default), or 0 where nobody approves them
+#
+# The baseline has three layers: A, pull requests into the default branch that pass
+# their checks and get an approval where someone approves; B, releases through a
+# dev-to-main pull request; C, security settings. Each finding says which layer it
+# belongs to, whether it holds, and what would fix it.
+#
+# Most of what it reads is visible to admins only, so it runs gh as you, also where gh
+# otherwise acts as a bot.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DTK_PROGRAM="repo-audit"
+# shellcheck source-path=SCRIPTDIR source=lib/common.sh
+. "$HERE/lib/common.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/github-api.sh
+. "$HERE/lib/github-api.sh"
+
+# Records JSON $2, or the text $2 with put_text, under key $1.
+put() {
+  printf '%s' "$2" | jq -c --arg key "$1" '{key: $key, value: .}' >>"$ANSWERS" \
+    || die "GitHub's answer for $1 isn't JSON"
+}
+put_text() {
+  printf '%s' "$2" | jq -Rs -c --arg key "$1" '{key: $key, value: .}' >>"$ANSWERS"
+}
+
+# Prints true when one of the files named is on the default branch, false when none
+# is, and null when GitHub didn't say.
+present() {
+  local file answer unsure=""
+  for file in "$@"; do
+    answer=$(get "repos/$repo/contents/$file?ref=$default")
+    if ! is_error "$answer"; then
+      echo true
+      return 0
+    fi
+    [ "$answer" = '{"error":404}' ] || unsure=1
+  done
+  if [ -n "$unsure" ]; then echo null; else echo false; fi
+}
+
+repo="" approvals=1
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h | --help)
+      sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
+      exit 0
+      ;;
+    --approvals)
+      [ $# -ge 2 ] || die "--approvals needs a value"
+      approvals=$2
+      shift 2
+      ;;
+    -*) die "unknown option: $1" ;;
+    *)
+      [ -z "$repo" ] || die "too many arguments: $1"
+      repo=$1
+      shift
+      ;;
+  esac
+done
+[[ $approvals =~ ^[01]$ ]] || die "--approvals takes 0 or 1"
+
+[ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
+valid_repo "$repo" || die "not a GitHub repository name: $repo"
+
+SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/dtk.XXXXXX") || die "couldn't make a temporary folder"
+trap 'rm -rf "$SCRATCH"' EXIT
+ANSWERS="$SCRATCH/answers"
+
+answer=$(get "repos/$repo")
+! is_error "$answer" \
+  || die "couldn't read $repo as you. Check that gh is signed in (gh auth status) and that the repository exists."
+default=$(printf '%s' "$answer" | jq -r '.default_branch // empty')
+[[ $default =~ ^[A-Za-z0-9._/-]+$ ]] || die "couldn't tell the default branch of $repo"
+put repo "$answer"
+put_text name "$repo"
+put_text today "${DTK_TODAY:-$(date +%Y-%m-%d)}"
+put approvals "$approvals"
+
+# --- Rules ---
+put rulesets "$(get "repos/$repo/rulesets?includes_parents=false&per_page=100")"
+rules_default=$(get "repos/$repo/rules/branches/$default?per_page=100")
+if [ "$default" = main ]; then
+  rules_main=$rules_default
+  put main_branch '{"name":"main"}'
+else
+  rules_main=$(get "repos/$repo/rules/branches/main?per_page=100")
+  put main_branch "$(get "repos/$repo/branches/main")"
+fi
+put rules_default "$rules_default"
+put rules_main "$rules_main"
+
+# The rulesets behind those rules, for their bypass lists.
+: >"$SCRATCH/details"
+printf '%s\n%s\n' "$rules_default" "$rules_main" \
+  | jq -r 'if type == "array" then .[].ruleset_id | select(type == "number") else empty end' \
+  | sort -u \
+  | while IFS= read -r id; do
+    get "repos/$repo/rulesets/$id" | jq -c --arg key "$id" '{key: $key, value: .}' >>"$SCRATCH/details"
+  done
+put ruleset_details "$(jq -s 'from_entries' "$SCRATCH/details")"
+
+: >"$SCRATCH/classic"
+for branch in "$default" main; do
+  get "repos/$repo/branches/$branch/protection" \
+    | jq -c --arg key "$branch" '{key: $key, value: .}' >>"$SCRATCH/classic"
+done
+put classic "$(jq -s 'from_entries' "$SCRATCH/classic")"
+
+# --- Workflows on the default branch ---
+put workflows "$(workflows "$repo" "$default")"
+
+# --- The release token ---
+put secrets "$(get "repos/$repo/actions/secrets?per_page=100")"
+put expires "$(get "repos/$repo/actions/variables/RELEASE_PR_TOKEN_EXPIRES")"
+
+# --- Security ---
+put alerts "$(get "repos/$repo/vulnerability-alerts")"
+put fixes "$(get "repos/$repo/automated-security-fixes")"
+put reporting "$(get "repos/$repo/private-vulnerability-reporting")"
+put workflow_permissions "$(get "repos/$repo/actions/permissions/workflow")"
+
+put dependabot "$(present .github/dependabot.yml .github/dependabot.yaml)"
+put policy "$(present SECURITY.md .github/SECURITY.md docs/SECURITY.md)"
+
+jq -s 'from_entries' "$ANSWERS" | jq -L "$HERE/lib" -f "$HERE/lib/repo-audit.jq"

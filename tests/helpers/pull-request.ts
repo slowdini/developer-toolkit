@@ -7,6 +7,8 @@ import { REPO } from './github.ts'
 /** The pull request's author, as GraphQL names a GitHub App: without `[bot]`. */
 export const BOT_LOGIN = 'widgets-bot'
 export const OWNER_LOGIN = 'owner'
+/** A GitHub App that reviews pull requests on its own, as GraphQL names it. */
+export const REVIEW_BOT_LOGIN = 'review-bot'
 export const NUMBER = 41
 export const HEAD = 'abc1234abc1234abc1234abc1234abc1234abc12'
 export const URL = `https://github.com/${REPO}/pull/${NUMBER}`
@@ -16,15 +18,21 @@ export function at(minutes: number): string {
   return `2026-12-06T10:${String(minutes).padStart(2, '0')}:00Z`
 }
 
+/** GraphQL's `__typename` is `Bot` for a GitHub App and `User` for a person. */
+export interface Author {
+  login: string
+  __typename?: 'Bot' | 'User'
+}
+
 export interface Review {
   state: string
   submittedAt: string | null
-  author: { login: string } | null
+  author: Author | null
 }
 
 export interface Comment {
   createdAt: string
-  author: { login: string } | null
+  author: Author | null
 }
 
 export type Check =
@@ -43,6 +51,11 @@ export function review(state: string, minutes: number | null, login = OWNER_LOGI
 
 export function comment(minutes: number, login = BOT_LOGIN): Comment {
   return { createdAt: at(minutes), author: { login } }
+}
+
+/** A review from the review bot. */
+export function botReview(state: string, minutes: number): Review {
+  return { state, submittedAt: at(minutes), author: { login: REVIEW_BOT_LOGIN, __typename: 'Bot' } }
 }
 
 /** A finished check run, or a running one when `conclusion` is null. */

@@ -21,10 +21,10 @@ jobs:
       - uses: ./actions/publish-release
         id: release
         with:
-          version-command: jq -r .version plugin/.claude-plugin/plugin.json
-          title: solo-developer-toolkit {tag}
+          version-command: jq -r .version plugins/dtk-dev-tools/.claude-plugin/plugin.json
+          title: developer-toolkit {tag}
 
-      # Other repositories call the actions as slowdini/solo-developer-toolkit/actions/NAME@v0.
+      # Other repositories call the actions as slowdini/developer-toolkit/actions/NAME@v0.
       # That tag moves to each release of the same major version.
       - name: Move the major version tag
         if: steps.release.outputs.is-new == 'true'
