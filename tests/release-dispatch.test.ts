@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { SCRIPTS } from './helpers/bot.ts'
 import { githubRequests, REPO, type Routes, stubGitHub } from './helpers/github.ts'
+import { MAINTAINER_SCRIPTS } from './helpers/plugins.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
 
-const RELEASE_DISPATCH = join(SCRIPTS, 'release-dispatch')
+const RELEASE_DISPATCH = join(MAINTAINER_SCRIPTS, 'release-dispatch')
 const WORKFLOW = `repos/${REPO}/actions/workflows/release-pr.yml`
 const RUNS = `GET ${WORKFLOW}/runs?event=workflow_dispatch&per_page=10`
 const DISPATCH = `POST ${WORKFLOW}/dispatches`

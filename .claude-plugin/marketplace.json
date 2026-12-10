@@ -1,16 +1,37 @@
 {
-  "name": "solo-developer-toolkit",
-  "description": "Tooling for a solo developer working with an agent: bot-authored pull requests, release pull requests and repository setup.",
+  "name": "developer-toolkit",
+  "description": "An agent's pull request flow on GitHub, repository setup and releases, and an optional GitHub App bot for the agent's work.",
   "owner": {
     "name": "slowdini"
   },
   "plugins": [
     {
-      "name": "solo-developer-toolkit",
+      "name": "dtk-dev-tools",
+      "description": "Opens pull requests on GitHub and sees them through to merge: watches them and answers review comments, failing checks and conflicts, as you or as a bot. Cleans up merged branches.",
       "source": {
         "source": "git-subdir",
         "url": "slowdini/solo-developer-toolkit",
-        "path": "plugin",
+        "path": "plugins/dtk-dev-tools",
+        "ref": "main"
+      }
+    },
+    {
+      "name": "dtk-maintainer-tools",
+      "description": "Sets up a GitHub repository's rules and security settings, cuts releases through a dev-to-main release pull request, and brings repositories up to date with later releases of the toolkit.",
+      "source": {
+        "source": "git-subdir",
+        "url": "slowdini/solo-developer-toolkit",
+        "path": "plugins/dtk-maintainer-tools",
+        "ref": "main"
+      }
+    },
+    {
+      "name": "dtk-bot",
+      "description": "Lets an agent commit, push and open pull requests as a GitHub App bot, so that you review and approve its work like anyone else's.",
+      "source": {
+        "source": "git-subdir",
+        "url": "slowdini/solo-developer-toolkit",
+        "path": "plugins/dtk-bot",
         "ref": "main"
       }
     }

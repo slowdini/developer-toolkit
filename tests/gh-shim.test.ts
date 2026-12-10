@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { chmodSync, cpSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BOT, initRepo, PLUGIN, SCRIPTS, setUpBot, stubGitHubApi } from './helpers/bot.ts'
+import { BOT, initRepo, setUpBot, stubGitHubApi } from './helpers/bot.ts'
+import { BOT_PLUGIN, BOT_SCRIPTS } from './helpers/plugins.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
 
-const SHIMS = join(SCRIPTS, 'shims')
+const SHIMS = join(BOT_SCRIPTS, 'shims')
 
 let sandbox: Sandbox
 
@@ -91,7 +92,7 @@ test("passes gh's exit code through", async () => {
 
 test('skips itself when it is reached through a symlinked folder', async () => {
   const link = join(sandbox.home, 'current')
-  symlinkSync(PLUGIN, link)
+  symlinkSync(BOT_PLUGIN, link)
   const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
 
   const result = await sandbox.run(['bash', '-c', 'gh pr view'], {
@@ -120,7 +121,7 @@ test('works when it is reached through a symlink to the file itself', async () =
 
 test('skips another copy of itself further along PATH instead of handing the call back and forth', async () => {
   const copy = join(sandbox.root, 'copy', 'scripts')
-  cpSync(SCRIPTS, copy, { recursive: true })
+  cpSync(BOT_SCRIPTS, copy, { recursive: true })
   const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
 
   const result = await sandbox.run(['bash', '-c', 'gh pr list'], {

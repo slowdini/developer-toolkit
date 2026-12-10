@@ -2,10 +2,11 @@
 
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BOT, configDir, SCRIPTS } from './bot.ts'
+import { BOT, configDir } from './bot.ts'
+import { BOT_SCRIPTS } from './plugins.ts'
 import type { RunResult, Sandbox } from './sandbox.ts'
 
-export const BOT_SETUP = join(SCRIPTS, 'bot-setup')
+export const BOT_SETUP = join(BOT_SCRIPTS, 'bot-setup')
 export const MARKER = '# solo-developer-toolkit'
 export const AGY_MARKER = '# solo-developer-toolkit-antigravity'
 export const CONFIGURE = ['configure', '--slug', BOT.slug, '--app-id', BOT.appId, '--owner', 'acme']

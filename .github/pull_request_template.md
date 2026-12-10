@@ -17,7 +17,7 @@ AGENTS.md, "What a change owes existing users", has the four ways:
 - nothing to do: it arrives with the plugin update or the moving major tag
 - `bot-setup status` reports the earlier form: name the test
 - a `repo-audit` finding: name its id
-- an upgrade step: name the file in `plugin/upgrades/`
+- an upgrade step: name the file in `plugins/dtk-maintainer-tools/upgrades/`
 -->
 
 <!--

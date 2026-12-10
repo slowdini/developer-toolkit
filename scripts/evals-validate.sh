@@ -1,13 +1,15 @@
 #!/bin/bash
-# Validates every skill's eval suite. Passes while no skill has one yet.
+# Validates every skill's eval suite, plugin by plugin.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 shopt -s nullglob
-suites=(plugin/skills/*/evals/evals.json)
-if [ ${#suites[@]} -eq 0 ]; then
-  echo "No eval suites to validate."
-  exit 0
-fi
+validated=0
+for skills in plugins/*/skills; do
+  suites=("$skills"/*/evals/evals.json)
+  [ ${#suites[@]} -gt 0 ] || continue
+  eval-magic validate --skill-dir "./$skills"
+  validated=$((validated + 1))
+done
 
-eval-magic validate --skill-dir ./plugin/skills
+[ "$validated" -gt 0 ] || echo "No eval suites to validate."

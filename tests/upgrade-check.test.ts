@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { initRepo, PLUGIN, SCRIPTS } from './helpers/bot.ts'
+import { initRepo } from './helpers/bot.ts'
 import { at, githubRequests, REPO, type Routes, stubGitHub } from './helpers/github.ts'
+import { MAINTAINER_SCRIPTS, MAINTAINER_TOOLS } from './helpers/plugins.ts'
 import { createSandbox, type RunResult, type Sandbox } from './helpers/sandbox.ts'
 
 const TOOLKIT = 'slowdini/solo-developer-toolkit'
@@ -71,7 +72,7 @@ const STEPS = {
 
 /** The steps the plugin ships, as `installPlugin` takes them. */
 function shippedSteps(): Record<string, string> {
-  const folder = join(PLUGIN, 'upgrades')
+  const folder = join(MAINTAINER_TOOLS, 'upgrades')
   return Object.fromEntries(
     readdirSync(folder).map((name) => [name, readFileSync(join(folder, name), 'utf8')]),
   )
@@ -89,13 +90,13 @@ function installPlugin(
   } = {},
 ): string {
   const plugin = join(sandbox.root, 'plugin')
-  cpSync(SCRIPTS, join(plugin, 'scripts'), { recursive: true })
+  cpSync(MAINTAINER_SCRIPTS, join(plugin, 'scripts'), { recursive: true })
   for (const dir of options.manifests ?? ['.claude-plugin']) {
     mkdirSync(join(plugin, dir), { recursive: true })
     writeFileSync(
       join(plugin, dir, 'plugin.json'),
       JSON.stringify({
-        name: 'solo-developer-toolkit',
+        name: 'dtk-maintainer-tools',
         version: options.version ?? '1.4.0',
         repository: `https://github.com/${TOOLKIT}`,
       }),
@@ -294,7 +295,7 @@ describe('whether the plugin is the latest release', () => {
     expect(current.summary).toContain('1.4.0')
     expect(current.summary).toContain('1.5.0')
     expect(current.fix).toBe(
-      'manual: claude plugin update solo-developer-toolkit@solo-developer-toolkit, then start a new session',
+      'manual: claude plugin update dtk-dev-tools@developer-toolkit, then the same for dtk-maintainer-tools and, where it is installed, dtk-bot; then start a new session',
     )
   })
 
@@ -313,7 +314,7 @@ describe('whether the plugin is the latest release', () => {
       expect(report.installed).toBe('1.4.0')
       expect(current.ok).toBe(false)
       expect(current.fix).toBe(
-        'manual: agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugin, then start a new session',
+        'manual: agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugins/dtk-dev-tools, then the same for plugins/dtk-maintainer-tools and, where it is installed, plugins/dtk-bot; then start a new session',
       )
     }
   })

@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { PLUGIN, SCRIPTS } from './helpers/bot.ts'
 import { githubRequests, REPO, type Routes, stubGitHub } from './helpers/github.ts'
+import { MAINTAINER_SCRIPTS, MAINTAINER_TOOLS } from './helpers/plugins.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
 
-const RELEASE_CHECK = join(SCRIPTS, 'release-check')
+const RELEASE_CHECK = join(MAINTAINER_SCRIPTS, 'release-check')
 const PLACEHOLDER = '<!-- release-notes:todo -->'
 
 interface Finding {
@@ -40,7 +40,7 @@ function at(path: string): string {
 /** The baseline's release workflow with the repository's own commands filled in. */
 function releaseWorkflow(versionCommand = 'jq -r .version package.json', extra = ''): string {
   return (
-    readFileSync(join(PLUGIN, 'baseline', 'workflows', 'release.yml'), 'utf8').replace(
+    readFileSync(join(MAINTAINER_TOOLS, 'baseline', 'workflows', 'release.yml'), 'utf8').replace(
       'VERSION_COMMAND',
       versionCommand,
     ) + extra

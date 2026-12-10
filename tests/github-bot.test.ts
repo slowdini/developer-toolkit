@@ -7,18 +7,17 @@ import {
   bearerTokens,
   configDir,
   initRepo,
-  PLUGIN,
   PRIVATE_KEY_PEM,
-  SCRIPTS,
   setUpBot,
   stubGitHubApi,
   stubKeychain,
   writeConfig,
 } from './helpers/bot.ts'
 import { ghFunctionInSnapshotOf, shimPath } from './helpers/bot-setup.ts'
+import { BOT_PLUGIN, BOT_SCRIPTS } from './helpers/plugins.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
 
-const GITHUB_BOT = join(SCRIPTS, 'github-bot')
+const GITHUB_BOT = join(BOT_SCRIPTS, 'github-bot')
 
 let sandbox: Sandbox
 
@@ -30,7 +29,7 @@ afterEach(() => {
   sandbox.cleanup()
 })
 
-const SHIMS = join(SCRIPTS, 'shims')
+const SHIMS = join(BOT_SCRIPTS, 'shims')
 
 // The shell Claude Code runs a command in: it sources the snapshot it built from the
 // user's profile, runs the command, and has more to do afterwards.
@@ -375,7 +374,7 @@ describe('check', () => {
     'sees the gh function in a snapshot that %s wrote',
     async (shell) => {
       setUpBot(sandbox)
-      symlinkSync(PLUGIN, join(configDir(sandbox), 'current'))
+      symlinkSync(BOT_PLUGIN, join(configDir(sandbox), 'current'))
       const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
       const snapshot = join(sandbox.root, 'snapshot.sh')
       writeFileSync(
@@ -394,7 +393,7 @@ describe('check', () => {
 
   test("warns when the session's shell has no gh function and gh is not the shim", async () => {
     setUpBot(sandbox)
-    symlinkSync(PLUGIN, join(configDir(sandbox), 'current'))
+    symlinkSync(BOT_PLUGIN, join(configDir(sandbox), 'current'))
     const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
     const snapshot = join(sandbox.root, 'snapshot.sh')
     writeFileSync(snapshot, 'other () {\n\techo "not gh"\n}\n')
@@ -428,7 +427,7 @@ describe('check', () => {
 
   test('warns when an alias for gh hides the function', async () => {
     setUpBot(sandbox)
-    symlinkSync(PLUGIN, join(configDir(sandbox), 'current'))
+    symlinkSync(BOT_PLUGIN, join(configDir(sandbox), 'current'))
     const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
     const snapshot = join(sandbox.root, 'snapshot.sh')
     writeFileSync(

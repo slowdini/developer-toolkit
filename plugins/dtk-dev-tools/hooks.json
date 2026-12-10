@@ -1,0 +1,10 @@
+{
+  "dtk-dev-tools": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "./hooks/session-start --harness antigravity"
+      }
+    ]
+  }
+}

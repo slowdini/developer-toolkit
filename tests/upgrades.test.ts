@@ -6,12 +6,11 @@
 import { describe, expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { PLUGIN, SCRIPTS } from './helpers/bot.ts'
+import { MAINTAINER_SCRIPTS, MAINTAINER_TOOLS, ROOT } from './helpers/plugins.ts'
 
-const ROOT = join(PLUGIN, '..')
-const UPGRADES = join(PLUGIN, 'upgrades')
+const UPGRADES = join(MAINTAINER_TOOLS, 'upgrades')
 const LOCK = join(import.meta.dir, 'baseline.lock.json')
-const AUDIT_RULES = join(SCRIPTS, 'lib', 'repo-audit.jq')
+const AUDIT_RULES = join(MAINTAINER_SCRIPTS, 'lib', 'repo-audit.jq')
 const SECTIONS = ['## Applies to', '## Check', '## Do']
 // The steps a release shipped and a later one replaced. Repositories have recorded
 // these ids as reviewed, so a new step never takes one of them.
@@ -19,7 +18,7 @@ const REPLACED = ['0001-release-commit-message']
 
 type Entry = { sha256: string; covered_by: string }
 
-/** The step ids: the names of the files in plugin/upgrades, without `.md`. */
+/** The step ids: the names of the files in the upgrades folder, without `.md`. */
 function stepIds(): string[] {
   return readdirSync(UPGRADES)
     .filter((name) => name.endsWith('.md'))
@@ -59,7 +58,7 @@ function lockedFiles(): string[] {
   const interfaces = readdirSync(join(ROOT, 'actions'))
     .map((name) => `actions/${name}/action.yml`)
     .filter((path) => existsSync(join(ROOT, path)))
-  return [...filesUnder('plugin/baseline'), ...interfaces].sort()
+  return [...filesUnder('plugins/dtk-maintainer-tools/baseline'), ...interfaces].sort()
 }
 
 function sha256(path: string): string {
@@ -71,7 +70,7 @@ function lock(): Record<string, Entry> {
 }
 
 describe('the upgrade steps', () => {
-  test('are the only files in plugin/upgrades, each named NNNN-short-name.md', () => {
+  test('are the only files in the upgrades folder, each named NNNN-short-name.md', () => {
     const names = readdirSync(UPGRADES)
 
     expect(names.length).toBeGreaterThan(0)

@@ -1,0 +1,85 @@
+#!/bin/bash
+# SessionStart hook, the same in every plugin of this repository. It runs the parts the
+# plugin ships in hooks/parts/, each of which says what holds in the repository the
+# session is in, and none of which depends on another:
+#
+# - bot.sh (dtk-bot): once the bot is set up, keeps <config dir>/current pointed at the
+#   plugin, and in a repository that commits as the bot, names the skills for pull
+#   requests.
+# - conventional-commits.sh (dtk-dev-tools): where most recent commits follow
+#   Conventional Commits, says to write them too.
+# - upgrade-steps.sh (dtk-maintainer-tools): where the repository's record of reviewed
+#   upgrade steps lacks one the plugin has, names the skill that takes it up.
+#
+# Where no part has anything to say, the hook says nothing. It must never fail or slow a
+# session start: no network, no dependencies beyond git.
+#
+# The original is shared/hooks/session-start. scripts/sync-shared.sh copies it into each
+# plugin: edit the original, then run that script.
+
+harness=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --harness)
+      if [ $# -ge 2 ]; then
+        harness=$2
+        shift 2
+      else
+        shift
+      fi
+      ;;
+    *) shift ;;
+  esac
+done
+if [ -z "$harness" ]; then
+  if [ -z "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -n "${PLUGIN_ROOT:-}" ]; then
+    harness=antigravity
+  else
+    harness=claude
+  fi
+fi
+
+silent_exit() {
+  [ "$harness" != antigravity ] || printf '{}\n'
+  exit 0
+}
+
+input=$(cat 2>/dev/null)
+plugin_root=${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}
+
+# The session's directory comes in the hook input; the hook itself may run elsewhere.
+flat_input=$(printf '%s' "$input" | tr '\n' ' ')
+cwd=$(printf '%s' "$flat_input" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+if [ -z "$cwd" ]; then
+  cwd=$(printf '%s' "$flat_input" | sed -n 's/.*"workspacePaths"[[:space:]]*:[[:space:]]*\[[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+fi
+[ -n "$cwd" ] && [ -d "$cwd" ] || cwd=$PWD
+
+parts="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/parts"
+[ -d "$parts" ] || silent_exit
+
+# Each part prints only fixed text, so the context goes into the JSON as it is.
+context=""
+say() {
+  [ -z "$1" ] || context="${context:+$context }$1"
+}
+# shellcheck source=/dev/null
+if [ -f "$parts/bot.sh" ] && . "$parts/bot.sh" 2>/dev/null; then
+  say "$(bot_context "$harness" "$cwd" "$plugin_root")"
+fi
+# shellcheck source=/dev/null
+if [ -f "$parts/conventional-commits.sh" ] && . "$parts/conventional-commits.sh" 2>/dev/null; then
+  say "$(conventional_commits_context "$cwd")"
+fi
+# shellcheck source=/dev/null
+if [ -f "$parts/upgrade-steps.sh" ] && . "$parts/upgrade-steps.sh" 2>/dev/null; then
+  say "$(upgrade_steps_context "$cwd" "$plugin_root")"
+fi
+[ -n "$context" ] || silent_exit
+
+if [ "$harness" = antigravity ]; then
+  printf '{"injectSteps":[{"systemMessage":{"systemMessage":"%s"}}]}\n' "$context"
+else
+  printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$context"
+fi
+exit 0

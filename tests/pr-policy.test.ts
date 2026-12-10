@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BOT, configDir, initRepo, SCRIPTS } from './helpers/bot.ts'
+import { BOT, configDir, initRepo } from './helpers/bot.ts'
+import { DEV_SCRIPTS } from './helpers/plugins.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
 
-const PR_POLICY = join(SCRIPTS, 'pr-policy')
+const PR_POLICY = join(DEV_SCRIPTS, 'pr-policy')
 const REMOTE = 'https://github.com/acme/widgets.git'
 
 interface Policy {

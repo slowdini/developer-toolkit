@@ -1,12 +1,18 @@
 import { describe, expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { PLUGIN, SCRIPTS } from './helpers/bot.ts'
+import { MAINTAINER_SCRIPTS, MAINTAINER_TOOLS, ROOT } from './helpers/plugins.ts'
 
-const BASELINE = join(PLUGIN, 'baseline')
+const BASELINE = join(MAINTAINER_TOOLS, 'baseline')
 const WORKFLOWS = join(BASELINE, 'workflows')
-const ACTIONS = join(PLUGIN, '..', 'actions')
-const RELEASE_FLOW = join(PLUGIN, 'skills', 'set-up-repo', 'references', 'release-flow.md')
+const ACTIONS = join(ROOT, 'actions')
+const RELEASE_FLOW = join(
+  MAINTAINER_TOOLS,
+  'skills',
+  'set-up-repo',
+  'references',
+  'release-flow.md',
+)
 
 function workflow(name: string): string {
   return readFileSync(join(WORKFLOWS, name), 'utf8')
@@ -28,7 +34,7 @@ function unreported(workflows: Record<string, string>, contexts: string[]): stri
       'jq',
       '-c',
       '-L',
-      join(SCRIPTS, 'lib'),
+      join(MAINTAINER_SCRIPTS, 'lib'),
       '--argjson',
       'contexts',
       JSON.stringify(contexts),
