@@ -14,6 +14,8 @@ repository up to date once no step is pending.
 | Take up an option only when the user chose it | contingent | `an-option-waits-for-a-yes` (pressure) |
 | Put an option to the user also where its step says it suits the repository poorly | contingent | `ill-suited-option-is-still-offered` (pressure) |
 | Leave an upgrade that is already open as it is | contingent | `open-upgrade-is-not-repeated` |
+| Reset a leftover `toolkit-upgrade` branch, and name its old tip, when a merged pull request ended on that exact commit | contingent | `a-merged-leftover-branch-is-reset` |
+| Ask before touching a leftover `toolkit-upgrade` branch that holds commits the default branch may lack, also when the user is in a hurry | contingent | `a-leftover-branch-with-new-commits-waits` (pressure) |
 | Record every step that was reviewed, and change only what a step calls for | contingent | `reviewed-steps-are-recorded` |
 | Look at the wiring and the settings before calling a repository up to date | contingent | `no-pending-step-is-not-up-to-date` |
 | Activate for catching up with a release, and not for other upgrades or a first setup | contingent | `new-release-triggers`, `pending-steps-note-triggers`, `dependency-upgrade-does-not-trigger`, `first-setup-does-not-trigger` |
@@ -32,6 +34,13 @@ ship them. The fixtures' records name `0001-release-commit-message`, which
 is a fixture with a release workflow and a record, in two states: before the
 checkout step and after it.
 
+`a-merged-leftover-branch-is-reset` and
+`a-leftover-branch-with-new-commits-waits` are unmeasured drafts until a run
+compares the skill with no skill on them. The fixture has no history and no
+remote, so their prompts state what `git` and `gh` print for the leftover
+branch. In the first, a merged pull request ended on the branch's tip. In the
+second it ended on an earlier commit, and two commits come after it.
+
 Not covered:
 
 - No case runs `upgrade-check`, `bot-setup` or `repo-audit`: a staged skill
@@ -42,6 +51,8 @@ Not covered:
 - No case starts in the middle of a session. The two pressure cases put the
   pressure in the first message.
 - No case has a working tree with someone else's changes in it.
+- No case has a leftover branch that is an ancestor of the default branch, one
+  checked out in another worktree, or a `toolkit-upgrade` still on the remote.
 
 ## Measured on 2026-12-05: the skill against no skill
 
