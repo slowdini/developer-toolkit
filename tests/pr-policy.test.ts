@@ -16,6 +16,7 @@ interface Policy {
   auto_push: 'never' | 'fixes' | 'all'
   post_replies: boolean
   review_bots: boolean
+  draft: boolean
   set_in: Record<string, string>
   warnings: string[]
 }
@@ -204,6 +205,48 @@ describe('pr-policy', () => {
       })
       expect(result.code).toBe(0)
       expect(JSON.parse(result.stdout).bot_check).toBe(`"${program}" check`)
+    })
+  })
+
+  describe('drafts', () => {
+    test('draft is false until it is set, as you and as the bot', async () => {
+      const asYou = await initRepo(sandbox, REMOTE, { name: 'you/widgets' })
+      installBotCheck()
+      const asBot = await initRepo(sandbox, REMOTE, { name: 'bot/widgets', asBot: true })
+
+      for (const repo of [asYou, asBot]) {
+        const result = await policy(repo)
+        expect(result.draft).toBe(false)
+        expect(result.set_in).not.toHaveProperty('draft')
+      }
+    })
+
+    test('reads agent-pr.draft, and says where it is set', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.draft', 'true')
+
+      const result = await policy(repo)
+      expect(result.draft).toBe(true)
+      expect(result.set_in.draft).toStartWith('file:')
+    })
+
+    test('a draft value it cannot read stays false, with a warning', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.draft', 'maybe')
+
+      const result = await policy(repo)
+      expect(result.draft).toBe(false)
+      expect(result.warnings).toHaveLength(1)
+      expect(result.warnings[0]).toContain('agent-pr.draft')
+    })
+
+    test("the bot flow doesn't turn drafts on", async () => {
+      installBotCheck()
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+
+      const result = await policy(repo)
+      expect(result.post_replies).toBe(true)
+      expect(result.draft).toBe(false)
     })
   })
 

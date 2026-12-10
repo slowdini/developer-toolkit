@@ -18,6 +18,8 @@
 #   post_replies   whether to post the replies without showing them first
 #   review_bots    whether a review bot's comments may be acted on without asking,
 #                  until the bot approves or stops commenting
+#   draft          whether open-pr opens a pull request as a draft, which the user
+#                  then marks ready
 #   set_in         for each setting git's config gives, where it is set
 #   warnings       a line for each setting it couldn't use
 #
@@ -29,6 +31,7 @@
 #   agent-pr.autoPush      never|fixes|all   you: fixes   bot: all
 #   agent-pr.postReplies   true or false     you: false   bot: true
 #   agent-pr.reviewBots    true or false     you: false   bot: true
+#   agent-pr.draft         true or false     you: false   bot: false
 #
 # A repository that commits as a bot needs the bot set up on this machine. When it isn't,
 # part of the work would go out as you, so it stops with an error instead.
@@ -125,6 +128,7 @@ if commits_as_bot; then
   default_auto_push=all
   default_post_replies=true
   default_review_bots=true
+  default_draft=false
 else
   mode=you
   bot_check=""
@@ -133,6 +137,7 @@ else
   default_auto_push=fixes
   default_post_replies=false
   default_review_bots=false
+  default_draft=false
 fi
 
 boolean draftReplies "$default_draft_replies" draft_replies
@@ -145,6 +150,8 @@ boolean postReplies "$default_post_replies" post_replies
 post_replies=$value
 boolean reviewBots "$default_review_bots" review_bots
 review_bots=$value
+boolean draft "$default_draft" draft
+draft=$value
 
 if [ "$(rank "$auto_push")" -gt "$(rank "$auto_commit")" ]; then
   warn "agent-pr.autoPush is $auto_push, but agent-pr.autoCommit is $auto_commit, and a push goes no further than the commits. It is $auto_commit."
@@ -159,6 +166,7 @@ jq -n \
   --arg auto_push "$auto_push" \
   --argjson post_replies "$post_replies" \
   --argjson review_bots "$review_bots" \
+  --argjson draft "$draft" \
   --arg set_in "$set_in" \
   --arg warnings "$warnings" \
   '{
@@ -169,6 +177,7 @@ jq -n \
     auto_push: $auto_push,
     post_replies: $post_replies,
     review_bots: $review_bots,
+    draft: $draft,
     set_in: ($set_in | split("\n") | map(select(. != "") | split("\t") | {key: .[0], value: .[1]})
       | from_entries),
     warnings: ($warnings | split("\n") | map(select(. != "")))
