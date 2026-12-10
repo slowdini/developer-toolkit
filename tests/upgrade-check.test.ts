@@ -6,9 +6,9 @@ import { at, githubRequests, REPO, type Routes, stubGitHub } from './helpers/git
 import { MAINTAINER_SCRIPTS, MAINTAINER_TOOLS } from './helpers/plugins.ts'
 import { createSandbox, type RunResult, type Sandbox } from './helpers/sandbox.ts'
 
-const TOOLKIT = 'slowdini/solo-developer-toolkit'
+const TOOLKIT = 'slowdini/developer-toolkit'
 const LATEST = `GET repos/${TOOLKIT}/releases/latest`
-const RECORD = at('contents/.github/solo-developer-toolkit.json?ref=dev')
+const RECORD = at('contents/.github/developer-toolkit.json?ref=dev')
 const OPEN_PR = at('pulls?state=open&head=acme:toolkit-upgrade&per_page=1')
 
 interface Step {
@@ -272,7 +272,7 @@ describe('the steps a repository has yet to review', () => {
     expect(result.code).toBe(1)
     expect(result.stdout).toBe('')
     expect(result.stderr).toContain('upgrade-check: ')
-    expect(result.stderr).toContain('.github/solo-developer-toolkit.json')
+    expect(result.stderr).toContain('.github/developer-toolkit.json')
     expect(result.stderr).toContain('upgrades_reviewed')
   })
 })
@@ -314,7 +314,7 @@ describe('whether the plugin is the latest release', () => {
       expect(report.installed).toBe('1.4.0')
       expect(current.ok).toBe(false)
       expect(current.fix).toBe(
-        'manual: agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugins/dtk-dev-tools, then the same for plugins/dtk-maintainer-tools and, where it is installed, plugins/dtk-bot; then start a new session',
+        'manual: agy plugin install https://github.com/slowdini/developer-toolkit/tree/main/plugins/dtk-dev-tools, then the same for plugins/dtk-maintainer-tools and, where it is installed, plugins/dtk-bot; then start a new session',
       )
     }
   })
@@ -383,7 +383,7 @@ describe('upgrade-check', () => {
     const report = await check({
       ...repository(),
       [at('')]: { body: { full_name: REPO, default_branch: 'trunk' } },
-      [at('contents/.github/solo-developer-toolkit.json?ref=trunk')]: {
+      [at('contents/.github/developer-toolkit.json?ref=trunk')]: {
         text: JSON.stringify({ upgrades_reviewed: ['0001-first', '0002-second'] }),
       },
     })

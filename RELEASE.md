@@ -6,7 +6,7 @@ Work merges into `dev`, the default branch. It reaches users when a release merg
 
 - **The version lives in six manifests:** `.claude-plugin/plugin.json` and `.antigravity-plugin/plugin.json` in each of the three plugins under `plugins/`. The plugins are released together, so every release raises all six to one version, and a test fails while they differ. The **Release guard** check fails a pull request into `main` whose version isn't newer than the latest `v*` tag.
 - **A merge into `main` is the release.** `.github/workflows/release.yml` tags the merge commit `vX.Y.Z` and publishes a GitHub release.
-- **The major version tag moves with each release.** Other repositories call the actions as `slowdini/solo-developer-toolkit/actions/NAME@v0`, so a release reaches them at once.
+- **The major version tag moves with each release.** Other repositories call the actions as `slowdini/developer-toolkit/actions/NAME@v0`, so a release reaches them at once.
 
 ## Choosing the version
 

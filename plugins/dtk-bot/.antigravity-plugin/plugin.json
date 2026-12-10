@@ -7,8 +7,8 @@
     "name": "slowdini",
     "url": "https://github.com/slowdini"
   },
-  "homepage": "https://github.com/slowdini/solo-developer-toolkit",
-  "repository": "https://github.com/slowdini/solo-developer-toolkit",
+  "homepage": "https://github.com/slowdini/developer-toolkit",
+  "repository": "https://github.com/slowdini/developer-toolkit",
   "suggestedPrompts": [
     "Set up a GitHub App bot so I can review and approve your pull requests",
     "Open a pull request as the bot and watch it until my review"

@@ -1,4 +1,4 @@
-# Solo developer toolkit
+# Developer toolkit
 
 Plugins for Claude Code and Antigravity for working with an agent on GitHub repositories. The agent opens pull requests and sees them through review, a repository's rules make each one wait for a review, and a release is a pull request from `dev` into `main`. Optionally, the agent works as a GitHub App bot, so that you review and approve its pull requests like anyone else's.
 
@@ -25,7 +25,7 @@ The toolkit's marketplace, `developer-toolkit`, has three plugins. Each one buil
 **Claude Code:** add the marketplace, then install the plugins you want. A plugin brings the plugins it depends on, so `dtk-bot` installs all three.
 
 ```bash
-claude plugin marketplace add slowdini/solo-developer-toolkit
+claude plugin marketplace add slowdini/developer-toolkit
 ```
 
 ```bash
@@ -35,15 +35,15 @@ claude plugin install dtk-dev-tools@developer-toolkit
 **Antigravity:** install each plugin from its folder. Antigravity doesn't install a plugin's dependencies, so install `dtk-dev-tools` with `dtk-maintainer-tools`, and both with `dtk-bot`.
 
 ```bash
-agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugins/dtk-dev-tools
+agy plugin install https://github.com/slowdini/developer-toolkit/tree/main/plugins/dtk-dev-tools
 ```
 
 ```bash
-agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugins/dtk-maintainer-tools
+agy plugin install https://github.com/slowdini/developer-toolkit/tree/main/plugins/dtk-maintainer-tools
 ```
 
 ```bash
-agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugins/dtk-bot
+agy plugin install https://github.com/slowdini/developer-toolkit/tree/main/plugins/dtk-bot
 ```
 
 Installs follow the `main` branch, which only changes with a release.
@@ -95,7 +95,7 @@ The update takes effect in a new session. A release reaches a repository in four
 - A setting the baseline expects shows as a finding in the audit.
 - Anything else, such as a changed workflow template or a new option, is an upgrade step: a file in [`plugins/dtk-maintainer-tools/upgrades/`](plugins/dtk-maintainer-tools/upgrades) that says where it applies, how to check for it and what to do.
 
-`upgrade-toolkit` goes through all four in a repository. It makes the changes the steps call for, asks before taking up an option, and opens one pull request. An option is offered wherever the file it changes is there, with a word on whether it suits the repository. That pull request also records the steps it reviewed in `.github/solo-developer-toolkit.json`, so an option you turned down isn't offered again. In a repository with that record, the agent is told at the start of a session when a release has brought steps the record doesn't name.
+`upgrade-toolkit` goes through all four in a repository. It makes the changes the steps call for, asks before taking up an option, and opens one pull request. An option is offered wherever the file it changes is there, with a word on whether it suits the repository. That pull request also records the steps it reviewed in `.github/developer-toolkit.json`, so an option you turned down isn't offered again. In a repository with that record, the agent is told at the start of a session when a release has brought steps the record doesn't name.
 
 ## The pull request flow
 
@@ -146,7 +146,7 @@ The logic is in three GitHub Actions in this repository, so a fix reaches every 
 A repository calls them at the major version tag:
 
 ```yaml
-- uses: slowdini/solo-developer-toolkit/actions/publish-release@v0
+- uses: slowdini/developer-toolkit/actions/publish-release@v0
   with:
     version-command: jq -r .version package.json
 ```
@@ -164,7 +164,7 @@ A repository calls them at the major version tag:
 - **A stacked pull request costs a round trip.** When a pull request is built on another one's branch and that one merges, GitHub stops counting approvals on the later one until the bot pushes to it again. `address-pr-feedback` does that push. Don't use the Update branch button yourself: the approval has to come from someone other than the last person to push.
 - **Evaluation is partial.** `create-release-pr` was measured against the skill it replaces, and `upgrade-toolkit` against no skill. `open-pr` and two cases of `address-pr-feedback` were measured against their versions without the watch, and never against no skill. The other skills' eval suites are drafts. All `eval-magic` behavioral measurements run on Claude Code rather than Antigravity. Each skill's `evals/COVERAGE.md` says what was measured.
 - **Antigravity differences.**
-  - **Terminal Sandbox:** When Antigravity's Terminal Sandbox is enabled, Seatbelt blocks `~/.zshenv` and `~/.config/solo-developer-toolkit`, so a sandboxed `git commit` falls back to your personal `~/.gitconfig` identity. Turn Sandbox Mode off for bot-managed projects, grant non-workspace read access to `~/.zshenv` and `~/.config/solo-developer-toolkit`, or run `git commit`, `git push` and `gh` unsandboxed.
+  - **Terminal Sandbox:** When Antigravity's Terminal Sandbox is enabled, Seatbelt blocks `~/.zshenv` and `~/.config/developer-toolkit`, so a sandboxed `git commit` falls back to your personal `~/.gitconfig` identity. Turn Sandbox Mode off for bot-managed projects, grant non-workspace read access to `~/.zshenv` and `~/.config/developer-toolkit`, or run `git commit`, `git push` and `gh` unsandboxed.
   - **Shell support:** Antigravity executes non-interactive shells, which `zsh` (macOS default) wires automatically through `~/.zshenv`. `bash` login shells require passing `--profile` to `bot-setup wire --harness antigravity` and configuring `BASH_ENV` manually.
   - **Skill invocation:** Antigravity loads skills by description or bare skill name rather than `/dtk-dev-tools:<skill>` slash commands.
   - **Dependencies:** Antigravity doesn't install the plugins a plugin depends on. Install them yourself, as in [Install](#install).

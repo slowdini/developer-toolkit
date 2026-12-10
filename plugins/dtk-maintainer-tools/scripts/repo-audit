@@ -17,7 +17,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SDT_PROGRAM="repo-audit"
+DTK_PROGRAM="repo-audit"
 # shellcheck source-path=SCRIPTDIR source=lib/common.sh
 . "$HERE/lib/common.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/github-api.sh
@@ -72,7 +72,7 @@ done
 [ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
 valid_repo "$repo" || die "not a GitHub repository name: $repo"
 
-SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/sdt.XXXXXX") || die "couldn't make a temporary folder"
+SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/dtk.XXXXXX") || die "couldn't make a temporary folder"
 trap 'rm -rf "$SCRATCH"' EXIT
 ANSWERS="$SCRATCH/answers"
 
@@ -83,7 +83,7 @@ default=$(printf '%s' "$answer" | jq -r '.default_branch // empty')
 [[ $default =~ ^[A-Za-z0-9._/-]+$ ]] || die "couldn't tell the default branch of $repo"
 put repo "$answer"
 put_text name "$repo"
-put_text today "${SDT_TODAY:-$(date +%Y-%m-%d)}"
+put_text today "${DTK_TODAY:-$(date +%Y-%m-%d)}"
 put approvals "$approvals"
 
 # --- Rules ---

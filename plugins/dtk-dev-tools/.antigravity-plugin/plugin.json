@@ -7,8 +7,8 @@
     "name": "slowdini",
     "url": "https://github.com/slowdini"
   },
-  "homepage": "https://github.com/slowdini/solo-developer-toolkit",
-  "repository": "https://github.com/slowdini/solo-developer-toolkit",
+  "homepage": "https://github.com/slowdini/developer-toolkit",
+  "repository": "https://github.com/slowdini/developer-toolkit",
   "suggestedPrompts": [
     "Open a pull request for this branch and watch it",
     "Address the review comments on my pull request",

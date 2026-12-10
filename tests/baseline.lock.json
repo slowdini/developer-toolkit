@@ -32,15 +32,15 @@
     "covered_by": "none: as first locked at 0.2.0"
   },
   "plugins/dtk-maintainer-tools/baseline/workflows/ci.yml": {
-    "sha256": "c978de9570c38b1edb846d28733dd76ed270c713a19464234ab60d9ea0fc9fa3",
-    "covered_by": "none: as first locked at 0.2.0"
+    "sha256": "44e30d35fe228e7bc05f44e12803c6d0b682453c00d3cf00fd23051dd49089c6",
+    "covered_by": "none: the repository was renamed to developer-toolkit; its one user moved their repositories over by hand"
   },
   "plugins/dtk-maintainer-tools/baseline/workflows/release-pr.yml": {
-    "sha256": "555744a09dc20449e85239d20576088894a987b1abdba7d306a97b58d96ad851",
-    "covered_by": "none: as first locked at 0.2.0"
+    "sha256": "c7227ffd4020f95267264753db3e925334c73ae51be9a1410ecbf945bfd571a6",
+    "covered_by": "none: the repository was renamed to developer-toolkit; its one user moved their repositories over by hand"
   },
   "plugins/dtk-maintainer-tools/baseline/workflows/release.yml": {
-    "sha256": "e6e3d1f1fe1dff1052ec5904a24c842be55173b812fbed0cb2db14e2cf930f18",
-    "covered_by": "none: as first locked at 0.2.0"
+    "sha256": "3bf750da2af8c00451579f0de9764875a436eaed413ec4ef5bdad529090df268",
+    "covered_by": "none: the repository was renamed to developer-toolkit; its one user moved their repositories over by hand"
   }
 }

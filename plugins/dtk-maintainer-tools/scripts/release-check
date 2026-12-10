@@ -12,7 +12,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SDT_PROGRAM="release-check"
+DTK_PROGRAM="release-check"
 # shellcheck source-path=SCRIPTDIR source=lib/common.sh
 . "$HERE/lib/common.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/github-api.sh
@@ -138,7 +138,7 @@ case $workflow in
       | sed -n 's/^name[[:space:]]*=[[:space:]]*"\([A-Za-z0-9_-]*\)".*/\1/p' | sed -n 1p) \
       || registry_name=""
     if [ -n "$registry_name" ]; then
-      registry_version=$(curl -fsS --max-time 20 -A "solo-developer-toolkit" \
+      registry_version=$(curl -fsS --max-time 20 -A "developer-toolkit" \
         "https://crates.io/api/v1/crates/$registry_name" 2>/dev/null \
         | jq -r '.crate.max_version | strings' 2>/dev/null) || registry_version=""
     fi
@@ -146,7 +146,7 @@ case $workflow in
 esac
 
 # The answers go through a file: a release's notes can be longer than one argument may be.
-SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/sdt.XXXXXX") || die "couldn't make a temporary folder"
+SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/dtk.XXXXXX") || die "couldn't make a temporary folder"
 trap 'rm -rf "$SCRATCH"' EXIT
 {
   printf '%s\n' "$tags" "$releases" "$covers" "$back"

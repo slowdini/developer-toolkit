@@ -119,11 +119,11 @@ PAUSE first, saying what `wire` changes for the harness (`wiring.harness` in
   `~/.claude/settings.json`, and appends one line to the shell profile
   (`~/.zshrc` or `~/.bashrc`) that defines a `gh` function. The user's own
   terminal passes every call straight to `gh`.
-- **Antigravity (`antigravity`):** writes `$SDT_CONFIG_DIR/antigravity.env`
+- **Antigravity (`antigravity`):** writes `$DTK_CONFIG_DIR/antigravity.env`
   with the git includes and `PATH` shim, and appends one line guarded by
   `ANTIGRAVITY_AGENT` to `~/.zshenv` (requires `zsh` unless `--profile FILE`
   is given).
-- Keeps a backup of each user file it changes (`*.sdt-backup-<time>`). The
+- Keeps a backup of each user file it changes (`*.dtk-backup-<time>`). The
   user's git identity and `gh` login stay as they are.
 
 ```sh
@@ -135,7 +135,7 @@ shell profile when wiring a single harness.
 
 For Antigravity when Terminal Sandbox is on, tell the user to turn Sandbox Mode
 off for bot-managed projects or grant non-workspace read access to `~/.zshenv`
-and `~/.config/solo-developer-toolkit` (and the plugin folder) — otherwise run
+and `~/.config/developer-toolkit` (and the plugin folder) — otherwise run
 `git commit`, `git push` and `gh` unsandboxed so local commits don't use the
 user's personal identity.
 
@@ -152,7 +152,7 @@ agent there this request. Present it as a message for that agent, not as a
 command for the user to run:
 
 ```text
-Run ~/.config/solo-developer-toolkit/current/scripts/github-bot check and show me the output.
+Run ~/.config/developer-toolkit/current/scripts/github-bot check and show me the output.
 ```
 
 It works when `Commits:` names the bot, `Token:` says `ok` and `gh:` says

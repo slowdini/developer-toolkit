@@ -106,6 +106,6 @@ send() {
   fi
   message=$(printf '%s' "$answer" | jq -r '.message // empty' 2>/dev/null) || message=""
   status=$(printf '%s' "$answer" | jq -r '.status // empty' 2>/dev/null) || status=""
-  echo "$SDT_PROGRAM: GitHub refused $method $path: ${message:-it gave no reason}${status:+ (HTTP $status)}" >&2
+  echo "$DTK_PROGRAM: GitHub refused $method $path: ${message:-it gave no reason}${status:+ (HTTP $status)}" >&2
   return 1
 }

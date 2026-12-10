@@ -54,7 +54,7 @@ def reports($context):
 
 # Whether a workflow's text calls the toolkit's shared action $action, from the
 # toolkit's repository or, in that repository itself, from its own folder.
-def uses($action): test("(solo-developer-toolkit|\\.)/actions/" + $action + "@?");
+def uses($action): test("(developer-toolkit|\\.)/actions/" + $action + "@?");
 
 # Input: the workflows as an object, file name to text. Output: the file names of those
 # that call `publish-release`, which makes them the ones that publish a release. Nothing

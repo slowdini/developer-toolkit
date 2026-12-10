@@ -35,7 +35,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SDT_PROGRAM="pr-policy"
+DTK_PROGRAM="pr-policy"
 # shellcheck source-path=SCRIPTDIR source=lib/common.sh
 . "$HERE/lib/common.sh"
 
@@ -115,7 +115,7 @@ rank() {
 
 if commits_as_bot; then
   mode=bot
-  program="$SDT_CONFIG_DIR/current/scripts/github-bot"
+  program="$DTK_CONFIG_DIR/current/scripts/github-bot"
   [ -x "$program" ] \
     || die "this repository commits as $(git config user.name 2>/dev/null || echo a bot), but the bot isn't set up on this machine: $program is missing. Part of the work would go out as you. The set-up-github-bot skill sets the bot up."
   bot_check="\"$program\" check"

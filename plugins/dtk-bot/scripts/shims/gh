@@ -4,7 +4,7 @@
 # the bot only in Claude Code sessions, so outside them every call passes straight
 # through. It works the same when its folder is first on PATH.
 #
-# SDT_GH_AS_USER=1 skips the bot token, for the few calls that need the user's own
+# DTK_GH_AS_USER=1 skips the bot token, for the few calls that need the user's own
 # rights, such as changing repository settings.
 
 # This file's real location, followed through any symlinks to it.
@@ -36,11 +36,11 @@ for dir in "${dirs[@]}"; do
   break
 done
 if [ -z "$real" ]; then
-  echo "gh: no gh on PATH behind the solo-developer-toolkit shim" >&2
+  echo "gh: no gh on PATH behind the developer-toolkit shim" >&2
   exit 127
 fi
 
-if [ -z "${SDT_GH_AS_USER:-}" ] \
+if [ -z "${DTK_GH_AS_USER:-}" ] \
   && [[ $(git config user.email 2>/dev/null) == *'[bot]@users.noreply.github.com' ]]; then
   # No fallback: a failed token must not turn into a call made as the user. Nor may an
   # empty one, which gh treats as no token at all.

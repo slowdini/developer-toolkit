@@ -1,6 +1,6 @@
 ---
 name: upgrade-toolkit
-description: Use when a repository or a machine that was set up with an earlier release of solo-developer-toolkit has to catch up with a later one — the toolkit has a new release, a session says upgrade steps are pending, release notes name steps to adopt, or the user asks what a release changed for them, whether they are up to date, or how to take up one of the toolkit's new options.
+description: Use when a repository or a machine that was set up with an earlier release of developer-toolkit has to catch up with a later one — the toolkit has a new release, a session says upgrade steps are pending, release notes name steps to adopt, or the user asks what a release changed for them, whether they are up to date, or how to take up one of the toolkit's new options.
 ---
 
 # Upgrade to a newer toolkit release
@@ -18,7 +18,7 @@ date means all four:
   for it and what to do.
 
 A repository records the steps it has reviewed in
-`.github/solo-developer-toolkit.json`. `upgrade-check`, in
+`.github/developer-toolkit.json`. `upgrade-check`, in
 `${CLAUDE_PLUGIN_ROOT}/scripts/`, reads that record and lists the steps it
 doesn't name. Where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to
 this plugin's root folder (two folders above this `SKILL.md`) for every
@@ -86,7 +86,7 @@ Every step is listed, and most of them will turn out to be in place.
 is reached through the bot's config folder:
 
 ```sh
-"${XDG_CONFIG_HOME:-$HOME/.config}/solo-developer-toolkit/current/scripts/bot-setup" status
+"${XDG_CONFIG_HOME:-$HOME/.config}/developer-toolkit/current/scripts/bot-setup" status
 ```
 
 The wiring is from an earlier release when `current_link` isn't `ok`,

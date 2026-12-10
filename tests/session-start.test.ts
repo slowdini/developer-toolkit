@@ -60,7 +60,7 @@ async function contextIn(plugin: string, repo: string, pluginRoot?: string): Pro
 }
 
 const UPGRADE_SKILL = '`dtk-maintainer-tools:upgrade-toolkit`'
-const RECORD = join('.github', 'solo-developer-toolkit.json')
+const RECORD = join('.github', 'developer-toolkit.json')
 
 /** A plugin folder whose only content is the upgrade steps `ids` name. */
 function pluginWithSteps(...ids: string[]): string {
@@ -126,7 +126,7 @@ describe('the bot plugin', () => {
     const result = await sandbox.run([hookOf(BOT_PLUGIN)], {
       cwd: repo,
       stdin: JSON.stringify({ cwd: repo }),
-      env: { SDT_CONFIG_DIR: odd },
+      env: { DTK_CONFIG_DIR: odd },
     })
 
     expect(result.code).toBe(0)

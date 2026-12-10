@@ -5,28 +5,28 @@
 # plugin's scripts/lib/, because an install gets only the plugin's own folder: edit the
 # original, then run that script.
 #
-# SDT_CONFIG_DIR is the bot's config folder. It lives outside the plugins, in a folder
+# DTK_CONFIG_DIR is the bot's config folder. It lives outside the plugins, in a folder
 # that survives plugin updates, because git runs github-bot as a credential helper with
 # none of Claude Code's environment.
 
-SDT_CONFIG_DIR=${SDT_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/solo-developer-toolkit}
-SDT_PROGRAM=${SDT_PROGRAM:-$(basename "$0")}
+DTK_CONFIG_DIR=${DTK_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/developer-toolkit}
+DTK_PROGRAM=${DTK_PROGRAM:-$(basename "$0")}
 
 die() {
-  echo "$SDT_PROGRAM: $*" >&2
+  echo "$DTK_PROGRAM: $*" >&2
   exit 1
 }
 
 # --- Repositories ---
 
 # gh with your own sign-in instead of the bot's token, for what only an admin may read
-# or change. SDT_GH_AS_USER tells the shim to stand aside. A GH_TOKEN that holds a GitHub
+# or change. DTK_GH_AS_USER tells the shim to stand aside. A GH_TOKEN that holds a GitHub
 # App's installation token, which starts with ghs_, is left out. Any other GH_TOKEN is
 # your own sign-in, and stays.
 gh_user() {
   case ${GH_TOKEN:-} in
-    ghs_*) SDT_GH_AS_USER=1 env -u GH_TOKEN gh "$@" ;;
-    *) SDT_GH_AS_USER=1 gh "$@" ;;
+    ghs_*) DTK_GH_AS_USER=1 env -u GH_TOKEN gh "$@" ;;
+    *) DTK_GH_AS_USER=1 gh "$@" ;;
   esac
 }
 

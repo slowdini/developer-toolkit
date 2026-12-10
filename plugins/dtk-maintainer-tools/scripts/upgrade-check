@@ -5,14 +5,14 @@
 #
 # It compares the plugin that is running with the toolkit's latest release, and lists
 # the upgrade steps in the plugin that the repository hasn't reviewed. A repository
-# records the steps it has reviewed in .github/solo-developer-toolkit.json on its
+# records the steps it has reviewed in .github/developer-toolkit.json on its
 # default branch. It also names an upgrade pull request that is already open.
 #
 # The record may be in a private repository, so it runs gh as you.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SDT_PROGRAM="upgrade-check"
+DTK_PROGRAM="upgrade-check"
 # shellcheck source-path=SCRIPTDIR source=lib/common.sh
 . "$HERE/lib/common.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/github-api.sh
@@ -24,7 +24,7 @@ if { [ -n "${ANTIGRAVITY_AGENT:-}" ] && [ -f "$PLUGIN_ROOT/.antigravity-plugin/p
   || [ ! -f "$MANIFEST" ]; then
   MANIFEST="$PLUGIN_ROOT/.antigravity-plugin/plugin.json"
 fi
-RECORD=.github/solo-developer-toolkit.json
+RECORD=.github/developer-toolkit.json
 # The branch the upgrade pull request comes from, so that a second run finds the first.
 UPGRADE_BRANCH="toolkit-upgrade"
 
@@ -105,7 +105,7 @@ fi
 
 # The toolkit's plugins are released together, so each one that is installed is updated.
 if [ -n "${ANTIGRAVITY_AGENT:-}" ]; then
-  update_fix="manual: agy plugin install https://github.com/${toolkit:-slowdini/solo-developer-toolkit}/tree/main/plugins/dtk-dev-tools, then the same for plugins/dtk-maintainer-tools and, where it is installed, plugins/dtk-bot; then start a new session"
+  update_fix="manual: agy plugin install https://github.com/${toolkit:-slowdini/developer-toolkit}/tree/main/plugins/dtk-dev-tools, then the same for plugins/dtk-maintainer-tools and, where it is installed, plugins/dtk-bot; then start a new session"
 else
   update_fix="manual: claude plugin update dtk-dev-tools@developer-toolkit, then the same for dtk-maintainer-tools and, where it is installed, dtk-bot; then start a new session"
 fi

@@ -188,7 +188,7 @@ describe('pr-policy', () => {
       expect(result.stderr).toContain(join(configDir(sandbox), 'current', 'scripts', 'github-bot'))
     })
 
-    test('finds the bot through SDT_CONFIG_DIR when it is set', async () => {
+    test('finds the bot through DTK_CONFIG_DIR when it is set', async () => {
       const elsewhere = join(sandbox.root, 'bot-config')
       const program = join(elsewhere, 'current', 'scripts', 'github-bot')
       mkdirSync(join(elsewhere, 'current', 'scripts'), { recursive: true })
@@ -198,7 +198,7 @@ describe('pr-policy', () => {
 
       const result = await sandbox.run([PR_POLICY], {
         cwd: repo,
-        env: { SDT_CONFIG_DIR: elsewhere },
+        env: { DTK_CONFIG_DIR: elsewhere },
       })
       expect(result.code).toBe(0)
       expect(JSON.parse(result.stdout).bot_check).toBe(`"${program}" check`)

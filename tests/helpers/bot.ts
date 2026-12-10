@@ -24,7 +24,7 @@ const { privateKey } = generateKeyPairSync('rsa', {
 export const PRIVATE_KEY_PEM = privateKey
 
 export function configDir(sandbox: Sandbox): string {
-  return join(sandbox.home, '.config', 'solo-developer-toolkit')
+  return join(sandbox.home, '.config', 'developer-toolkit')
 }
 
 export function keyFile(sandbox: Sandbox): string {

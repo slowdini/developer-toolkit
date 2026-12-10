@@ -321,7 +321,7 @@ describe('a write that fails', () => {
   })
 
   function temporaryFiles(): string[] {
-    return readdirSync(join(sandbox.root, 'tmp')).filter((entry) => entry.startsWith('sdt.'))
+    return readdirSync(join(sandbox.root, 'tmp')).filter((entry) => entry.startsWith('dtk.'))
   }
 
   test('wire fails, and claims nothing, when the profile cannot be written', async () => {

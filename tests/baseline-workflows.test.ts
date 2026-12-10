@@ -61,7 +61,7 @@ describe('the caller workflows a repository is set up from', () => {
 
   test('call actions that this repository has, at the v0 tag', () => {
     const calls = readdirSync(WORKFLOWS).flatMap((name) =>
-      [...workflow(name).matchAll(/uses: slowdini\/solo-developer-toolkit\/actions\/(\S+)/g)].map(
+      [...workflow(name).matchAll(/uses: slowdini\/developer-toolkit\/actions\/(\S+)/g)].map(
         (match) => match[1] ?? '',
       ),
     )

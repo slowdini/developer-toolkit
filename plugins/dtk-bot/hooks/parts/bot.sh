@@ -9,7 +9,7 @@
 # the bot, prints which skills handle pull requests there. Prints nothing anywhere else.
 bot_context() {
   local harness=$1 cwd=$2 plugin_root=$3 config_dir email bot context
-  config_dir=${SDT_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/solo-developer-toolkit}
+  config_dir=${DTK_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/developer-toolkit}
   [ -f "$config_dir/config" ] || return 0
 
   if [ -n "$plugin_root" ] && [ -d "$plugin_root" ] \
@@ -19,7 +19,7 @@ bot_context() {
 
   if [ "$harness" = antigravity ] && [ -f "$config_dir/antigravity.env" ] \
     && [ -f "${ZDOTDIR:-$HOME}/.zshenv" ] \
-    && grep -qF "# solo-developer-toolkit-antigravity" "${ZDOTDIR:-$HOME}/.zshenv" 2>/dev/null; then
+    && grep -qF "# developer-toolkit-antigravity" "${ZDOTDIR:-$HOME}/.zshenv" 2>/dev/null; then
     # shellcheck source=/dev/null
     . "$config_dir/antigravity.env" 2>/dev/null || true
   fi

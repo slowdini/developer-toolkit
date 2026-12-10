@@ -28,7 +28,7 @@ jobs:
 
       # SETUP: install what the bump command needs, if anything.
 
-      - uses: slowdini/solo-developer-toolkit/actions/open-release-pr@v0
+      - uses: slowdini/developer-toolkit/actions/open-release-pr@v0
         with:
           version: ${{ inputs.version }}
           version-command: VERSION_COMMAND
