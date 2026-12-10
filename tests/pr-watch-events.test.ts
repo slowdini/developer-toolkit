@@ -20,6 +20,7 @@ import {
   REVIEW_BOT_LOGIN,
   repeated,
   review,
+  run,
   status,
 } from './helpers/pull-request.ts'
 import type { Sandbox } from './helpers/sandbox.ts'
@@ -382,6 +383,124 @@ describe('what pr-watch makes of a look', () => {
       expect(result.event).toBe('checks-failed')
       expect(result.checks.failed.map((one) => one.name)).toEqual(['Lint'])
       expect(githubRequests(sandbox)).toHaveLength(2)
+    })
+
+    test("a run that a later run of the same check replaced doesn't count", async () => {
+      const replaced = pullRequest({
+        ...approvedState,
+        checks: [
+          run('Checks', 'FAILURE', true, { id: 1 }),
+          run('Checks', 'SUCCESS', true, { id: 2 }),
+        ],
+        rollup: 'SUCCESS',
+      })
+
+      const result = report(await watch(sandbox, replaced))
+      expect(result.event).toBe('approved')
+      expect(result.checks.failed).toEqual([])
+    })
+
+    test('the run with the highest id is the latest, wherever GitHub lists it', async () => {
+      const replaced = pullRequest({
+        ...approvedState,
+        checks: [
+          run('Checks', 'SUCCESS', true, { id: 2 }),
+          run('Checks', 'FAILURE', true, { id: 1 }),
+        ],
+        rollup: 'SUCCESS',
+      })
+
+      const result = report(await watch(sandbox, replaced))
+      expect(result.event).toBe('approved')
+      expect(result.checks.failed).toEqual([])
+    })
+
+    test('a later failing run replaces an earlier passing one', async () => {
+      const failing = pullRequest({
+        checks: [
+          run('Checks', 'SUCCESS', true, { id: 1 }),
+          run('Checks', 'FAILURE', true, { id: 2 }),
+        ],
+        rollup: 'FAILURE',
+      })
+
+      const result = report(await watch(sandbox, failing))
+      expect(result.event).toBe('checks-failed')
+      expect(result.checks.failed).toEqual([
+        { name: 'Checks', conclusion: 'FAILURE', required: true },
+      ])
+    })
+
+    test('a later run that is still going replaces a finished one', async () => {
+      const rerunning = pullRequest({
+        checks: [run('Checks', 'FAILURE', false, { id: 1 }), run('Checks', null, false, { id: 2 })],
+        rollup: 'PENDING',
+      })
+
+      const result = report(await watch(sandbox, rerunning, '--timeout', '0'))
+      expect(result.checks.pending).toEqual(['Checks'])
+      expect(result.checks.failed).toEqual([])
+    })
+
+    test('the same name in two workflows is two checks', async () => {
+      const failing = pullRequest({
+        checks: [
+          run('Checks', 'SUCCESS', true, { id: 2, workflow: 'CI' }),
+          run('Checks', 'FAILURE', true, { id: 1, workflow: 'Nightly' }),
+        ],
+        rollup: 'FAILURE',
+      })
+
+      const result = report(await watch(sandbox, failing))
+      expect(result.event).toBe('checks-failed')
+      expect(result.checks.failed).toEqual([
+        { name: 'Checks', conclusion: 'FAILURE', required: true },
+      ])
+    })
+
+    test('the same check from two events is two checks', async () => {
+      const failing = pullRequest({
+        checks: [
+          run('Checks', 'FAILURE', true, { id: 1, event: 'push' }),
+          run('Checks', 'SUCCESS', true, { id: 2, event: 'pull_request' }),
+        ],
+        rollup: 'FAILURE',
+      })
+
+      const result = report(await watch(sandbox, failing))
+      expect(result.event).toBe('checks-failed')
+      expect(result.checks.failed).toEqual([
+        { name: 'Checks', conclusion: 'FAILURE', required: true },
+      ])
+    })
+
+    test('the order GitHub gave is kept', async () => {
+      const failing = pullRequest({
+        checks: [
+          run('Zeta', 'FAILURE', true, { id: 30 }),
+          run('Alpha', 'FAILURE', true, { id: 10 }),
+          run('Mid', 'FAILURE', true, { id: 20 }),
+        ],
+        rollup: 'FAILURE',
+      })
+
+      const result = report(await watch(sandbox, failing))
+      expect(result.checks.failed.map((one) => one.name)).toEqual(['Zeta', 'Alpha', 'Mid'])
+    })
+
+    test('check runs without ids fall back to when they started', async () => {
+      const replaced = pullRequest({
+        ...approvedState,
+        checks: [
+          { ...check('Checks', 'FAILURE', true), startedAt: at(1) },
+          { ...check('Checks', 'SUCCESS', true), startedAt: at(2) },
+        ],
+        rollup: 'SUCCESS',
+      })
+
+      const result = report(await watch(sandbox, replaced))
+      expect(result.event).toBe('approved')
+      expect(result.checks.failed).toEqual([])
     })
 
     test('a commit with no checks at all has nothing failed and nothing running', async () => {

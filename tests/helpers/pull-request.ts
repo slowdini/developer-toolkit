@@ -42,6 +42,10 @@ export type Check =
       status: string
       conclusion: string | null
       isRequired: boolean
+      /** What tells one run of a check from another. A check that isn't from GitHub Actions has none. */
+      databaseId?: number
+      startedAt?: string | null
+      checkSuite?: { workflowRun: { event: string; workflow: { name: string } } | null }
     }
   | { __typename: 'StatusContext'; context: string; state: string; isRequired: boolean }
 
@@ -58,14 +62,42 @@ export function botReview(state: string, minutes: number): Review {
   return { state, submittedAt: at(minutes), author: { login: REVIEW_BOT_LOGIN, __typename: 'Bot' } }
 }
 
+export type CheckRun = Extract<Check, { __typename: 'CheckRun' }>
+
 /** A finished check run, or a running one when `conclusion` is null. */
-export function check(name: string, conclusion: string | null, isRequired = false): Check {
+export function check(name: string, conclusion: string | null, isRequired = false): CheckRun {
   return {
     __typename: 'CheckRun',
     name,
     status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED',
     conclusion,
     isRequired,
+  }
+}
+
+/**
+ * A check run of a GitHub Actions workflow, as GraphQL describes it. Two runs with the same
+ * name, `workflow` and `event` are runs of one check, and the one with the higher `id` is
+ * the later.
+ */
+export function run(
+  name: string,
+  conclusion: string | null,
+  isRequired = false,
+  {
+    id,
+    workflow = 'CI',
+    event = 'pull_request',
+  }: { id?: number; workflow?: string; event?: string } = {},
+): CheckRun {
+  return {
+    __typename: 'CheckRun',
+    name,
+    status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED',
+    conclusion,
+    isRequired,
+    ...(id === undefined ? {} : { databaseId: id }),
+    checkSuite: { workflowRun: { event, workflow: { name: workflow } } },
   }
 }
 

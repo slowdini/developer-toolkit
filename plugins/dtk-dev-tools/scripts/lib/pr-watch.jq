@@ -57,8 +57,21 @@ def waiting: . == "PENDING" or . == "EXPECTED";
 | [$comments_all[] | select(.at > $since)] as $new_comments
 
 # --- Checks ---
+# A check that ran again on the same commit, as when the pull request went from draft to
+# ready, comes in once per run, and only its latest run counts. Check runs with the same
+# name, workflow and event are runs of one check. The later has the higher id, or the
+# later start where ids are missing, or comes later in GitHub's list where both are.
+# Commit statuses come once per context already. The survivors keep GitHub's order.
 | $pr.statusCheckRollup as $rollup
-| [$rollup.contexts.nodes[]?
+| ([$rollup.contexts.nodes[]?] | to_entries) as $listed
+| ([$listed[] | select(.value.__typename != "CheckRun")]
+   + ([$listed[] | select(.value.__typename == "CheckRun")]
+      | group_by([.value.name,
+                  (.value.checkSuite.workflowRun.workflow.name // ""),
+                  (.value.checkSuite.workflowRun.event // "")])
+      | map(max_by([(.value.databaseId // -1), (.value.startedAt // ""), .key])))
+   | sort_by(.key) | map(.value)) as $latest
+| [$latest[]
    | if .__typename == "StatusContext"
      then {name: .context, done: (.state | waiting | not), conclusion: .state}
      else {name, done: (.status == "COMPLETED"), conclusion: (.conclusion // "")} end
@@ -66,6 +79,7 @@ def waiting: . == "PENDING" or . == "EXPECTED";
 | [$checks[] | select(.done | not) | .name] as $pending
 | [$checks[] | select(.done and (.conclusion | passed | not)) | {name, conclusion, required}] as $failed
 # With more checks than the one page read here, GitHub's own summary of them decides.
+# That summary can still count a run that a later run replaced.
 | ($rollup.contexts.pageInfo.hasNextPage == true) as $more
 | (if $more then ($rollup.state | waiting) else ($pending | length) > 0 end) as $running
 | (if $more then ($rollup.state == "FAILURE" or $rollup.state == "ERROR")
