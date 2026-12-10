@@ -61,6 +61,8 @@ async function contextIn(plugin: string, repo: string, pluginRoot?: string): Pro
 
 const UPGRADE_SKILL = '`dtk-maintainer-tools:upgrade-toolkit`'
 const RECORD = join('.github', 'developer-toolkit.json')
+// The record's name before 0.4.0, when the toolkit was solo-developer-toolkit.
+const FORMER_RECORD = join('.github', 'solo-developer-toolkit.json')
 
 /** A plugin folder whose only content is the upgrade steps `ids` name. */
 function pluginWithSteps(...ids: string[]): string {
@@ -337,6 +339,37 @@ describe('the maintainer tools plugin', () => {
     )
 
     expect(context).toContain(UPGRADE_SKILL)
+  })
+
+  test('reads the record by its name from before 0.4.0, where it still has that name', async () => {
+    const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git')
+    mkdirSync(join(repo, '.github'), { recursive: true })
+    writeFileSync(join(repo, FORMER_RECORD), recordOf('0001-first'))
+    const steps = pluginWithSteps('0001-first', '0002-second')
+
+    expect(await contextIn(MAINTAINER_TOOLS, repo, steps)).toContain(UPGRADE_SKILL)
+
+    writeFileSync(join(repo, FORMER_RECORD), recordOf('0001-first', '0002-second'))
+
+    expect(await contextIn(MAINTAINER_TOOLS, repo, steps)).toBe('')
+  })
+
+  test('names the upgrade skill where the record has its name from before 0.4.0 on the default branch', async () => {
+    const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git')
+    mkdirSync(join(repo, '.github'), { recursive: true })
+    // Every step the plugin shipped before the one that renames the record.
+    writeFileSync(
+      join(repo, FORMER_RECORD),
+      recordOf('0001-release-commit-message', '0002-version-commit-message'),
+    )
+    await git(repo, 'add', '-A')
+    await commit(repo, 'Record the upgrade')
+    await git(repo, 'update-ref', 'refs/remotes/origin/main', 'main')
+    await git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+    await git(repo, 'rm', '-q', FORMER_RECORD)
+
+    // The plugin as it ships, with the step that renames the record.
+    expect(await contextIn(MAINTAINER_TOOLS, repo)).toContain(UPGRADE_SKILL)
   })
 
   test('says nothing about upgrades in a repository that keeps no record', async () => {

@@ -9,6 +9,8 @@ import { createSandbox, type RunResult, type Sandbox } from './helpers/sandbox.t
 const TOOLKIT = 'slowdini/developer-toolkit'
 const LATEST = `GET repos/${TOOLKIT}/releases/latest`
 const RECORD = at('contents/.github/developer-toolkit.json?ref=dev')
+// The record's name before 0.4.0, when the toolkit was solo-developer-toolkit.
+const FORMER_RECORD = at('contents/.github/solo-developer-toolkit.json?ref=dev')
 const OPEN_PR = at('pulls?state=open&head=acme:toolkit-upgrade&per_page=1')
 
 interface Step {
@@ -274,6 +276,59 @@ describe('the steps a repository has yet to review', () => {
     expect(result.stderr).toContain('upgrade-check: ')
     expect(result.stderr).toContain('.github/developer-toolkit.json')
     expect(result.stderr).toContain('upgrades_reviewed')
+  })
+})
+
+describe('a record that still has its name from before 0.4.0', () => {
+  function formerRecord(...ids: string[]): Routes {
+    return { [FORMER_RECORD]: { text: JSON.stringify({ upgrades_reviewed: ids }) } }
+  }
+
+  test('counts the steps it names where the repository has no record by the new name', async () => {
+    const report = await check(repository(formerRecord('0001-first')))
+
+    expect(report.recorded).toBe(true)
+    expect(report.steps.map((step) => step.id)).toEqual(['0002-second'])
+  })
+
+  test('is passed over where the repository has a record by the new name too', async () => {
+    const report = await check(
+      repository({ ...formerRecord('0001-first'), ...record('0001-first', '0002-second') }),
+    )
+
+    expect(report.steps).toEqual([])
+    const asked = githubRequests(sandbox).map((request) => `${request.method} ${request.path}`)
+    expect(asked).toContain(RECORD)
+    expect(asked).not.toContain(FORMER_RECORD)
+  })
+
+  test('brings the step that renames it, and none of the steps it names', async () => {
+    const plugin = installPlugin({ steps: shippedSteps() })
+    const shipped = Object.keys(shippedSteps()).map((name) => name.replace(/\.md$/, ''))
+    const renaming = '0003-record-file-name'
+    const others = shipped.filter((id) => id !== renaming)
+
+    const report = await check(repository(formerRecord(...others)), { plugin })
+
+    expect(report.steps.map((step) => step.id)).toEqual([renaming])
+  })
+
+  test('is not guessed at when it could not be read', async () => {
+    const report = await check(repository({ [FORMER_RECORD]: { status: 500 } }))
+
+    expect(report.recorded).toBeNull()
+    expect(report.steps).toEqual([])
+    const steps = finding(report, 'upgrade-steps')
+    expect(steps.ok).toBeNull()
+    expect(steps.summary).toContain('.github/solo-developer-toolkit.json')
+  })
+
+  test('is named when it makes no sense', async () => {
+    const result = await run(repository({ [FORMER_RECORD]: { text: 'not json' } }))
+
+    expect(result.code).toBe(1)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain('.github/solo-developer-toolkit.json')
   })
 })
 

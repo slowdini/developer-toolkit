@@ -86,7 +86,7 @@ A release reaches the people who already use the toolkit in one of four ways. De
 - Where an optional step suits only some repositories, "Do" says which, how to tell, and to say with the offer how the repository compares. The step is offered wherever it applies, and the owner decides.
 - A step changes files, through a pull request. It never calls the GitHub API: a setting belongs in `repo-audit`.
 - A released step keeps its name and its meaning, because repositories record the ids they have reviewed. A change that replaces a step deletes its file and adds another.
-- A repository keeps that record in `.github/developer-toolkit.json`, as `{"upgrades_reviewed": ["ID"]}`. The format is an interface, like an action's inputs.
+- A repository keeps that record in `.github/developer-toolkit.json`, as `{"upgrades_reviewed": ["ID"]}`. The format is an interface, like an action's inputs. Before 0.4.0 the file was `.github/solo-developer-toolkit.json`: `upgrade-check` and the session-start hook still read that name where the new one is missing, and step `0003-record-file-name` renames it.
 
 ## Before handing work back
 

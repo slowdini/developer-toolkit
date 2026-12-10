@@ -6,7 +6,9 @@
 # It compares the plugin that is running with the toolkit's latest release, and lists
 # the upgrade steps in the plugin that the repository hasn't reviewed. A repository
 # records the steps it has reviewed in .github/developer-toolkit.json on its
-# default branch. It also names an upgrade pull request that is already open.
+# default branch, or, until it takes the step that renames it, in
+# .github/solo-developer-toolkit.json. It also names an upgrade pull request that is
+# already open.
 #
 # The record may be in a private repository, so it runs gh as you.
 set -euo pipefail
@@ -25,6 +27,8 @@ if { [ -n "${ANTIGRAVITY_AGENT:-}" ] && [ -f "$PLUGIN_ROOT/.antigravity-plugin/p
   MANIFEST="$PLUGIN_ROOT/.antigravity-plugin/plugin.json"
 fi
 RECORD=.github/developer-toolkit.json
+# The record's name before 0.4.0. Step 0003-record-file-name renames it.
+FORMER_RECORD=.github/solo-developer-toolkit.json
 # The branch the upgrade pull request comes from, so that a second run finds the first.
 UPGRADE_BRANCH="toolkit-upgrade"
 
@@ -34,18 +38,22 @@ usage() {
 
 semver() { [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
 
-# Prints the record as it is on the default branch. Returns 1 where the repository has
-# none, and 2 when GitHub didn't say.
+# Reads the record as it is on the default branch into record_text, and the name it
+# has there into record_path. It looks for the former name only where the repository
+# has no file by the current one. Returns 1 where the repository has neither, and 2
+# when GitHub didn't say.
 read_record() {
   local text status
-  if text=$(gh_user api "repos/$repo/contents/$RECORD?ref=$default" \
-    -H "Accept: application/vnd.github.raw" 2>/dev/null); then
-    printf '%s' "$text"
-    return 0
-  fi
-  status=$(printf '%s' "$text" | jq -r '.status // empty' 2>/dev/null) || status=""
-  [ "$status" != 404 ] || return 1
-  return 2
+  for record_path in "$RECORD" "$FORMER_RECORD"; do
+    if text=$(gh_user api "repos/$repo/contents/$record_path?ref=$default" \
+      -H "Accept: application/vnd.github.raw" 2>/dev/null); then
+      record_text=$text
+      return 0
+    fi
+    status=$(printf '%s' "$text" | jq -r '.status // empty' 2>/dev/null) || status=""
+    [ "$status" = 404 ] || return 2
+  done
+  return 1
 }
 
 # Prints every step the plugin has, one JSON object to a line, in the order of their
@@ -111,13 +119,13 @@ else
 fi
 
 # --- The steps the repository has reviewed ---
-recorded=false reviewed='[]'
-if text=$(read_record); then
-  reviewed=$(printf '%s' "$text" | jq -c '
+recorded=false reviewed='[]' record_path=$RECORD record_text=""
+if read_record; then
+  reviewed=$(printf '%s' "$record_text" | jq -c '
     if type == "object" then .upgrades_reviewed else null end
     | select(type == "array" and all(.[]; type == "string"))' 2>/dev/null) || reviewed=""
   [ -n "$reviewed" ] \
-    || die "couldn't make sense of $RECORD on \`$default\`. It has to be {\"upgrades_reviewed\": [\"STEP-ID\"]}."
+    || die "couldn't make sense of $record_path on \`$default\`. It has to be {\"upgrades_reviewed\": [\"STEP-ID\"]}."
   recorded=true
 elif [ $? -ne 1 ]; then
   recorded=null
@@ -130,7 +138,7 @@ open_pr=$(printf '%s' "$pulls" | jq -c '
 
 steps=$(plugin_steps | jq -s -c '.')
 
-jq -n --arg repo "$repo" --arg default "$default" --arg record "$RECORD" \
+jq -n --arg repo "$repo" --arg default "$default" --arg record "$record_path" \
   --arg installed "$installed" --arg latest "$latest" --arg update_fix "$update_fix" \
   --argjson recorded "$recorded" --argjson reviewed "$reviewed" \
   --argjson steps "$steps" --argjson open_pr "$open_pr" \
