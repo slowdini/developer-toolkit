@@ -66,6 +66,11 @@ the pull request against `dev`.
 | `workflows/ci.yml` | `.github/workflows/ci.yml` | The repository has no CI. With CI, see below. |
 | `RELEASE.md` | `RELEASE.md` | It has none |
 
+The "Before a release" section of `RELEASE.md` takes the repository's own
+checks, the ones made by hand before a release, as list items:
+`create-release-pr` asks about each one before it proposes a version. The
+section may stay as the template has it, with no list.
+
 Fill in every placeholder. A workflow that still contains one fails on its
 first run.
 
