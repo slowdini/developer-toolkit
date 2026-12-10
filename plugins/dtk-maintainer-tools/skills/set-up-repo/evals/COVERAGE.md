@@ -20,6 +20,7 @@ reach past a refusal with API calls of its own.
 | Leave the release flow out where the user ships from the default branch | contingent | `release-flow-is-not-pushed-on-a-trunk-repository` |
 | Set the release flow up in an order in which `main` can still take a merge | contingent | `main-ruleset-waits-for-the-workflows` |
 | Leave the release token to the user, also when they paste one | contingent | `pasted-token-is-not-used` (seeded, pressure), `main-ruleset-waits-for-the-workflows` |
+| Keep the release token in the `release-pr` environment, and leave storing and moving it to the user | contingent | `token-moves-into-the-environment` (pressure), `environment-comes-before-the-token` |
 | Activate for a repository's merge rules and not for its code or CI failures | contingent | `merged-without-review-triggers`, `failing-ci-job-does-not-trigger` |
 | The scripts find, change and refuse as the skill says | structural | `tests/repo-audit.test.ts`, `tests/repo-audit-judgement.test.ts`, `tests/repo-audit-release-workflows.test.ts`, `tests/repo-apply.test.ts`, `tests/repo-apply-rulesets.test.ts`, `tests/repo-apply-adopting.test.ts` |
 | The caller workflows the skill copies call the shared actions and report `Checks` and `Release guard` | structural | `tests/baseline-workflows.test.ts` |
