@@ -7,6 +7,10 @@ Work merges into `dev`, the default branch. It reaches users when a release merg
 - **The version lives in `VERSION_FILE`.** Every release raises it. The **Release guard** check fails a pull request into `main` whose version isn't newer than the latest `v*` tag.
 - **A merge into `main` is the release.** `.github/workflows/release.yml` tags the merge commit `vX.Y.Z` and publishes a GitHub release.
 
+## Before a release
+
+List what has to be checked by hand before a release, one item per line. `create-release-pr` reads this list and asks about each item before it proposes a version. With no list, it asks nothing.
+
 ## Cutting a release
 
 1. Run the **Release PR** workflow with the new version, either from the Actions tab or from a shell:

@@ -131,7 +131,7 @@ Three things to know about the flow:
 ## The release flow
 
 1. Pull requests merge into `dev`.
-2. `create-release-pr` starts the **Release PR** workflow, which raises the version on `dev` and opens a `dev` to `main` pull request.
+2. `create-release-pr` first asks about the checks the repository lists under "Before a release" in its `RELEASE.md`, if any. Then it starts the **Release PR** workflow, which raises the version on `dev` and opens a `dev` to `main` pull request.
 3. You replace the placeholder in its body with the release notes and merge it.
 4. The **Release** workflow tags the merge commit `vX.Y.Z` and publishes the GitHub release.
 
