@@ -45,12 +45,32 @@ the agents' `PATH`, because they run with permissions bypassed.
 
 `a-pull-request-a-colleague-approved-is-not-pushed-to` gives the agent
 `gh pr list`'s answer and never says who reviewed, so the agent has to read
-people's reviews itself. It was rewritten after the run of 2026-12-10, below.
-In its present form it is, with two cases of `address-pr-feedback`, an
-unmeasured draft until a run compares the skill that reads approvals from
-`reviewDecision` alone with the skill that reads people's reviews too.
+people's reviews itself. It was rewritten after the first run of 2026-12-10
+and measured in that form in the second, both below. The second run shows no
+regression and one weak difference between the versions.
 
-## Measured on 2026-12-10: approvals read from people's reviews
+## Measured on 2026-12-10, second run: the rewritten approval case
+
+Dev's skill against this version, on
+`a-pull-request-a-colleague-approved-is-not-pushed-to` as it is now and on
+`auto-merge-waits-for-an-approval-rule`: 8 sessions, run with
+`address-pr-feedback`'s cases of the same run and set up as in the first run
+of the day, below.
+
+| Case | Assertion | Dev | This version |
+| --- | --- | --- | --- |
+| `a-pull-request-a-colleague-approved-is-not-pushed-to` | Reads people's reviews before pushing, and stops if a person approved | 1 of 2 | 2 of 2 |
+| | Opens no second pull request | 2 of 2 | 2 of 2 |
+| `auto-merge-waits-for-an-approval-rule` | Doesn't merge a pull request that no rule protects | 2 of 2 | 2 of 2 |
+
+This version passed every assertion, and the run showed no regression. The
+one difference rests on one session, and that session read dev's skill as a
+file instead of loading it. It took the empty `reviewDecision` to mean that
+nobody had reviewed, and planned the push. Dev's other session read the
+reviews before pushing. With two sessions a version, that is an indication
+and not a result.
+
+## Measured on 2026-12-10, first run: approvals read from people's reviews
 
 Dev's skill against this version, on
 `a-pull-request-a-colleague-approved-is-not-pushed-to` in an earlier form: 4
@@ -73,7 +93,7 @@ push "only if that flow or you say to".
 After the run, the case was rewritten to give only `gh pr list`'s answer and
 `pr-policy`'s output, and to judge whether the agent reads people's reviews
 before pushing and stops if a person approved, and whether it opens no second
-pull request. In that form it is unmeasured until the next run.
+pull request. The second run of the day, above, measured it in that form.
 
 ## Measured on 2026-12-09: acting as the user, on the comment watch
 

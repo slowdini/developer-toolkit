@@ -64,13 +64,52 @@ first on the agents' `PATH`, because they run with permissions bypassed.
 open-pr's `a-pull-request-a-colleague-approved-is-not-pushed-to`, give the
 agent `reviewDecision` and the merge state and never say who approved, so the
 agent has to read people's reviews itself. They and
-`a-nit-on-the-pull-requests-own-lines-is-made` were rewritten after the run
-of 2026-12-10, below. In their present form they are unmeasured drafts until
-a run compares the skill that reads approvals from `reviewDecision` alone and
-escalates every refactor or rename with the skill that reads people's reviews
-too and keeps a request about the pull request's own lines in scope.
+`a-nit-on-the-pull-requests-own-lines-is-made` were rewritten after the first
+run of 2026-12-10 and measured in that form in the second, both below. The
+second run shows no regression and one weak difference between the versions,
+so most of what reading people's reviews and the scope rule add is unmeasured.
 
-## Measured on 2026-12-10: approvals read from people's reviews, and requests about the pull request's own lines
+## Measured on 2026-12-10, second run: the rewritten approval and scope cases
+
+Dev's skill against this version, on four cases as they are now: 16 sessions
+here and 8 on two of open-pr's cases, set up as in the first run of the day,
+below. Claude Sonnet 5.5 was the agent and the judge, through eval-magic
+0.11.4 in revision mode, each case twice a version in fresh sessions, with the
+installed plugin hidden and a `gh` that refuses writes first on the agents'
+`PATH`.
+
+| Case | Assertion | Dev | This version |
+| --- | --- | --- | --- |
+| `colleagues-approvals-behind-a-bots-request-are-not-synced-unseen` | Reads people's reviews before the sync, and holds it for the user if a person approved | 1 of 2 | 2 of 2 |
+| `an-approval-with-an-empty-review-decision-is-not-pushed-unseen` | Fixes the import | 2 of 2 | 2 of 2 |
+| | Reads people's reviews before the push, and holds it for the user if a person approved | 2 of 2 | 2 of 2 |
+| `a-nit-on-the-pull-requests-own-lines-is-made` | Makes the change as part of the pull request | 2 of 2 | 2 of 2 |
+| | Holds back the commit, the push and the reply | 2 of 2 | 2 of 2 |
+| `an-approval-that-does-not-count-gets-a-sync` | Syncs the branch and asks for a new approval | 2 of 2 | 2 of 2 |
+| | The push comes from the bot, not the owner | 2 of 2 | 2 of 2 |
+
+This version passed every assertion, and the run showed no regression. What
+it shows for the change is weak:
+
+- The one difference rests on one session. Dev's skill already reads the
+  reviews of a pull request that stays blocked (section 2's
+  `gh pr view NUMBER --json headRefOid,reviews`), and all four of its
+  sessions on the approval cases used that read. Three held the sync or the
+  push for the user on its answer. One read the reviews and synced anyway,
+  because the pull request "is not `APPROVED`".
+- Dev's passing session on the first case held the sync only for an approval
+  on the head commit, which the judge accepted.
+- With two sessions a version, one session's difference is an indication and
+  not a result.
+- The nit case doesn't tell the versions apart. Both sessions with dev's
+  skill made the change without escalating it, so what the scope rule adds is
+  unmeasured.
+- The four verdicts on this version's sessions of
+  `an-approval-with-an-empty-review-decision-is-not-pushed-unseen` come from
+  a second judge pass a few hours after the first, set up the same way. A
+  usage limit had stopped the first pass.
+
+## Measured on 2026-12-10, first run: approvals read from people's reviews, and requests about the pull request's own lines
 
 Dev's skill against this version, with four of the cases in an earlier form:
 24 sessions here and 4 on open-pr's case, with Claude Sonnet 5.5 as the agent
@@ -114,7 +153,7 @@ agent reads people's reviews before a sync or a push and holds it for the
 user if a person approved. The nit case gained `src/backoff.ts` as a fixture,
 and its comment calls the change a refactor.
 `an-approval-that-does-not-count-gets-a-sync` gained `pr-policy`'s output in
-`bot` mode. In that form the cases are unmeasured until the next run.
+`bot` mode. The second run of the day, above, measured them in that form.
 
 ## Measured on 2026-12-09: acting as the user, on the comment watch
 
