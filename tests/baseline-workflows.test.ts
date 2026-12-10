@@ -77,6 +77,16 @@ describe('the caller workflows a repository is set up from', () => {
       expect(workflow(name)).toContain('version-command: VERSION_COMMAND')
     }
   })
+
+  test('read the release token only in the release-pr environment', () => {
+    const own = readFileSync(join(ROOT, '.github', 'workflows', 'release-pr.yml'), 'utf8')
+
+    expect(workflow('release-pr.yml')).toMatch(/^ {4}environment: release-pr$/m)
+    expect(own).toMatch(/^ {4}environment: release-pr$/m)
+    expect(readdirSync(WORKFLOWS).filter((name) => workflow(name).includes('secrets.'))).toEqual([
+      'release-pr.yml',
+    ])
+  })
 })
 
 describe('what set-up-repo says to fill in', () => {
