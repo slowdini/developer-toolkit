@@ -155,9 +155,10 @@ function baselineWorkflow(file: string): string {
 }
 
 /**
- * The routes of a public repository that matches all three layers of the baseline:
- * `dev` as the default branch, both rulesets, the release workflows and the security
- * settings. A test changes or deletes entries to describe drift.
+ * The routes of a public repository that matches all three layers of the baseline, with
+ * the release token in the `release-pr` environment: `dev` as the default branch, both
+ * rulesets, the release workflows and the security settings. A test changes or deletes
+ * entries to describe drift.
  */
 export function baselineRepo(): Routes {
   const defaultRuleset = baselineRuleset('default-branch.json', 1)
@@ -205,6 +206,22 @@ export function baselineRepo(): Routes {
       text: baselineWorkflow('release.yml'),
     },
     [at('actions/secrets?per_page=100')]: {
+      body: { total_count: 0, secrets: [] },
+    },
+    [at('environments/release-pr')]: {
+      body: {
+        name: 'release-pr',
+        protection_rules: [{ id: 1, node_id: 'PR_1', type: 'branch_policy' }],
+        deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+      },
+    },
+    [at('environments/release-pr/deployment-branch-policies?per_page=100')]: {
+      body: {
+        total_count: 1,
+        branch_policies: [{ id: 1, node_id: 'BP_1', name: 'dev', type: 'branch' }],
+      },
+    },
+    [at('environments/release-pr/secrets?per_page=100')]: {
       body: { total_count: 1, secrets: [{ name: 'RELEASE_PR_TOKEN' }] },
     },
     [at('actions/variables/RELEASE_PR_TOKEN_EXPIRES')]: {

@@ -122,6 +122,10 @@ put workflows "$(workflows "$repo" "$default")"
 # --- The release token ---
 put secrets "$(get "repos/$repo/actions/secrets?per_page=100")"
 put expires "$(get "repos/$repo/actions/variables/RELEASE_PR_TOKEN_EXPIRES")"
+# It belongs in the release-pr environment, which only the default branch may deploy to.
+put environment "$(get "repos/$repo/environments/release-pr")"
+put environment_branches "$(get "repos/$repo/environments/release-pr/deployment-branch-policies?per_page=100")"
+put environment_secrets "$(get "repos/$repo/environments/release-pr/secrets?per_page=100")"
 
 # --- Security ---
 put alerts "$(get "repos/$repo/vulnerability-alerts")"
