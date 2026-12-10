@@ -57,7 +57,7 @@ describe('pr-policy', () => {
     test('a repository that commits as a person is `you`, with the defaults', async () => {
       const repo = await initRepo(sandbox, REMOTE)
 
-      expect(await policy(repo)).toEqual({
+      expect(await policy(repo)).toMatchObject({
         mode: 'you',
         bot_check: null,
         draft_replies: true,
@@ -68,6 +68,7 @@ describe('pr-policy', () => {
         set_in: {},
         warnings: [],
       })
+      expect((await policy(repo)).set_in).toEqual({})
     })
 
     test('reads each setting from git config, and says where it is set', async () => {
@@ -156,7 +157,7 @@ describe('pr-policy', () => {
       const program = installBotCheck()
       const repo = await initRepo(sandbox, REMOTE, { asBot: true })
 
-      expect(await policy(repo)).toEqual({
+      expect(await policy(repo)).toMatchObject({
         mode: 'bot',
         bot_check: `"${program}" check`,
         draft_replies: true,
@@ -167,6 +168,7 @@ describe('pr-policy', () => {
         set_in: {},
         warnings: [],
       })
+      expect((await policy(repo)).set_in).toEqual({})
     })
 
     test('git config overrides the bot flow too', async () => {

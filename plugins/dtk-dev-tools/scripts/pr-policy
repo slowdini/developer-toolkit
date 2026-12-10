@@ -120,24 +120,30 @@ if commits_as_bot; then
     || die "this repository commits as $(git config user.name 2>/dev/null || echo a bot), but the bot isn't set up on this machine: $program is missing. Part of the work would go out as you. The set-up-github-bot skill sets the bot up."
   bot_check="\"$program\" check"
   # The bot flow: the owner approves the pull request, so nothing waits for them before.
-  defaults="true all all true true"
+  default_draft_replies=true
+  default_auto_commit=all
+  default_auto_push=all
+  default_post_replies=true
+  default_review_bots=true
 else
   mode=you
   bot_check=""
-  defaults="true fixes fixes false false"
+  default_draft_replies=true
+  default_auto_commit=fixes
+  default_auto_push=fixes
+  default_post_replies=false
+  default_review_bots=false
 fi
-# shellcheck disable=SC2086 # split into the five defaults on purpose
-set -- $defaults
 
-boolean draftReplies "$1" draft_replies
+boolean draftReplies "$default_draft_replies" draft_replies
 draft_replies=$value
-level autoCommit "$2" auto_commit
+level autoCommit "$default_auto_commit" auto_commit
 auto_commit=$value
-level autoPush "$3" auto_push
+level autoPush "$default_auto_push" auto_push
 auto_push=$value
-boolean postReplies "$4" post_replies
+boolean postReplies "$default_post_replies" post_replies
 post_replies=$value
-boolean reviewBots "$5" review_bots
+boolean reviewBots "$default_review_bots" review_bots
 review_bots=$value
 
 if [ "$(rank "$auto_push")" -gt "$(rank "$auto_commit")" ]; then
