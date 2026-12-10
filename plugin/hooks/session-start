@@ -1,15 +1,16 @@
 #!/bin/bash
-# SessionStart hook. It does two things, and only once the bot is set up:
+# SessionStart hook. Three parts, in parts/, each say what holds in the repository the
+# session is in, and none depends on another:
 #
-# 1. Points <config dir>/current at the plugin that is running. bot.gitconfig and the
-#    shell profile reach the scripts through that link, and the plugin's own folder
-#    changes with every update.
-# 2. In a repository that commits as the bot, tells the agent which skills handle pull
-#    requests there, to write Conventional Commits where the recent commits follow
-#    them, and which skill takes up the upgrade steps the repository hasn't reviewed.
-#    It says nothing anywhere else.
+# - bot.sh: once the bot is set up, keeps <config dir>/current pointed at this plugin,
+#   and in a repository that commits as the bot, names the skills for pull requests.
+# - conventional-commits.sh: where most recent commits follow Conventional Commits, says
+#   to write them too.
+# - upgrade-steps.sh: where the repository's record of reviewed upgrade steps lacks one
+#   the plugin has, names the skill that takes it up.
 #
-# It must never fail or slow a session start: no network, no dependencies beyond git.
+# Where no part has anything to say, the hook says nothing. It must never fail or slow a
+# session start: no network, no dependencies beyond git.
 
 harness=""
 while [ $# -gt 0 ]; do
@@ -38,16 +39,8 @@ silent_exit() {
   exit 0
 }
 
-config_dir=${SDT_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/solo-developer-toolkit}
-[ -f "$config_dir/config" ] || silent_exit
-
 input=$(cat 2>/dev/null)
 plugin_root=${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}
-
-if [ -n "$plugin_root" ] && [ -d "$plugin_root" ] \
-  && [ "$(readlink "$config_dir/current" 2>/dev/null)" != "$plugin_root" ]; then
-  ln -sfn "$plugin_root" "$config_dir/current" 2>/dev/null
-fi
 
 # The session's directory comes in the hook input; the hook itself may run elsewhere.
 flat_input=$(printf '%s' "$input" | tr '\n' ' ')
@@ -57,65 +50,26 @@ if [ -z "$cwd" ]; then
 fi
 [ -n "$cwd" ] && [ -d "$cwd" ] || cwd=$PWD
 
-if [ "$harness" = antigravity ] && [ -f "$config_dir/antigravity.env" ] \
-  && [ -f "${ZDOTDIR:-$HOME}/.zshenv" ] \
-  && grep -qF "# solo-developer-toolkit-antigravity" "${ZDOTDIR:-$HOME}/.zshenv" 2>/dev/null; then
-  # shellcheck source=/dev/null
-  . "$config_dir/antigravity.env" 2>/dev/null || true
-fi
+parts="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/parts"
+[ -d "$parts" ] || silent_exit
+# shellcheck source-path=SCRIPTDIR source=parts/bot.sh
+. "$parts/bot.sh" 2>/dev/null || silent_exit
+# shellcheck source-path=SCRIPTDIR source=parts/conventional-commits.sh
+. "$parts/conventional-commits.sh" 2>/dev/null || silent_exit
+# shellcheck source-path=SCRIPTDIR source=parts/upgrade-steps.sh
+. "$parts/upgrade-steps.sh" 2>/dev/null || silent_exit
 
-email=$(git -C "$cwd" config user.email 2>/dev/null)
-[[ $email == *'[bot]@users.noreply.github.com' ]] || silent_exit
-bot=$(git -C "$cwd" config user.name 2>/dev/null)
-# The name goes into JSON below, so keep only what a bot login can contain.
-bot=$(printf '%s' "$bot" | tr -cd 'A-Za-z0-9_.[]-')
-[ -n "$bot" ] || bot="a GitHub App bot"
-
-# Whether most of the last 20 commits that aren't merges follow Conventional Commits.
-# The types are the usual ones, so that an area before a colon ("parser: ...") doesn't
-# count as one.
-follows_conventional_commits() {
-  local header='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()]+\))?!?: '
-  local subject total=0 matching=0
-  while IFS= read -r subject; do
-    total=$((total + 1))
-    if [[ $subject =~ $header ]]; then matching=$((matching + 1)); fi
-  done < <(git -C "$cwd" log --no-merges -n 20 --format=%s 2>/dev/null)
-  [ $((matching * 2)) -gt "$total" ]
-}
-
-# Whether the plugin has an upgrade step that the repository's record of reviewed steps
-# doesn't name. The record counts as it is on the default branch when last fetched and
-# as it is in the working tree: a branch can be older than the one, and the upgrade's
-# own branch is ahead of it. A repository that keeps no record is told nothing.
-upgrade_steps_pending() {
-  local path=.github/solo-developer-toolkit.json top record file id
-  [ -n "$plugin_root" ] || return 1
-  top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || return 1
-  record=$(git -C "$cwd" show "origin/HEAD:$path" 2>/dev/null)
-  record="$record$(cat "$top/$path" 2>/dev/null)"
-  [[ $record == *'"upgrades_reviewed"'* ]] || return 1
-  for file in "$plugin_root"/upgrades/[0-9][0-9][0-9][0-9]-*.md; do
-    [ -f "$file" ] || continue
-    id=${file##*/}
-    id=${id%.md}
-    [[ $record == *"\"$id\""* ]] || return 0
-  done
-  return 1
-}
-
-context="This repository commits as $bot. In this shell, commits, pushes and \`gh\` calls go out as the bot, so leave git identity and tokens alone. To open a pull request, use the \`solo-developer-toolkit:open-pr\` skill. To act on review comments or failing checks on one, use \`solo-developer-toolkit:address-pr-feedback\`. Never merge a pull request yourself: the owner's approval merges it. Don't use the desktop app's own pull request, merge or auto-merge controls: they act as the owner, who then can't approve the pull request."
-# Only fixed text goes into the context. A commit's subject can hold anything, and the
-# context is put into JSON as it is.
-if follows_conventional_commits; then
-  context="$context Recent commits here follow Conventional Commits, so write yours as \`type: summary\` too."
-fi
-if upgrade_steps_pending; then
-  context="$context Upgrade steps are pending: use \`solo-developer-toolkit:upgrade-toolkit\`."
-fi
+# Each part prints only fixed text, so the context goes into the JSON as it is.
+context=""
+for said in \
+  "$(bot_context "$harness" "$cwd" "$plugin_root")" \
+  "$(conventional_commits_context "$cwd")" \
+  "$(upgrade_steps_context "$cwd" "$plugin_root")"; do
+  [ -z "$said" ] || context="${context:+$context }$said"
+done
+[ -n "$context" ] || silent_exit
 
 if [ "$harness" = antigravity ]; then
-  context="$context Where Antigravity's terminal sandbox is on, run \`git commit\`, \`git push\` and \`gh\` unsandboxed unless \`git config user.email\` already ends in \`[bot]@users.noreply.github.com\`."
   printf '{"injectSteps":[{"systemMessage":{"systemMessage":"%s"}}]}\n' "$context"
 else
   printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$context"

@@ -311,6 +311,42 @@ test('uses the session directory from its input, not the directory it runs in', 
   expect(JSON.parse(result.stdout).hookSpecificOutput.additionalContext).toContain('test-bot[bot]')
 })
 
+test('says to write Conventional Commits in a repository without the bot', async () => {
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git')
+  await commit(repo, 'feat: add the parser', 'fix: keep the last line')
+
+  const context = await contextIn(repo)
+
+  expect(context).toContain('Conventional Commits')
+  expect(context).not.toContain('[bot]')
+  expect(context).not.toContain('`solo-developer-toolkit:open-pr`')
+  expect(existsSync(configDir(sandbox))).toBe(false)
+})
+
+test('names the upgrade skill in a repository without the bot', async () => {
+  const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git')
+  writeRecord(repo, recordOf())
+
+  const context = await contextIn(repo, pluginWithSteps('0001-first'))
+
+  expect(context).toContain(UPGRADE_SKILL)
+  expect(context).not.toContain('[bot]')
+})
+
+test('gives the hints but not the bot text where the bot is set up and the repository commits as someone else', async () => {
+  writeConfig(sandbox)
+  const repo = await initRepo(sandbox, 'https://github.com/elsewhere/thing.git')
+  await commit(repo, 'feat: add the parser', 'fix: keep the last line')
+  writeRecord(repo, recordOf())
+
+  const context = await contextIn(repo, pluginWithSteps('0001-first'))
+
+  expect(context).toContain('Conventional Commits')
+  expect(context).toContain(UPGRADE_SKILL)
+  expect(context).not.toContain('test-bot[bot]')
+  expect(context).not.toContain("desktop app's own pull request")
+})
+
 test('says nothing in a repository that commits as someone else', async () => {
   writeConfig(sandbox)
   const repo = await initRepo(sandbox, 'https://github.com/elsewhere/thing.git')

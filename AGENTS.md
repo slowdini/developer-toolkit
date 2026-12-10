@@ -9,7 +9,7 @@ A plugin for Claude Code and Antigravity that lets an agent open pull requests a
   - `plugin/.antigravity-plugin/plugin.json` is the Antigravity manifest, and `plugin/hooks.json` is Antigravity's root hook configuration.
   - `plugin/scripts/` holds the bash programs that do the deterministic work. Skills call them.
   - `plugin/skills/` holds the skills, each with its own `evals/`.
-  - `plugin/hooks/` holds the `session-start` hook script.
+  - `plugin/hooks/` holds the `session-start` hook. Its parts, in `plugin/hooks/parts/`, each cover one subject (the bot, commit messages, upgrade steps) and don't depend on each other.
   - `plugin/baseline/` holds what a repository is set up from: ruleset JSON, caller workflows and file templates.
   - `plugin/upgrades/` holds the upgrade steps: what a repository set up by an earlier release does to adopt a later one.
 - `actions/` holds the composite GitHub Actions other repositories call. They are a public interface: a change to an input or output is a breaking change.
