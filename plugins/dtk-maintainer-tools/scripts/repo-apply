@@ -13,6 +13,8 @@
 #                         deleting merged branches only
 #   security              Dependabot, secret scanning and a read-only workflow token
 #   default-branch NAME   make NAME the default branch, creating it first if needed
+#   release-environment   a release-pr environment that only the default branch may
+#                         deploy to, for the release token
 #
 # Each piece changes only what differs, so running it again does nothing. --dry-run says
 # what would change and changes nothing. repo-audit names the piece that fixes a finding.
@@ -328,6 +330,92 @@ apply_default_branch() {
   echo "Still to do by hand: in each clone, git fetch origin && git switch $want. Open pull requests keep targeting \`$default\` until they are retargeted."
 }
 
+# --- release-environment ---
+
+# The release token is a secret of the release-pr environment. GitHub gives it only to a
+# job that names the environment and runs from a branch the environment allows, so only
+# the default branch may deploy to it.
+apply_release_environment() {
+  local base="repos/$repo/environments/release-pr" answer list named=false
+  local policies='[]' others id type name
+  answer=$(get "$base")
+  if [ "$answer" = '{"error":404}' ]; then
+    answer=""
+  elif is_error "$answer"; then
+    die "couldn't read the \`release-pr\` environment of $repo (HTTP $(error_status "$answer")). Nothing was changed; try again."
+  else
+    named=$(field "$answer" '.deployment_branch_policy.custom_branch_policies == true')
+  fi
+
+  if [ "$named" = true ]; then
+    list=$(get "$base/deployment-branch-policies?per_page=100")
+    if [ "$list" != '{"error":404}' ]; then
+      ! is_error "$list" \
+        || die "couldn't read which branches may deploy to the \`release-pr\` environment (HTTP $(error_status "$list")). Nothing was changed; try again."
+      policies=$(field "$list" '[.branch_policies[]? | {id, name, type: (.type // "branch")}] | tojson')
+    fi
+  fi
+
+  # Changing the environment means sending its protection rules too, and a reviewer or
+  # a wait timer left out of that request would be gone.
+  if [ -n "$answer" ] && [ "$named" != true ] \
+    && [ "$(field "$answer" 'any(.protection_rules[]?; (.wait_timer // 0) > 0 or ((.reviewers // []) | length > 0))')" = true ]; then
+    die "the \`release-pr\` environment has required reviewers or a wait timer, and changing it here would mean sending them again. Nothing was changed. Set it by hand under Settings, Environments, release-pr: Deployment branches and tags, Selected branches and tags, with the one branch \`$default\`."
+  fi
+
+  if [ "$named" = true ] && [ "$(printf '%s' "$policies" | jq -r --arg branch "$default" \
+    'map({name, type}) == [{name: $branch, type: "branch"}]')" = true ]; then
+    echo "The \`release-pr\` environment already lets only \`$default\` deploy."
+    return 0
+  fi
+
+  if [ "$named" != true ]; then
+    if [ -n "$DRY_RUN" ]; then
+      if [ -z "$answer" ]; then
+        echo "Would create the \`release-pr\` environment, for named branches only."
+      else
+        echo "Would set the \`release-pr\` environment to named branches only."
+      fi
+    else
+      if ! send PUT "$base" \
+        '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' \
+        >/dev/null; then
+        [ "$(field "$repo_json" '.private == true')" != true ] \
+          || die "GitHub didn't set up the environment. A private repository needs a paid plan to have environments."
+        exit 1
+      fi
+      if [ -z "$answer" ]; then
+        echo "Created the \`release-pr\` environment, for named branches only."
+      else
+        echo "Set the \`release-pr\` environment to named branches only."
+      fi
+    fi
+  fi
+
+  if [ "$(printf '%s' "$policies" | jq -r --arg branch "$default" \
+    'any(.[]; .name == $branch and .type == "branch")')" != true ]; then
+    if [ -n "$DRY_RUN" ]; then
+      echo "Would let \`$default\` deploy to the \`release-pr\` environment."
+    else
+      send POST "$base/deployment-branch-policies" \
+        "$(jq -n -c --arg name "$default" '{name: $name, type: "branch"}')" >/dev/null || exit 1
+      echo "Let \`$default\` deploy to the \`release-pr\` environment."
+    fi
+  fi
+
+  others=$(printf '%s' "$policies" | jq -r --arg branch "$default" \
+    '.[] | select((.name == $branch and .type == "branch") | not) | [.id, .type, .name] | @tsv')
+  while IFS=$'\t' read -r id type name; do
+    [ -n "$id" ] || continue
+    if [ -n "$DRY_RUN" ]; then
+      echo "Would stop the $type \`$name\` from deploying to the \`release-pr\` environment."
+    else
+      send DELETE "$base/deployment-branch-policies/$id" >/dev/null || exit 1
+      echo "Stopped the $type \`$name\` from deploying to the \`release-pr\` environment."
+    fi
+  done <<<"$others"
+}
+
 # --- Arguments ---
 
 repo="" DRY_RUN="" piece="" what="" checks="" RULESET_ID="" APPROVALS=""
@@ -376,7 +464,7 @@ while [ $# -gt 0 ]; do
 done
 
 case "$piece $what" in
-  "ruleset default" | "ruleset main" | "flags " | "security ") ;;
+  "ruleset default" | "ruleset main" | "flags " | "security " | "release-environment ") ;;
   "default-branch "?*)
     [[ $what =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "not a branch name this takes: $what"
     ;;
@@ -415,4 +503,5 @@ case $piece in
   flags) apply_flags ;;
   security) apply_security ;;
   default-branch) apply_default_branch "$what" ;;
+  release-environment) apply_release_environment ;;
 esac
