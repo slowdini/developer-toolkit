@@ -1,15 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import {
-  BOT,
-  configDir,
-  initRepo,
-  SCRIPTS,
-  setUpBot,
-  stubKeychain,
-  writeConfig,
-} from './helpers/bot.ts'
+import { BOT, configDir, initRepo, setUpBot, stubKeychain, writeConfig } from './helpers/bot.ts'
 import {
   AGY_MARKER,
   antigravityEnvPath,
@@ -24,9 +16,10 @@ import {
   settingsPath,
   zshenvPath,
 } from './helpers/bot-setup.ts'
+import { BOT_SCRIPTS } from './helpers/plugins.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
 
-const GITHUB_BOT = join(SCRIPTS, 'github-bot')
+const GITHUB_BOT = join(BOT_SCRIPTS, 'github-bot')
 
 // sandbox.ts looks programs up only in its stub dir and these system dirs; ubuntu-latest has no zsh.
 const ZSH_AVAILABLE = ['/usr/bin/zsh', '/bin/zsh'].some((candidate) => existsSync(candidate))

@@ -1,101 +1,115 @@
 # Solo developer toolkit
 
-A plugin for Claude Code and Antigravity for one developer working with an agent on GitHub repositories. The agent opens pull requests as a GitHub App bot, you approve them, and a release is a pull request from `dev` into `main`.
+Plugins for Claude Code and Antigravity for working with an agent on GitHub repositories. The agent opens pull requests and sees them through review, a repository's rules make each one wait for a review, and a release is a pull request from `dev` into `main`. Optionally, the agent works as a GitHub App bot, so that you review and approve its pull requests like anyone else's.
+
+## The plugins
+
+The toolkit's marketplace, `developer-toolkit`, has three plugins. Each one builds on the one before it.
+
+| Plugin | What it does | What it needs |
+|---|---|---|
+| `dtk-dev-tools` | Opens pull requests and watches each one until it merges, answering review comments, failing checks and conflicts on the way. Cleans up merged branches. It acts as you, or as the bot where a repository commits as one. | `git`, `jq`, and `gh` signed in |
+| `dtk-maintainer-tools` | Sets up a repository's rules and security settings, cuts releases through a release pull request, and brings repositories up to date with later releases of the toolkit. Depends on `dtk-dev-tools`. | Also `curl`, `gh` signed in with admin rights on the repositories you set up, and rulesets, which GitHub offers on public repositories and on private ones in a paid plan |
+| `dtk-bot` | Registers a GitHub App you own, or adopts one you have, and wires agent sessions so that git and `gh` act as it in your repositories. Depends on both. | Also macOS, whose Keychain holds the bot's private key, and `openssl`. `python3` registers the App in one step; without it, the setup skill walks through registering it by hand. |
 
 ## What it does
 
-- **Bot-authored pull requests.** The agent commits, pushes and opens pull requests as a GitHub App you own, and watches each one until it merges. GitHub doesn't let anyone approve their own pull request, so with the bot as the author you review the agent's work like anyone else's, and your approval merges it.
+- **Pull requests seen through to merge.** The agent opens a pull request, then watches it. A failing check, a conflict with the base branch or a review comment brings it back to the pull request, and it fixes what it can verify and asks you about the rest.
+- **Bot-authored pull requests**, with `dtk-bot`. The agent commits, pushes and opens pull requests as a GitHub App you own. GitHub doesn't let anyone approve their own pull request, so with the bot as the author you review the agent's work like anyone else's, and your approval merges it.
 - **Release pull requests.** Work lands on `dev`. A release is a `dev` to `main` pull request whose body becomes the release notes. Merging it tags the version and publishes the GitHub release.
 - **Repository setup.** Rulesets, repository settings, workflows and security settings, applied to a new repository or adapted to what a repository already has. An audit shows where a repository differs before anything changes.
 - **Housekeeping.** A check that a release went all the way through, and cleanup of the branches and worktrees that merged pull requests leave behind.
 
-## Requirements
-
-- macOS. The bot's private key is kept in the Keychain.
-- `git`, `jq`, `openssl`, `curl`, and `gh` logged in as you (`gh auth login`), with admin rights on the repositories you set up.
-- `python3` to register the GitHub App in one step. Without it, the setup skill walks through registering it by hand.
-- Rulesets, which GitHub offers on public repositories and on private ones in a paid plan.
-
 ## Install
 
-**Claude Code:**
+**Claude Code:** add the marketplace, then install the plugins you want. A plugin brings the plugins it depends on, so `dtk-bot` installs all three.
 
 ```bash
 claude plugin marketplace add slowdini/solo-developer-toolkit
 ```
 
 ```bash
-claude plugin install solo-developer-toolkit@solo-developer-toolkit
+claude plugin install dtk-dev-tools@developer-toolkit
 ```
 
-**Antigravity:**
+**Antigravity:** install each plugin from its folder. Antigravity doesn't install a plugin's dependencies, so install `dtk-dev-tools` with `dtk-maintainer-tools`, and both with `dtk-bot`.
 
 ```bash
-agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugin
+agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugins/dtk-dev-tools
+```
+
+```bash
+agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugins/dtk-maintainer-tools
+```
+
+```bash
+agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugins/dtk-bot
 ```
 
 Installs follow the `main` branch, which only changes with a release.
 
 ## Getting started
 
-Each step is a skill. Ask for it in your own words, or name it — as `/solo-developer-toolkit:set-up-github-bot` in Claude Code, or by skill name (`set-up-github-bot`) in Antigravity.
+Each step is a skill. Ask for it in your own words, or name it — as `/dtk-dev-tools:open-pr` in Claude Code, or by skill name (`open-pr`) in Antigravity.
 
-1. **Set up the bot, once per machine.** `set-up-github-bot` registers a GitHub App or adopts one you already have, stores its key, and wires agent sessions (`--harness claude|antigravity|all`) so that git and `gh` act as the bot in your repositories.
-2. **Set up each repository.** `set-up-repo` audits the repository and applies what you pick. Nothing changes before you have seen what would. It has three layers, and each can be taken alone:
+1. **Open a pull request.** `open-pr` pushes the branch, opens the pull request and watches it. [The pull request flow](#the-pull-request-flow) has what happens from there.
+2. **Set up each repository**, with `dtk-maintainer-tools`. `set-up-repo` audits the repository and applies what you pick. Nothing changes before you have seen what would. It has three layers, and each can be taken alone:
    - the pull request flow: a required check and, where someone approves pull requests, one required approval and auto-merge
    - the release flow: `dev` as the default branch, the three workflows, rules for `main`
    - security: Dependabot, secret scanning, private vulnerability reporting
-3. **Work.** In a repository that commits as the bot, the agent is told at the start of each session which skills handle pull requests there. In any repository, it is told to write Conventional Commits where the recent commits do, and when upgrade steps are pending. [The pull request flow](#the-pull-request-flow) has what happens from there.
+3. **Set up the bot, once per machine**, with `dtk-bot`. `set-up-github-bot` registers a GitHub App or adopts one you already have, stores its key, and wires agent sessions (`--harness claude|antigravity|all`) so that git and `gh` act as the bot in your repositories.
+
+At the start of each session, each plugin tells the agent what holds in the repository it works in. `dtk-dev-tools` says to write Conventional Commits where the recent commits do. `dtk-maintainer-tools` says when upgrade steps are pending. `dtk-bot`, in a repository that commits as the bot, names the skills that handle pull requests there.
 
 ## Skills
 
-| Skill | Use it to |
-|---|---|
-| `set-up-github-bot` | Give the agent a bot identity, from nothing or from an existing GitHub App |
-| `set-up-repo` | Audit a repository's rules and settings, and bring them to the baseline |
-| `open-pr` | Open a pull request as the bot, watch it until it merges, and leave merging to your approval |
-| `address-pr-feedback` | Answer review comments, fix failing checks and resolve conflicts on a pull request the bot opened |
-| `create-release-pr` | Propose the next version, open the release pull request and write its notes |
-| `verify-release` | Confirm that a release was tagged and published, with its notes, everywhere it should be |
-| `upgrade-toolkit` | Bring a repository and a machine that were set up with an earlier release up to a later one |
-| `clean-up-branches` | Find and delete merged branches and leftover worktrees |
+| Skill | Plugin | Use it to |
+|---|---|---|
+| `open-pr` | `dtk-dev-tools` | Open a pull request, watch it until it merges, and leave merging to its review |
+| `address-pr-feedback` | `dtk-dev-tools` | Answer review comments, fix failing checks and resolve conflicts on a pull request you or the bot opened |
+| `clean-up-branches` | `dtk-dev-tools` | Find and delete merged branches and leftover worktrees |
+| `set-up-repo` | `dtk-maintainer-tools` | Audit a repository's rules and settings, and bring them to the baseline |
+| `create-release-pr` | `dtk-maintainer-tools` | Propose the next version, open the release pull request and write its notes |
+| `verify-release` | `dtk-maintainer-tools` | Confirm that a release was tagged and published, with its notes, everywhere it should be |
+| `upgrade-toolkit` | `dtk-maintainer-tools` | Bring a repository and a machine that were set up with an earlier release up to a later one |
+| `set-up-github-bot` | `dtk-bot` | Give the agent a bot identity, from nothing or from an existing GitHub App |
 
-The skills call programs in [`plugin/scripts/`](plugin/scripts), which do the work that has one right answer. Each prints its usage with `--help`.
+The skills call programs in each plugin's `scripts/` folder, which do the work that has one right answer. Each prints its usage with `--help`.
 
 ## Upgrading
+
+The three plugins are released together. Update each one you have installed.
 
 **Claude Code:**
 
 ```bash
-claude plugin update solo-developer-toolkit@solo-developer-toolkit
+claude plugin update dtk-dev-tools@developer-toolkit
 ```
 
-**Antigravity:**
-
-```bash
-agy plugin install https://github.com/slowdini/solo-developer-toolkit/tree/main/plugin
-```
+**Antigravity:** install each plugin again from its folder, as in [Install](#install).
 
 The update takes effect in a new session. A release reaches a repository in four ways:
 
 - The skills and the scripts arrive with the update. A fix to an action reaches every repository that calls it at the major version tag.
 - What the bot's wiring on the machine needs shows in `bot-setup status`.
 - A setting the baseline expects shows as a finding in the audit.
-- Anything else, such as a changed workflow template or a new option, is an upgrade step: a file in [`plugin/upgrades/`](plugin/upgrades) that says where it applies, how to check for it and what to do.
+- Anything else, such as a changed workflow template or a new option, is an upgrade step: a file in [`plugins/dtk-maintainer-tools/upgrades/`](plugins/dtk-maintainer-tools/upgrades) that says where it applies, how to check for it and what to do.
 
 `upgrade-toolkit` goes through all four in a repository. It makes the changes the steps call for, asks before taking up an option, and opens one pull request. An option is offered wherever the file it changes is there, with a word on whether it suits the repository. That pull request also records the steps it reviewed in `.github/solo-developer-toolkit.json`, so an option you turned down isn't offered again. In a repository with that record, the agent is told at the start of a session when a release has brought steps the record doesn't name.
 
 ## The pull request flow
 
 1. You ask for a change. The agent works on a branch from the default branch and runs the project's checks.
-2. `open-pr` pushes the branch and opens the pull request as the bot. Where the base branch requires an approval, it also sets auto-merge. It gives you the URL.
-3. The agent watches the pull request with [`pr-watch`](plugin/scripts/pr-watch). A failing check or a conflict with the base branch sends it to `address-pr-feedback`, which fixes what it can verify and brings the rest to you as a question in the session.
-4. You review the pull request on GitHub:
-   - **Approve**, and it merges once its checks pass. That ends the flow.
-   - **Comment or request changes**, and the agent reads the feedback, pushes once, answers each thread and watches again.
+2. `open-pr` pushes the branch and opens the pull request. It acts as you, or as the bot where the repository commits as one. As the bot, where the base branch requires an approval, it also sets auto-merge. It gives you the URL.
+3. The agent watches the pull request with [`pr-watch`](plugins/dtk-dev-tools/scripts/pr-watch). A failing check, a conflict with the base branch or a review comment sends it to `address-pr-feedback`, which fixes what it can verify and brings the rest to you as a question in the session.
+4. The pull request is reviewed on GitHub:
+   - **An approval** ends the flow. As the bot, the pull request merges once its checks pass. As you, merging is yours.
+   - **A comment or requested changes**: the agent reads the feedback, decides each comment, pushes once, answers each thread and watches again.
 5. `clean-up-branches` removes the branch and the worktree that the merge leaves behind.
 
-Each part has one owner:
+As you, the agent asks before it does more than fix failing checks and conflicts: it shows you the changes it made for comments, and the replies it drafted, before committing, pushing or posting them. A comment from someone without write access to the repository is a question for you before any change. Git config keys in an `agent-pr` section change those defaults, for one repository, for every repository under a folder, or for all of them. `pr-policy --help` lists them.
+
+In the bot flow, each part has one owner:
 
 | Part | Whose it is |
 |---|---|
@@ -137,13 +151,14 @@ A repository calls them at the major version tag:
     version-command: jq -r .version package.json
 ```
 
-[`plugin/baseline/workflows/`](plugin/baseline/workflows) has the three workflows a repository is set up from, and [`plugin/baseline/RELEASE.md`](plugin/baseline/RELEASE.md) describes the flow for people who don't use the toolkit.
+[`plugins/dtk-maintainer-tools/baseline/workflows/`](plugins/dtk-maintainer-tools/baseline/workflows) has the three workflows a repository is set up from, and [`plugins/dtk-maintainer-tools/baseline/RELEASE.md`](plugins/dtk-maintainer-tools/baseline/RELEASE.md) describes the flow for people who don't use the toolkit.
 
 ## Limits
 
+- **Without the bot, the agent acts as you.** Everything it pushes, opens and posts carries your name, with your rights on the repository. The skills never push to the default branch and never merge, but where you are an admin, GitHub's rules let your account bypass them.
 - **The bot is a guardrail, not a sandbox.** Your own `gh` login stays on the machine, and a command that runs without the bot's token acts as you, with your admin rights. The toolkit's scripts do that on purpose to read and change repository settings.
 - **Only the agent's shell acts as the bot.** A button in a desktop app that opens, merges or auto-merges a pull request acts as you. So does `gh` inside a script the agent runs: the bot's token goes with the `gh` commands the agent types, not with the ones a script makes.
-- **HTTPS remotes only.** A repository cloned over SSH commits and pushes as you.
+- **The bot needs HTTPS remotes.** A repository cloned over SSH commits and pushes as you.
 - **The release workflow needs a token you create.** It is a fine-grained personal access token, stored as the `RELEASE_PR_TOKEN` secret. It expires, and the audit warns two weeks before.
 - **The bot can't start or rerun a workflow.** `create-release-pr` starts the release workflow as you, and a rerun is yours to do.
 - **A stacked pull request costs a round trip.** When a pull request is built on another one's branch and that one merges, GitHub stops counting approvals on the later one until the bot pushes to it again. `address-pr-feedback` does that push. Don't use the Update branch button yourself: the approval has to come from someone other than the last person to push.
@@ -151,7 +166,8 @@ A repository calls them at the major version tag:
 - **Antigravity differences.**
   - **Terminal Sandbox:** When Antigravity's Terminal Sandbox is enabled, Seatbelt blocks `~/.zshenv` and `~/.config/solo-developer-toolkit`, so a sandboxed `git commit` falls back to your personal `~/.gitconfig` identity. Turn Sandbox Mode off for bot-managed projects, grant non-workspace read access to `~/.zshenv` and `~/.config/solo-developer-toolkit`, or run `git commit`, `git push` and `gh` unsandboxed.
   - **Shell support:** Antigravity executes non-interactive shells, which `zsh` (macOS default) wires automatically through `~/.zshenv`. `bash` login shells require passing `--profile` to `bot-setup wire --harness antigravity` and configuring `BASH_ENV` manually.
-  - **Skill invocation:** Antigravity loads skills by description or bare skill name rather than `/solo-developer-toolkit:<skill>` slash commands.
+  - **Skill invocation:** Antigravity loads skills by description or bare skill name rather than `/dtk-dev-tools:<skill>` slash commands.
+  - **Dependencies:** Antigravity doesn't install the plugins a plugin depends on. Install them yourself, as in [Install](#install).
 
 ## Development
 
@@ -163,7 +179,7 @@ bun install
 bun run check
 ```
 
-`bun run check` needs `shellcheck`, `actionlint`, `claude` and `eval-magic` on your `PATH`, and also runs `agy plugin validate --strict plugin` when `agy` is on `PATH`. Open pull requests against `dev`, the default branch. [AGENTS.md](AGENTS.md) has the conventions and [RELEASE.md](RELEASE.md) has how a release is cut.
+`bun run check` needs `shellcheck`, `actionlint`, `claude` and `eval-magic` on your `PATH`, and also runs `agy plugin validate --strict` on each plugin when `agy` is on `PATH`. Open pull requests against `dev`, the default branch. [AGENTS.md](AGENTS.md) has the conventions and [RELEASE.md](RELEASE.md) has how a release is cut.
 
 ## License
 

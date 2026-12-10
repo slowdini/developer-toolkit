@@ -1,0 +1,17 @@
+{
+  "name": "dtk-dev-tools",
+  "displayName": "DTK dev tools",
+  "version": "0.3.0",
+  "description": "Opens pull requests on GitHub and sees them through to merge: watches them and answers review comments, failing checks and conflicts, as you or as a bot. Cleans up merged branches.",
+  "author": {
+    "name": "slowdini",
+    "url": "https://github.com/slowdini"
+  },
+  "homepage": "https://github.com/slowdini/solo-developer-toolkit",
+  "repository": "https://github.com/slowdini/solo-developer-toolkit",
+  "suggestedPrompts": [
+    "Open a pull request for this branch and watch it",
+    "Address the review comments on my pull request",
+    "Clean up the branches that have merged"
+  ]
+}

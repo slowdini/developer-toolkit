@@ -14,9 +14,7 @@ import {
   BOT,
   configDir,
   keyFile,
-  PLUGIN,
   PRIVATE_KEY_PEM,
-  SCRIPTS,
   setUpBot,
   stubKeychain,
   writeConfig,
@@ -32,6 +30,7 @@ import {
   writeLegacyInstall,
   writeSettings,
 } from './helpers/bot-setup.ts'
+import { BOT_PLUGIN, BOT_SCRIPTS } from './helpers/plugins.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
 
 let sandbox: Sandbox
@@ -59,7 +58,7 @@ describe('configure', () => {
     const gitconfig = readFileSync(gitconfigPath(sandbox), 'utf8')
     expect(gitconfig).toContain('name = test-bot[bot]')
     expect(gitconfig).toContain(`email = ${BOT.email}`)
-    expect(readlinkSync(join(configDir(sandbox), 'current'))).toBe(PLUGIN)
+    expect(readlinkSync(join(configDir(sandbox), 'current'))).toBe(BOT_PLUGIN)
     expect(sandbox.calls('curl')).toEqual([])
   })
 
@@ -427,7 +426,7 @@ esac`,
   })
 
   test('gives up at its deadline even while a connection sits idle', async () => {
-    const server = join(SCRIPTS, 'lib', 'app-manifest-server.py')
+    const server = join(BOT_SCRIPTS, 'lib', 'app-manifest-server.py')
     const child = sandbox.spawn(
       ['python3', server, '--name', 'x', '--homepage', 'https://github.com/', '--timeout', '1'],
       { env: { SDT_NO_BROWSER: '1' } },

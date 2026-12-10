@@ -1,11 +1,11 @@
 // Running repo-audit against a stubbed GitHub, and reading its findings.
 
 import { join } from 'node:path'
-import { SCRIPTS } from './bot.ts'
 import { REPO, type Routes, stubGitHub } from './github.ts'
+import { MAINTAINER_SCRIPTS } from './plugins.ts'
 import type { RunResult, Sandbox } from './sandbox.ts'
 
-export const REPO_AUDIT = join(SCRIPTS, 'repo-audit')
+export const REPO_AUDIT = join(MAINTAINER_SCRIPTS, 'repo-audit')
 
 export interface Finding {
   layer: 'A' | 'B' | 'C'

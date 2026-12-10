@@ -1,15 +1,16 @@
 {
   "name": "solo-developer-toolkit",
   "private": true,
-  "description": "Development tooling for the solo-developer-toolkit Claude Code plugin, which lives in plugin/. Installs get only plugin/, so none of this reaches plugin users.",
+  "description": "Development tooling for the toolkit's plugins, which live in plugins/. An install gets only its plugin's folder, so none of this reaches plugin users.",
   "license": "MIT",
   "scripts": {
     "check": "bun run lint && bun run typecheck && bun run lint:shell && bun run lint:actions && bun test && bun run validate && bun run evals:validate",
+    "sync": "scripts/sync-shared.sh",
     "fix": "biome check --write .",
     "lint": "biome check .",
     "lint:ci": "biome ci .",
     "lint:shell": "scripts/lint-shell.sh",
-    "lint:actions": "actionlint .github/workflows/*.yml plugin/baseline/workflows/*.yml",
+    "lint:actions": "actionlint .github/workflows/*.yml plugins/dtk-maintainer-tools/baseline/workflows/*.yml",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "validate": "scripts/validate-plugins.sh",

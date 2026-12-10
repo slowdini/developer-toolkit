@@ -1,0 +1,26 @@
+{
+  "name": "dtk-maintainer-tools",
+  "version": "0.3.0",
+  "description": "Sets up a GitHub repository's rules and security settings, cuts releases through a dev-to-main release pull request, and brings repositories up to date with later releases of the toolkit.",
+  "author": {
+    "name": "slowdini"
+  },
+  "homepage": "https://github.com/slowdini/solo-developer-toolkit",
+  "repository": "https://github.com/slowdini/solo-developer-toolkit",
+  "license": "MIT",
+  "keywords": ["github", "rulesets", "releases", "repository-setup"],
+  "dependencies": ["dtk-dev-tools"],
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/session-start\""
+          }
+        ]
+      }
+    ]
+  }
+}

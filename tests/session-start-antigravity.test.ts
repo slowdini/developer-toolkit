@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdirSync, readlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { configDir, initRepo, PLUGIN, writeConfig } from './helpers/bot.ts'
+import { configDir, initRepo, writeConfig } from './helpers/bot.ts'
+import { BOT_PLUGIN, DEV_TOOLS, MAINTAINER_TOOLS } from './helpers/plugins.ts'
 import { createSandbox, type RunResult, type Sandbox } from './helpers/sandbox.ts'
 
-const HOOK = join(PLUGIN, 'hooks', 'session-start')
-const UPGRADE_SKILL = '`solo-developer-toolkit:upgrade-toolkit`'
+const UPGRADE_SKILL = '`dtk-maintainer-tools:upgrade-toolkit`'
 const RECORD = join('.github', 'solo-developer-toolkit.json')
 
 let sandbox: Sandbox
@@ -19,6 +19,7 @@ afterEach(() => {
 })
 
 function runAntigravityHook(
+  plugin: string,
   cwd: string,
   options: {
     input?: string
@@ -33,10 +34,10 @@ function runAntigravityHook(
       workspacePaths: [cwd],
       hookEventName: 'SessionStart',
     })
-  return sandbox.run([HOOK, '--harness', 'antigravity'], {
+  return sandbox.run([join(plugin, 'hooks', 'session-start'), '--harness', 'antigravity'], {
     cwd: options.processCwd ?? cwd,
     stdin: input,
-    env: { PLUGIN_ROOT: options.pluginRoot ?? PLUGIN },
+    env: { PLUGIN_ROOT: options.pluginRoot ?? plugin },
   })
 }
 
@@ -72,6 +73,11 @@ function recordOf(...ids: string[]): string {
   return `${JSON.stringify({ upgrades_reviewed: ids }, null, 2)}\n`
 }
 
+function messageOf(result: RunResult): string {
+  expect(result.code).toBe(0)
+  return JSON.parse(result.stdout).injectSteps[0].systemMessage.systemMessage
+}
+
 describe('antigravity session-start hook', () => {
   test('uses PLUGIN_ROOT for the current link and upgrade steps when CLAUDE_PLUGIN_ROOT is unset', async () => {
     writeConfig(sandbox)
@@ -79,12 +85,14 @@ describe('antigravity session-start hook', () => {
     const customPlugin = pluginWithSteps('0001-first')
     writeRecord(repo, recordOf())
 
-    const result = await runAntigravityHook(repo, { pluginRoot: customPlugin })
-
-    expect(result.code).toBe(0)
+    const bot = await runAntigravityHook(BOT_PLUGIN, repo, { pluginRoot: customPlugin })
+    expect(bot.code).toBe(0)
     expect(readlinkSync(join(configDir(sandbox), 'current'))).toBe(customPlugin)
-    const message: string = JSON.parse(result.stdout).injectSteps[0].systemMessage.systemMessage
-    expect(message).toContain(UPGRADE_SKILL)
+
+    const maintainer = await runAntigravityHook(MAINTAINER_TOOLS, repo, {
+      pluginRoot: customPlugin,
+    })
+    expect(messageOf(maintainer)).toContain(UPGRADE_SKILL)
   })
 
   test('resolves workspacePaths[0] from single-line or multi-line JSON when cwd is omitted', async () => {
@@ -103,32 +111,35 @@ describe('antigravity session-start hook', () => {
         2,
       ),
     ]) {
-      const result = await runAntigravityHook(repo, { processCwd: sandbox.home, input })
-      expect(result.code).toBe(0)
-      const message: string = JSON.parse(result.stdout).injectSteps[0].systemMessage.systemMessage
-      expect(message).toContain('test-bot[bot]')
+      const result = await runAntigravityHook(BOT_PLUGIN, repo, { processCwd: sandbox.home, input })
+      expect(messageOf(result)).toContain('test-bot[bot]')
     }
   })
 
-  test('emits injectSteps with bot guidance, Conventional Commits, upgrade steps, and sandbox reminder', async () => {
+  test('emits injectSteps with bot guidance and the sandbox reminder from the bot plugin, and the hints from the others', async () => {
     writeConfig(sandbox)
     const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
     await commit(repo, 'feat: add support', 'fix: handle edge case')
     writeRecord(repo, recordOf())
+    const steps = pluginWithSteps('0001-first')
 
-    const result = await runAntigravityHook(repo, { pluginRoot: pluginWithSteps('0001-first') })
-
-    expect(result.code).toBe(0)
-    const parsed = JSON.parse(result.stdout)
-    const message: string = parsed.injectSteps[0].systemMessage.systemMessage
-    expect(message).toContain('test-bot[bot]')
-    expect(message).toContain('`solo-developer-toolkit:open-pr`')
-    expect(message).toContain('`solo-developer-toolkit:address-pr-feedback`')
-    expect(message).toContain('Conventional Commits')
-    expect(message).toContain(UPGRADE_SKILL)
-    expect(message).toContain(
+    const bot = messageOf(await runAntigravityHook(BOT_PLUGIN, repo))
+    expect(bot).toContain('test-bot[bot]')
+    expect(bot).toContain('`dtk-dev-tools:open-pr`')
+    expect(bot).toContain('`dtk-dev-tools:address-pr-feedback`')
+    expect(bot).toContain(
       'run `git commit`, `git push` and `gh` unsandboxed unless `git config user.email` already ends in `[bot]@users.noreply.github.com`',
     )
+
+    const dev = messageOf(await runAntigravityHook(DEV_TOOLS, repo))
+    expect(dev).toContain('Conventional Commits')
+    expect(dev).not.toContain('unsandboxed')
+
+    const maintainer = messageOf(
+      await runAntigravityHook(MAINTAINER_TOOLS, repo, { pluginRoot: steps }),
+    )
+    expect(maintainer).toContain(UPGRADE_SKILL)
+    expect(maintainer).not.toContain('unsandboxed')
   })
 
   test('detects a wired Antigravity bot repository when repo-local user.email is human, and stays silent when unwired', async () => {
@@ -149,7 +160,7 @@ describe('antigravity session-start hook', () => {
       ].join('\n'),
     )
 
-    const unwired = await runAntigravityHook(repo)
+    const unwired = await runAntigravityHook(BOT_PLUGIN, repo)
     expect(unwired.code).toBe(0)
     expect(JSON.parse(unwired.stdout)).toEqual({})
 
@@ -158,20 +169,16 @@ describe('antigravity session-start hook', () => {
       `if [ -n "\${ANTIGRAVITY_AGENT:-}" ]; then . "${join(configDir(sandbox), 'antigravity.env')}"; fi # solo-developer-toolkit-antigravity\n`,
     )
 
-    const wired = await runAntigravityHook(repo)
-    expect(wired.code).toBe(0)
-    const message: string = JSON.parse(wired.stdout).injectSteps[0].systemMessage.systemMessage
-    expect(message).toContain('test-bot[bot]')
+    const wired = await runAntigravityHook(BOT_PLUGIN, repo)
+    expect(messageOf(wired)).toContain('test-bot[bot]')
   })
 
   test('gives the Conventional Commits hint without the bot, and no sandbox reminder', async () => {
     const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git')
     await commit(repo, 'feat: add support', 'fix: handle edge case')
 
-    const result = await runAntigravityHook(repo)
+    const message = messageOf(await runAntigravityHook(DEV_TOOLS, repo))
 
-    expect(result.code).toBe(0)
-    const message: string = JSON.parse(result.stdout).injectSteps[0].systemMessage.systemMessage
     expect(message).toContain('Conventional Commits')
     expect(message).not.toContain('[bot]')
     expect(message).not.toContain('unsandboxed')
@@ -179,7 +186,7 @@ describe('antigravity session-start hook', () => {
 
   test('prints an empty JSON object when silent', async () => {
     const repo = await initRepo(sandbox, 'https://github.com/acme/widgets.git', { asBot: true })
-    const noConfig = await runAntigravityHook(repo)
+    const noConfig = await runAntigravityHook(BOT_PLUGIN, repo)
     expect(noConfig.code).toBe(0)
     expect(noConfig.stdout).toBe('{}\n')
 
@@ -187,14 +194,16 @@ describe('antigravity session-start hook', () => {
     const otherRepo = await initRepo(sandbox, 'https://github.com/elsewhere/thing.git', {
       name: 'other',
     })
-    const nonBot = await runAntigravityHook(otherRepo)
+    const nonBot = await runAntigravityHook(BOT_PLUGIN, otherRepo)
     expect(nonBot.code).toBe(0)
     expect(nonBot.stdout).toBe('{}\n')
 
-    for (const input of ['', 'not json', '{"workspacePaths": ["/does/not/exist"]}']) {
-      const invalid = await runAntigravityHook(sandbox.home, { input })
-      expect(invalid.code).toBe(0)
-      expect(invalid.stdout).toBe('{}\n')
+    for (const plugin of [BOT_PLUGIN, DEV_TOOLS, MAINTAINER_TOOLS]) {
+      for (const input of ['', 'not json', '{"workspacePaths": ["/does/not/exist"]}']) {
+        const invalid = await runAntigravityHook(plugin, sandbox.home, { input })
+        expect(invalid.code).toBe(0)
+        expect(invalid.stdout).toBe('{}\n')
+      }
     }
   })
 })

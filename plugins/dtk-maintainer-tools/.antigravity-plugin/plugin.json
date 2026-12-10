@@ -1,0 +1,17 @@
+{
+  "name": "dtk-maintainer-tools",
+  "displayName": "DTK maintainer tools",
+  "version": "0.3.0",
+  "description": "Sets up a GitHub repository's rules and security settings, cuts releases through a dev-to-main release pull request, and brings repositories up to date with later releases of the toolkit.",
+  "author": {
+    "name": "slowdini",
+    "url": "https://github.com/slowdini"
+  },
+  "homepage": "https://github.com/slowdini/solo-developer-toolkit",
+  "repository": "https://github.com/slowdini/solo-developer-toolkit",
+  "suggestedPrompts": [
+    "Audit this repository's settings against the toolkit's baseline",
+    "Cut a release of this repository",
+    "Check whether this repository is up to date with the toolkit"
+  ]
+}

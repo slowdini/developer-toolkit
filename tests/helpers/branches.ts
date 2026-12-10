@@ -3,12 +3,12 @@
 
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { SCRIPTS } from './bot.ts'
 import { REPO, type Routes, stubGitHub } from './github.ts'
+import { DEV_SCRIPTS } from './plugins.ts'
 import { gitIn, type ReleaseRepo, releaseRepo } from './release.ts'
 import type { RunResult, Sandbox } from './sandbox.ts'
 
-export const BRANCH_CLEANUP = join(SCRIPTS, 'branch-cleanup')
+export const BRANCH_CLEANUP = join(DEV_SCRIPTS, 'branch-cleanup')
 
 export interface PullRequest {
   number: number

@@ -21,7 +21,7 @@ jobs:
       - uses: ./actions/publish-release
         id: release
         with:
-          version-command: jq -r .version plugin/.claude-plugin/plugin.json
+          version-command: jq -r .version plugins/dtk-dev-tools/.claude-plugin/plugin.json
           title: solo-developer-toolkit {tag}
 
       # Other repositories call the actions as slowdini/solo-developer-toolkit/actions/NAME@v0.

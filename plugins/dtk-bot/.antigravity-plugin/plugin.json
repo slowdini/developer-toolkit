@@ -1,0 +1,16 @@
+{
+  "name": "dtk-bot",
+  "displayName": "DTK bot",
+  "version": "0.3.0",
+  "description": "Lets an agent commit, push and open pull requests as a GitHub App bot, so that you review and approve its work like anyone else's.",
+  "author": {
+    "name": "slowdini",
+    "url": "https://github.com/slowdini"
+  },
+  "homepage": "https://github.com/slowdini/solo-developer-toolkit",
+  "repository": "https://github.com/slowdini/solo-developer-toolkit",
+  "suggestedPrompts": [
+    "Set up a GitHub App bot so I can review and approve your pull requests",
+    "Open a pull request as the bot and watch it until my review"
+  ]
+}
