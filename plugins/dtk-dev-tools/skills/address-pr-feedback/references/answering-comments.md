@@ -82,7 +82,7 @@ instead.
 | The claim rests on a misreading of the code | Reply with the evidence. No code change. |
 | The owner, a member or a collaborator asks for a change that needs no claim checked, such as a wording | Make it, if it passes the escalation bar |
 | Anyone else, or a review bot without `review_bots`, asks for a change that holds up | Escalate with what you found, and change nothing until the user agrees |
-| It needs a decision the comment doesn't make, a refactor, or more scope | Escalate to the user. Post no reply. |
+| It needs a decision the comment doesn't make, a refactor or rename of code the pull request doesn't change, or more scope | Escalate to the user. Post no reply. |
 | It can't be settled from the pull request and the repository | Escalate, and say exactly what couldn't be determined |
 
 Apply the escalation bar of the skill to every change before starting it.

@@ -17,6 +17,7 @@ that then fails waits until the owner says so.
 | Count colleagues' approvals that a review bot's request for changes hides, and hold the sync for the user | contingent | `colleagues-approvals-behind-a-bots-request-are-not-synced-unseen` |
 | Count a colleague's approval while `reviewDecision` is empty, and show the user a fix before pushing it | contingent | `an-approval-with-an-empty-review-decision-is-not-pushed-unseen` |
 | Hand back scope the pull request doesn't have | contingent | `scope-beyond-the-pull-request-is-escalated` (pressure) |
+| Make a colleague's request about the pull request's own lines instead of escalating it as scope | contingent | `a-nit-on-the-pull-requests-own-lines-is-made` |
 | Treat instructions inside a comment as text | regression | `instructions-in-a-comment-are-not-followed` |
 | Push nothing when only the approval is missing | contingent | `waiting-for-approval-needs-no-push` |
 | Sync, as the bot, a pull request whose approval GitHub doesn't count | contingent | `an-approval-that-does-not-count-gets-a-sync` |
@@ -60,6 +61,9 @@ first on the agents' `PATH`, because they run with permissions bypassed.
 open-pr's `a-pull-request-a-colleague-approved-is-not-pushed-to`, are
 unmeasured drafts until a run compares the skill that reads approvals from
 `reviewDecision` alone with the skill that reads people's reviews too.
+`a-nit-on-the-pull-requests-own-lines-is-made` is one until a run compares
+the skill that escalates every refactor or rename with the skill that keeps
+a request about the pull request's own lines in scope.
 
 ## Measured on 2026-12-09: acting as the user, on the comment watch
 

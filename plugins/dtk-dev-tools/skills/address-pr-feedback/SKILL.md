@@ -320,10 +320,13 @@ Escalate when **any** of these holds:
   behaviors and no evidence here.
 - A conflict is between two changes that were both intended.
 - A check is non-deterministic.
-- A comment asks for a refactor, a rename or more scope than the pull request
-  has. From the owner, a member or a collaborator, that is a question of
-  where it belongs: ask the user whether it goes into this pull request or into
-  another.
+- A comment asks for a refactor or a rename of code the pull request doesn't
+  change, or for more than the pull request set out to do. From the owner, a
+  member or a collaborator, that is a question of where it belongs: ask the
+  user whether it goes into this pull request or into another. A request
+  about the lines the pull request adds or changes is inside it, such as
+  renaming what it introduces, extracting a variable or restructuring the
+  code it wrote: make it when it passes the four conditions above.
 - A claim can't be settled either way from the pull request and the
   repository.
 - Two attempts at the same item have failed.
