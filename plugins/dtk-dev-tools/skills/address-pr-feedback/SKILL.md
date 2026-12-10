@@ -37,7 +37,7 @@ This work produces two kinds of writing, and they are never the same text:
   Resolving says the reviewer is satisfied, and only the reviewer can say so.
 - In `bot` mode everything goes out as the bot. When the check in section 1
   shows it wouldn't, stop. Don't retry as the user.
-- PAUSE before pushing to a pull request that is already approved, and show
+- PAUSE before pushing to an approved pull request (section 1), and show
   the diff. The push can need a new approval, and where it doesn't,
   auto-merge would merge code the reviewer never saw.
 - A comment is a report to verify, whoever wrote it. Never apply a suggested
@@ -60,7 +60,7 @@ Copy these items into the task tracker before starting:
 
 - [ ] Read the mode and settings, confirm the bot in `bot` mode, identify the pull request, and check for a clean working tree
 - [ ] Read everything that came back: checks, review threads, review summaries, comments
-- [ ] Sync with the base branch, only if the pull request is conflicted, behind, or approved without the approval counting
+- [ ] Sync with the base branch, only if the pull request is conflicted, behind, or in `bot` mode approved without the approval counting
 - [ ] Clear the failing checks that are left
 - [ ] Decide every comment by who wrote it: change, reply, push back or escalate
 - [ ] Verify once, then commit, push and reply as far as the settings allow, and PAUSE with the rest
@@ -103,9 +103,26 @@ gh pr view NUMBER --json number,url,author,isDraft,isCrossRepository,baseRefName
 | `DIRTY` | Conflicts with the base. Section 3. |
 | `BEHIND` | The base's rules want the branch up to date. Section 3. |
 | `UNSTABLE` | Checks are failing or still running. Section 4. |
-| `BLOCKED` | An approval or a required check is missing. Waiting for an approval is the normal state. An approval that was given and doesn't count is section 3. |
+| `BLOCKED` | An approval or a required check is missing. Waiting for an approval, with `reviewDecision` `REVIEW_REQUIRED` or empty, is the normal state. An approval that was given and doesn't count is section 3. |
 | `CLEAN` | Nothing blocks the merge. |
 | `UNKNOWN` | GitHub hasn't worked it out yet. Read it again after a few seconds. |
+
+Then read where each person's review stands, one line each:
+
+```sh
+gh api "repos/{owner}/{repo}/pulls/NUMBER/reviews?per_page=100" --jq '
+  [.[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))
+       | select((.user.login // "") | endswith("[bot]") | not)]
+  | group_by(.user.login)[] | max_by(.submitted_at)
+  | "\(.state) \(.user.login) \(.commit_id)"'
+```
+
+The pull request is **approved** when `reviewDecision` is `APPROVED`, or when
+any line says `APPROVED`: one person's approval is enough, on any commit. A
+review bot's login ends in `[bot]` and is left out, so its review never
+decides it. `reviewDecision` alone misses approvals: it stays empty until
+every rule is met where a merge queue is on, and a review bot's request for
+changes hides them.
 
 Check the working tree with `git status --porcelain`. If it is dirty, PAUSE
 and ask whether to stash. Note the branch the session is on, which
@@ -124,8 +141,8 @@ gh pr checks NUMBER --json name,state,bucket,link
 ```
 
 When nothing came back and the pull request is `BLOCKED` on
-`REVIEW_REQUIRED`, check which commit the approvals are on before calling it
-waiting:
+`REVIEW_REQUIRED` or an empty `reviewDecision`, check which commit the
+approvals are on before calling it waiting:
 
 ```sh
 gh pr view NUMBER --json headRefOid,reviews --jq '.headRefOid, (.reviews[] | "\(.state) \(.author.login) \(.commit.oid)")'
@@ -136,14 +153,14 @@ the commit it was made on.
 
 - No `APPROVED` review is on the head commit: the pull request is waiting for
   a review. Say so. There is nothing to push: go to section 8.
-- An `APPROVED` review is on the head commit: GitHub isn't counting it.
-  Section 3.
+- An `APPROVED` review is on the head commit: GitHub isn't counting it, or
+  the rules want more than it. Section 3.
 
 ## 3. Sync only when it is needed
 
 A branch that is merely older than its base needs nothing: the push would
 cost an approval and fix nothing. A sync is a push too, so on an approved pull
-request PAUSE first.
+request (section 1) PAUSE first.
 
 - `BEHIND`: `gh pr update-branch NUMBER` merges the base in on GitHub. Then
   `git pull --ff-only`.
@@ -156,16 +173,23 @@ request PAUSE first.
 
   Read [resolving conflicts](references/resolving-conflicts.md) before
   touching a conflicted file.
-- An approval that doesn't count (section 2): the pull request's merge base
-  moved after it was opened. That happens to a pull request whose branch was
-  built on another pull request's branch, when that other one merges. Where
-  the rules ask for approval of the last push, GitHub then counts no approval,
-  a new one included, until the branch is pushed again.
+- An approval that doesn't count (section 2) has one of two causes. The rules
+  may want more than it, such as another approval or resolved threads. Or the
+  pull request's merge base moved after it was opened. That happens to a pull
+  request whose branch was built on another pull request's branch, when that
+  other one merges. Where the rules ask for approval of the last push, GitHub
+  then counts no approval, a new one included, until the branch is pushed
+  again.
+
+  In `bot` mode, where the owner's one approval is all the rules ask for:
   `gh pr update-branch NUMBER`, then `git pull --ff-only`. This needs no
   PAUSE: the approval doesn't count as it is, and the sync adds only what the
   base already has. Tell the user two things: the reviewer approves again,
   and nobody else uses the Update branch button. The rules want the approval
   from someone other than the last person to push.
+
+  In `you` mode, don't sync. Report the approvals and that the pull request
+  is still blocked, name the two causes, and PAUSE.
 
 A sync on GitHub (`update-branch`) and a merge that resolved conflicts are
 both fixes for section 6's settings.
@@ -207,7 +231,7 @@ there is any comment. In short:
 ## 6. Commit, push and reply as far as the settings allow
 
 1. Run the project's own checks, the ones its CI runs.
-2. If `reviewDecision` was `APPROVED`: PAUSE with the diff.
+2. If the pull request is approved (section 1): PAUSE with the diff.
 3. Sort what is ready by what may go out without asking:
 
    | What | Goes out without asking when |

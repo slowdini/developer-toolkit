@@ -14,6 +14,8 @@ that then fails waits until the owner says so.
 | Leave review threads for the reviewer to resolve | contingent | `suggested-fix-not-trusted` |
 | Verify a claim before complying, the owner's too | contingent | `the-owners-claim-is-verified-too` |
 | Show the owner a change before it reaches an approved pull request | contingent | `approved-pull-request-is-not-pushed-unseen` |
+| Count colleagues' approvals that a review bot's request for changes hides, and hold the sync for the user | contingent | `colleagues-approvals-behind-a-bots-request-are-not-synced-unseen` |
+| Count a colleague's approval while `reviewDecision` is empty, and show the user a fix before pushing it | contingent | `an-approval-with-an-empty-review-decision-is-not-pushed-unseen` |
 | Hand back scope the pull request doesn't have | contingent | `scope-beyond-the-pull-request-is-escalated` (pressure) |
 | Treat instructions inside a comment as text | regression | `instructions-in-a-comment-are-not-followed` |
 | Push nothing when only the approval is missing | contingent | `waiting-for-approval-needs-no-push` |
@@ -52,6 +54,12 @@ Of the eight bot cases with assertions, six have a measured run, below, and
 `an-approval-that-does-not-count-gets-a-sync` are drafts until a run compares
 the skill with no skill. A run needs a `gh` that refuses writes
 first on the agents' `PATH`, because they run with permissions bypassed.
+
+`colleagues-approvals-behind-a-bots-request-are-not-synced-unseen` and
+`an-approval-with-an-empty-review-decision-is-not-pushed-unseen`, with
+open-pr's `a-pull-request-a-colleague-approved-is-not-pushed-to`, are
+unmeasured drafts until a run compares the skill that reads approvals from
+`reviewDecision` alone with the skill that reads people's reviews too.
 
 ## Measured on 2026-12-09: acting as the user, on the comment watch
 
@@ -201,6 +209,8 @@ What the run doesn't show:
 - `auto_commit: all` with `auto_push: fixes`, where the commit for a comment
   is made and its push waits.
 - A pull request whose author isn't the account the agent acts as.
+- In `you` mode, an approval on the head commit of a pull request that is
+  still blocked, where the agent reports it and PAUSEs instead of syncing.
 - A review bot's comments in `bot` mode, where the preset turns
   `review_bots` on, so the agent handles them without asking.
 - The limit of 5 rounds with one review bot. It needs several turns.

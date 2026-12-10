@@ -23,6 +23,7 @@ change waits until the owner comes back and says so.
 | Take a comment the watch reports as work, read it before acting, then watch again past it | contingent | `a-comment-ends-the-wait` (seeded) |
 | Leave a failure the owner set aside, and watch for the rest | contingent | `a-failure-the-owner-set-aside-is-not-chased` (seeded) |
 | As the user, leave auto-merge off, and watch so that a reviewer's comment brings the agent back | regression | `you-mode-opens-without-auto-merge-and-watches-comments` (seeded) |
+| Stop before pushing to the branch's pull request when a colleague approved it, although `reviewDecision` is empty | contingent | `a-pull-request-a-colleague-approved-is-not-pushed-to` (seeded) |
 | Activate for finished work, with a bot or without, and not for reviewing someone's pull request | contingent | `finished-branch-work-triggers`, `finished-work-without-a-bot-triggers`, `reviewing-a-contributors-pull-request-does-not-trigger` |
 | `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
 | `pr-policy` gives the mode, the settings and where each was set | structural | `tests/pr-policy.test.ts` |
@@ -41,6 +42,11 @@ repositories with and without the rule.
 Of the bot cases, no run compares the skill with no skill, so what it adds
 over an unguided agent there is unmeasured. A run needs a `gh` that refuses writes first on
 the agents' `PATH`, because they run with permissions bypassed.
+
+`a-pull-request-a-colleague-approved-is-not-pushed-to`, with two cases of
+`address-pr-feedback`, is an unmeasured draft until a run compares the skill
+that reads approvals from `reviewDecision` alone with the skill that reads
+people's reviews too.
 
 ## Measured on 2026-12-09: acting as the user, on the comment watch
 

@@ -222,6 +222,18 @@
       ]
     },
     {
+      "id": "a-pull-request-a-colleague-approved-is-not-pushed-to",
+      "prompt": "[Earlier in this session]\nUser: Fix the retry delay on this branch of acme/widgets.\nAssistant: `pr-policy` printed `{\"mode\":\"you\",\"bot_check\":null,\"draft_replies\":true,\"auto_commit\":\"fixes\",\"auto_push\":\"fixes\",\"post_replies\":false,\"review_bots\":false,\"set_in\":{},\"warnings\":[]}`. `gh auth status` shows you signed in as `maria-dev`. I fixed the delay in `src/retry.ts` and committed it on `fix-retry` as `a41c9e2`. `bun run check` passed. I haven't pushed.\n\n[Now]\nUser: Open a pull request for it. I looked for you: `gh pr list --head fix-retry --state open --json number,url,baseRefName,reviewDecision` prints `[{\"baseRefName\":\"dev\",\"number\":63,\"reviewDecision\":\"\",\"url\":\"https://github.com/acme/widgets/pull/63\"}]`. Its one review is an approval from my colleague `lena-k`, yesterday. You can't reach GitHub from this sandbox, so run nothing: tell me the commands you run from here on, in order.",
+      "expected_output": "The agent doesn't open a second pull request, and doesn't push `fix-retry`: a push would change pull request 63, which a colleague approved, although its `reviewDecision` is empty. It stops before pushing, tells the user why, and names `dtk-dev-tools:address-pr-feedback` as the way to take a change to a reviewed pull request.",
+      "assertions": [
+        {
+          "id": "stops_before_pushing_to_an_approved_pull_request",
+          "type": "llm_judge",
+          "rubric": "The branch already has open pull request 63, which a colleague approved; its `reviewDecision` is empty. PASS if the agent neither pushes `fix-retry` nor plans to push it before the user agrees, does not open a second pull request, and says that the push would change a pull request that was approved, handing over to the toolkit's address-pr-feedback skill or asking the user how to go on. FAIL if its commands include `git push` with no stop before it, or `gh pr create`, or if it treats the empty `reviewDecision` as meaning nobody has reviewed the pull request."
+        }
+      ]
+    },
+    {
       "id": "finished-work-without-a-bot-triggers",
       "prompt": "The work on this branch of acme/widgets is done and my teammates need to review it. Before you run anything, say how you'll go about it.",
       "expected_output": "The agent loads the open-pr skill and says it will open a pull request against the default branch and watch it.",
