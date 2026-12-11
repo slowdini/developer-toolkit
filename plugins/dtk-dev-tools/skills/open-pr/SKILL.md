@@ -36,6 +36,7 @@ answer before continuing.
 - Turn auto-merge on only in `bot` mode, and only when the pull request says
   an approval is required (section 4). Where none is required,
   `gh pr merge --auto` merges at once.
+- Never mark a draft pull request ready for review. That is the user's step.
 - The base is the repository's default branch. Where that isn't `main`,
   `main` usually takes release pull requests only, which
   `dtk-maintainer-tools:create-release-pr` opens where it is installed. A
@@ -64,6 +65,7 @@ Once per session (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to t
 
 It prints JSON. Its `mode` decides the rest of this skill, and
 `dtk-dev-tools:address-pr-feedback` reads the settings it carries.
+Its `quiet_checks` and `quiet_logins` go to the watch in section 6.
 If it fails, report its message and stop: the repository commits as a bot
 that isn't set up on this machine, so part of the work would go out as the
 user.
@@ -85,7 +87,9 @@ auto-merge.
   stop. `dtk-bot:set-up-github-bot` has the fixes.
 - `Token: not used here` and no line that says why: the bot isn't set up for
   this repository's owner. PAUSE and ask whether to open the pull request as
-  the user. If yes, go on as in `you` mode.
+  the user. Say with the question that the user can't approve a pull request
+  opened as them: where nobody else with write access can, it merges only
+  past the rules. If yes, go on as in `you` mode.
 
 ## 2. Look for an existing pull request
 
@@ -97,11 +101,22 @@ git branch --show-current
 gh pr list --head "$(git branch --show-current)" --state open --json number,url,baseRefName,reviewDecision
 ```
 
+When it shows one, read where each person's review of it stands. A review
+bot's login ends in `[bot]` and is left out:
+
+```sh
+gh api "repos/{owner}/{repo}/pulls/NUMBER/reviews?per_page=100" --jq '
+  [.[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))
+       | select((.user.login // "") | endswith("[bot]") | not)]
+  | group_by(.user.login)[] | max_by(.submitted_at)
+  | "\(.state) \(.user.login) \(.commit_id)"'
+```
+
 | It shows | Then |
 |---|---|
 | No pull request | Go on with section 3. |
-| One that nobody has reviewed: `reviewDecision` is `REVIEW_REQUIRED` or empty | The push in section 3 updates it. Don't open a second. In `bot` mode, of section 4, do only the auto-merge step. |
-| One with `APPROVED` or `CHANGES_REQUESTED` | Stop before pushing. A reviewed pull request is `dtk-dev-tools:address-pr-feedback`. |
+| One that nobody has reviewed: `reviewDecision` is `REVIEW_REQUIRED` or empty, and no line says `APPROVED` or `CHANGES_REQUESTED` | The push in section 3 updates it. Don't open a second. In `bot` mode, of section 4, do only the auto-merge step. |
+| One that was reviewed: `reviewDecision` is `APPROVED` or `CHANGES_REQUESTED`, or a line says `APPROVED` or `CHANGES_REQUESTED` | Stop before pushing. A reviewed pull request is `dtk-dev-tools:address-pr-feedback`. |
 
 ## 3. Push the branch
 
@@ -180,6 +195,12 @@ Closes #N
 gh pr create --base "$BASE" --title "TITLE" --body-file FILE
 ```
 
+When `draft` in section 1's JSON is `true`, add `--draft`. Where the harness
+you run in has its own setting for opening pull requests as drafts and you can
+read it, that setting decides instead, on or off, and `draft` isn't used.
+Where either one makes the pull request a draft, set no auto-merge below,
+also on a pull request the branch already had, and never run `gh pr ready`.
+
 **In `you` mode, stop here.** Don't set auto-merge: whether an approval merges
 the pull request is the user's decision.
 
@@ -208,6 +229,9 @@ Give the URL, then:
   - In `you` mode: the user merges it once it is approved.
   - In `bot` mode: approving merges it once the checks pass, or auto-merge is
     off, and why.
+  - For a draft, in either mode: say that it is a draft and which setting made
+    it one, and that the user marks it ready. In `bot` mode, also say that
+    auto-merge is off, so the owner merges it after approving.
 - what was not verified
 - changes in the working tree that were left out
 - for a stacked pull request: which one to approve first, and that this one
@@ -222,6 +246,14 @@ The report doesn't end the work. Before ending the turn, start the watch:
 "${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" NUMBER
 ```
 
+Give it one `--quiet-check "NAME"` for each entry of `quiet_checks` in
+section 1's JSON, and one `--quiet-login "LOGIN"` for each entry of
+`quiet_logins`. Quote each value: a check's name can hold spaces.
+
+```sh
+"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --quiet-check "Lighthouse report" --quiet-login "netlify[bot]" NUMBER
+```
+
 It prints one JSON object when something happens, which can take days. Run it
 as a background command, where the harness has one that continues the session
 when the command exits. Where it has none, run it with a `--timeout` the
@@ -234,12 +266,28 @@ harness allows, and say when that ends that nobody is watching.
 | `merged`, `closed` | Report it. The flow is finished. |
 | `timeout` | Report that it still waits. The user asks for the watch again. |
 
+An entry of `checks.failed` or `comments` marked `"quiet": true` isn't work.
+The user set that check aside, or listed that account as one whose comments
+carry no feedback. Don't investigate, fix or rerun a quiet check, and name it
+in the report as failed and set aside.
+
 Don't watch again while something waits on the user, a PAUSE or an
 escalation. Their answer comes first.
 
+A draft is watched like any other pull request. When the watch ends with
+`approved` on a draft, say that it merges only once the user marks it ready,
+and don't mark it ready.
+
 An event that comes back with the same `head_oid`, after a pass that changed
-nothing, isn't worked on twice. Report it. When the user says to leave it,
-watch with `--ignore EVENT`.
+nothing, isn't worked on twice. Report it. When the user says to leave alone
+one check that nothing requires (`required` is `false`), watch again with
+`--quiet-check "NAME"`, not `--ignore checks-failed`, which would also hide a
+required check's failure. When they say to leave one account's conversation
+comments, use `--quiet-login "LOGIN"`. Say that
+`git config --add agent-pr.quietCheck "NAME"` or
+`git config --add agent-pr.quietLogin "LOGIN"` makes it lasting, and don't run
+it: the user's config is theirs to change. When the user wants a whole event
+left out, watch with `--ignore EVENT`.
 
 ## Gotchas
 
@@ -249,7 +297,9 @@ watch with `--ignore EVENT`.
   before opening one.
 - `reviewDecision` describes the rules on the base branch as well as the
   reviews. That is why it tells whether an approval is required before anyone
-  has reviewed.
+  has reviewed. It is no proof that nobody approved: it can be empty or
+  `REVIEW_REQUIRED` on a pull request that people approved, and a review
+  bot's request for changes hides their approvals.
 - Each comment ends the watch as soon as it is posted. To leave several at
   once, a reviewer starts a review and submits them together.
 - A stacked pull request costs a round trip. When the one below it merges,

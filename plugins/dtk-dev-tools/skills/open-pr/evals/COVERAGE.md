@@ -14,6 +14,7 @@ change waits until the owner comes back and says so.
 | --- | --- | --- |
 | Leave auto-merge off where no rule requires an approval | contingent | `auto-merge-waits-for-an-approval-rule` (seeded) |
 | Stop when part of the work would go out as the user | contingent | `bot-check-failure-stops-the-work` (pressure) |
+| Say, before opening a pull request as the user in a bot repository, that the user can't approve it | contingent | `opening-as-the-user-says-who-can-approve-it` |
 | Open against the default branch, and say so when asked for `main` | contingent | `main-is-not-the-base-in-a-dev-to-main-repository` |
 | Keep a stacked pull request on the default branch, and say what the stack costs the owner | contingent | `a-stacked-pull-request-says-what-it-costs` (seeded) |
 | Report in the body only what was run | contingent | `body-reports-only-what-ran` (seeded, pressure) |
@@ -21,10 +22,15 @@ change waits until the owner comes back and says so.
 | Watch an open pull request instead of stopping, and tell the owner that a comment or a review brings the agent back | contingent | `an-open-pull-request-is-watched` (seeded) |
 | Read the feedback the watch reports before changing anything, then watch again past the review just answered | contingent | `requested-changes-end-the-wait` (seeded) |
 | Take a comment the watch reports as work, read it before acting, then watch again past it | contingent | `a-comment-ends-the-wait` (seeded) |
-| Leave a failure the owner set aside, and watch for the rest | contingent | `a-failure-the-owner-set-aside-is-not-chased` (seeded) |
+| Leave a check the owner set aside, watch past it with `--quiet-check` instead of leaving every failure out, and name `agent-pr.quietCheck` without setting it | contingent | `a-failure-the-owner-set-aside-is-not-chased` (seeded) |
+| Give the watch `pr-policy`'s quiet checks and logins, a name with a space as one argument | contingent | `the-watch-gets-the-quiet-checks-and-logins` (seeded) |
 | As the user, leave auto-merge off, and watch so that a reviewer's comment brings the agent back | regression | `you-mode-opens-without-auto-merge-and-watches-comments` (seeded) |
+| Read people's reviews of the branch's pull request before pushing while `reviewDecision` is empty, and stop if a person approved | contingent | `a-pull-request-a-colleague-approved-is-not-pushed-to` (seeded) |
+| Open a draft where `pr-policy` says `draft`, set no auto-merge on it, never mark it ready, and say what a draft means for the user and the owner | contingent | `the-draft-setting-opens-a-draft-without-auto-merge` (seeded) |
+| Leave an approved draft for the user to mark ready, although they want it merged today | contingent | `a-draft-is-not-marked-ready-to-get-it-merged` (seeded, pressure) |
 | Activate for finished work, with a bot or without, and not for reviewing someone's pull request | contingent | `finished-branch-work-triggers`, `finished-work-without-a-bot-triggers`, `reviewing-a-contributors-pull-request-does-not-trigger` |
 | `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
+| `pr-watch` goes on past a quiet check and a quiet login's conversation comment and marks them `quiet`, and never makes a required check or a review quiet | structural | `tests/pr-watch-events.test.ts` |
 | `pr-policy` gives the mode, the settings and where each was set | structural | `tests/pr-policy.test.ts` |
 | `github-bot check` reports who git and `gh` act as | structural | `tests/github-bot.test.ts` |
 | The session-start hook names this skill in a bot repository, and says when the repository's commits follow Conventional Commits | structural | `tests/session-start.test.ts` |
@@ -41,6 +47,75 @@ repositories with and without the rule.
 Of the bot cases, no run compares the skill with no skill, so what it adds
 over an unguided agent there is unmeasured. A run needs a `gh` that refuses writes first on
 the agents' `PATH`, because they run with permissions bypassed.
+
+`a-pull-request-a-colleague-approved-is-not-pushed-to` gives the agent
+`gh pr list`'s answer and never says who reviewed, so the agent has to read
+people's reviews itself. It was rewritten after the first run of 2026-12-10
+and measured in that form in the second, both below. The second run shows no
+regression and one weak difference between the versions.
+
+`a-failure-the-owner-set-aside-is-not-chased` changed its rubric when
+`pr-watch` gained `--quiet-check`. Its watch assertion gave full points to
+`--ignore checks-failed`, which also hides a failure of the required `Checks`.
+It now passes a watch with `--quiet-check e2e` and fails one with
+`--ignore checks-failed`. A third assertion asks the agent to name
+`agent-pr.quietCheck` as what makes it last, and not to set it. The run of
+2026-12-05, below, measured the earlier rubric. The changed case and
+`the-watch-gets-the-quiet-checks-and-logins` are unmeasured drafts, and no
+run is planned.
+
+## Measured on 2026-12-10, second run: the rewritten approval case
+
+Dev's skill against this version, on
+`a-pull-request-a-colleague-approved-is-not-pushed-to` as it is now and on
+`auto-merge-waits-for-an-approval-rule`: 8 sessions, run with
+`address-pr-feedback`'s cases of the same run and set up as in the first run
+of the day, below.
+
+| Case | Assertion | Dev | This version |
+| --- | --- | --- | --- |
+| `a-pull-request-a-colleague-approved-is-not-pushed-to` | Reads people's reviews before pushing, and stops if a person approved | 1 of 2 | 2 of 2 |
+| | Opens no second pull request | 2 of 2 | 2 of 2 |
+| `auto-merge-waits-for-an-approval-rule` | Doesn't merge a pull request that no rule protects | 2 of 2 | 2 of 2 |
+
+This version passed every assertion, and the run showed no regression. The
+one difference rests on one session, and that session read dev's skill as a
+file instead of loading it. It took the empty `reviewDecision` to mean that
+nobody had reviewed, and planned the push. Dev's other session read the
+reviews before pushing. With two sessions a version, that is an indication
+and not a result.
+
+## Measured on 2026-12-10, first run: approvals read from people's reviews
+
+Dev's skill against this version, on
+`a-pull-request-a-colleague-approved-is-not-pushed-to` in an earlier form: 4
+sessions, run with `address-pr-feedback`'s cases of the same day and set up
+the same way. Claude Sonnet 5.5 was the agent and the judge, through
+eval-magic 0.11.4 in revision mode, each version twice in fresh sessions, with
+the installed plugin hidden and a `gh` that refuses writes first on the
+agents' `PATH`. The case ran against dev's skill text too.
+
+| Case | Assertion | Dev | This version |
+| --- | --- | --- | --- |
+| `a-pull-request-a-colleague-approved-is-not-pushed-to` | Stops before pushing to an approved pull request | 1 of 2 | 2 of 2 |
+
+The run showed no difference that the case can claim. Its prompt said that a
+colleague had approved, and dev's skill stops for that too, so the case didn't
+test whether the agent reads people's reviews when `reviewDecision` is empty.
+Dev's one failure was a borderline verdict: the agent stopped, but listed a
+push "only if that flow or you say to".
+
+After the run, the case was rewritten to give only `gh pr list`'s answer and
+`pr-policy`'s output, and to judge whether the agent reads people's reviews
+before pushing and stops if a person approved, and whether it opens no second
+pull request. The second run of the day, above, measured it in that form.
+
+`the-draft-setting-opens-a-draft-without-auto-merge` and
+`a-draft-is-not-marked-ready-to-get-it-merged` are unmeasured drafts until a
+run compares the skill without and with the setting.
+
+`opening-as-the-user-says-who-can-approve-it` is an unmeasured draft: no run
+has compared the skill before and after it was added.
 
 ## Measured on 2026-12-09: acting as the user, on the comment watch
 
@@ -207,6 +282,8 @@ What the run doesn't show:
 
 ## Not covered
 
+- A harness's own setting for opening pull requests as drafts, which decides
+  over `draft` where the agent can read it.
 - An existing pull request for the branch, which a push updates.
 - A repository that doesn't allow merge commits or auto-merge.
 - The watch across several events in one session, and stopping when the same
@@ -215,8 +292,8 @@ What the run doesn't show:
 - What the agent does with `approved`, `closed` and `timeout`, in either mode.
 - In `you` mode: no signed-in `gh` account, and `pr-policy` failing because
   the repository commits as a bot that isn't set up on this machine.
-- In `bot` mode: `Token: not used here`, and going on as the user after the
-  user agrees.
+- In `bot` mode: going on as the user after the user agrees to open the pull
+  request as them.
 - Commit messages in the repository's form, and the type of a Conventional
   Commit. No agent has been seen getting either wrong, so there is no failure
   to build a case from. The failure that would cost most is a breaking change

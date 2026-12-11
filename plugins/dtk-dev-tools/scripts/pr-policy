@@ -16,9 +16,20 @@
 #   auto_push      which commits to push without asking, the same way. It never goes
 #                  further than auto_commit.
 #   post_replies   whether to post the replies without showing them first
-#   review_bots    whether a review bot's comments may be acted on without asking,
-#                  until the bot approves or stops commenting
-#   set_in         for each setting git's config gives, where it is set
+#   review_bots    whether a review bot's findings may be acted on without asking
+#                  first, like the owner's
+#   review_bots_unasked
+#                  whether the commit, the push and the reply for a review bot's
+#                  comment go out without asking, whatever auto_commit, auto_push
+#                  and post_replies say, until the bot approves or stops commenting
+#   draft          whether open-pr opens a pull request as a draft, which the user
+#                  then marks ready
+#   quiet_checks   the names of the checks that pr-watch reports without ending the
+#                  watch for them, unless a check is required
+#   quiet_logins   the logins whose conversation comments pr-watch reports without
+#                  ending the watch for them
+#   set_in         for each setting git's config gives, where it is set. A setting
+#                  that is set in more than one file names each, separated by ", ".
 #   warnings       a line for each setting it couldn't use
 #
 # The settings are git config keys, so they can be set for one repository, for every
@@ -28,7 +39,16 @@
 #   agent-pr.autoCommit    never|fixes|all   you: fixes   bot: all
 #   agent-pr.autoPush      never|fixes|all   you: fixes   bot: all
 #   agent-pr.postReplies   true or false     you: false   bot: true
-#   agent-pr.reviewBots    true or false     you: false   bot: true
+#   agent-pr.reviewBots    never|trust|all   you: never   bot: all
+#   agent-pr.draft         true or false     you: false   bot: false
+#   agent-pr.quietCheck    a check's name    you: none    bot: none
+#   agent-pr.quietLogin    a GitHub login    you: none    bot: none
+#
+# agent-pr.reviewBots also takes true and false, which mean all and never.
+#
+# agent-pr.quietCheck and agent-pr.quietLogin can be set more than once, with
+# git config --add, and a repository's values add to the global ones. Every other
+# setting has one value, and a repository's wins.
 #
 # A repository that commits as a bot needs the bot set up on this machine. When it isn't,
 # part of the work would go out as you, so it stops with an error instead.
@@ -38,6 +58,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DTK_PROGRAM="pr-policy"
 # shellcheck source-path=SCRIPTDIR source=lib/common.sh
 . "$HERE/lib/common.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/login.sh
+. "$HERE/lib/login.sh"
 
 usage() {
   sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
@@ -105,6 +127,79 @@ level() {
   esac
 }
 
+# Sets value to never, trust or all for the key $1, or to $2 when it is unset or
+# unreadable. A value git reads as true is all, and one it reads as false is never.
+# $3 is the setting's name in the output.
+trust_level() {
+  value=$2
+  lookup "$1"
+  [ -n "$found" ] || return 0
+  local raw
+  raw=$(lower "${found#*	}")
+  case $raw in
+    never | trust | all)
+      value=$raw
+      record "$3"
+      return 0
+      ;;
+  esac
+  if raw=$(git config --type=bool --get "agent-pr.$1" 2>/dev/null); then
+    case $raw in
+      true) value=all ;;
+      *) value=never ;;
+    esac
+    record "$3"
+  else
+    warn "agent-pr.$1 is \"${found#*	}\", which is none of never, trust, all, true and false. It stays $2."
+  fi
+}
+
+# Sets values to every value of the key $1, which can be set more than once, one to a
+# line. Git reads the global config before the repository's, so a repository's values
+# add to the global ones. Each value comes once, in git's order. $2 says what a value
+# is, check or login: one that isn't is left out with a warning. $3 is the setting's
+# name in the output, recorded with the files the values it keeps come from.
+list() {
+  values=""
+  local all line origin value origins=""
+  all=$(git config --show-origin --get-all "agent-pr.$1" 2>/dev/null) || all=""
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    origin=${line%%	*}
+    value=${line#*	}
+    case $2 in
+      check)
+        if [ -z "$value" ]; then
+          warn "agent-pr.$1 has an empty value, which names no check. It is left out."
+          continue
+        fi
+        ;;
+      login)
+        if ! is_login "$value"; then
+          warn "agent-pr.$1 is \"$value\", which isn't a GitHub login. It is left out."
+          continue
+        fi
+        ;;
+    esac
+    case "
+$values" in
+      *"
+$value
+"*) continue ;;
+    esac
+    values="$values$value
+"
+    case ", $origins, " in
+      *", $origin, "*) ;;
+      *) origins="${origins:+$origins, }$origin" ;;
+    esac
+  done <<EOF
+$all
+EOF
+  [ -z "$origins" ] || set_in="$set_in$3	$origins
+"
+}
+
 rank() {
   case $1 in
     never) echo 0 ;;
@@ -120,25 +215,47 @@ if commits_as_bot; then
     || die "this repository commits as $(git config user.name 2>/dev/null || echo a bot), but the bot isn't set up on this machine: $program is missing. Part of the work would go out as you. The set-up-github-bot skill sets the bot up."
   bot_check="\"$program\" check"
   # The bot flow: the owner approves the pull request, so nothing waits for them before.
-  defaults="true all all true true"
+  default_draft_replies=true
+  default_auto_commit=all
+  default_auto_push=all
+  default_post_replies=true
+  default_review_bots=all
+  default_draft=false
 else
   mode=you
   bot_check=""
-  defaults="true fixes fixes false false"
+  default_draft_replies=true
+  default_auto_commit=fixes
+  default_auto_push=fixes
+  default_post_replies=false
+  default_review_bots=never
+  default_draft=false
 fi
-# shellcheck disable=SC2086 # split into the five defaults on purpose
-set -- $defaults
 
-boolean draftReplies "$1" draft_replies
+boolean draftReplies "$default_draft_replies" draft_replies
 draft_replies=$value
-level autoCommit "$2" auto_commit
+level autoCommit "$default_auto_commit" auto_commit
 auto_commit=$value
-level autoPush "$3" auto_push
+level autoPush "$default_auto_push" auto_push
 auto_push=$value
-boolean postReplies "$4" post_replies
+boolean postReplies "$default_post_replies" post_replies
 post_replies=$value
-boolean reviewBots "$5" review_bots
-review_bots=$value
+trust_level reviewBots "$default_review_bots" review_bots
+review_bots=false
+review_bots_unasked=false
+case $value in
+  trust) review_bots=true ;;
+  all)
+    review_bots=true
+    review_bots_unasked=true
+    ;;
+esac
+boolean draft "$default_draft" draft
+draft=$value
+list quietCheck check quiet_checks
+quiet_checks=$values
+list quietLogin login quiet_logins
+quiet_logins=$values
 
 if [ "$(rank "$auto_push")" -gt "$(rank "$auto_commit")" ]; then
   warn "agent-pr.autoPush is $auto_push, but agent-pr.autoCommit is $auto_commit, and a push goes no further than the commits. It is $auto_commit."
@@ -153,6 +270,10 @@ jq -n \
   --arg auto_push "$auto_push" \
   --argjson post_replies "$post_replies" \
   --argjson review_bots "$review_bots" \
+  --argjson review_bots_unasked "$review_bots_unasked" \
+  --argjson draft "$draft" \
+  --arg quiet_checks "$quiet_checks" \
+  --arg quiet_logins "$quiet_logins" \
   --arg set_in "$set_in" \
   --arg warnings "$warnings" \
   '{
@@ -163,6 +284,10 @@ jq -n \
     auto_push: $auto_push,
     post_replies: $post_replies,
     review_bots: $review_bots,
+    review_bots_unasked: $review_bots_unasked,
+    draft: $draft,
+    quiet_checks: ($quiet_checks | split("\n") | map(select(. != ""))),
+    quiet_logins: ($quiet_logins | split("\n") | map(select(. != ""))),
     set_in: ($set_in | split("\n") | map(select(. != "") | split("\t") | {key: .[0], value: .[1]})
       | from_entries),
     warnings: ($warnings | split("\n") | map(select(. != "")))

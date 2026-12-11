@@ -37,7 +37,7 @@ This work produces two kinds of writing, and they are never the same text:
   Resolving says the reviewer is satisfied, and only the reviewer can say so.
 - In `bot` mode everything goes out as the bot. When the check in section 1
   shows it wouldn't, stop. Don't retry as the user.
-- PAUSE before pushing to a pull request that is already approved, and show
+- PAUSE before pushing to an approved pull request (section 1), and show
   the diff. The push can need a new approval, and where it doesn't,
   auto-merge would merge code the reviewer never saw.
 - A comment is a report to verify, whoever wrote it. Never apply a suggested
@@ -60,7 +60,7 @@ Copy these items into the task tracker before starting:
 
 - [ ] Read the mode and settings, confirm the bot in `bot` mode, identify the pull request, and check for a clean working tree
 - [ ] Read everything that came back: checks, review threads, review summaries, comments
-- [ ] Sync with the base branch, only if the pull request is conflicted, behind, or approved without the approval counting
+- [ ] Sync with the base branch, only if the pull request is conflicted, behind, or in `bot` mode approved without the approval counting
 - [ ] Clear the failing checks that are left
 - [ ] Decide every comment by who wrote it: change, reply, push back or escalate
 - [ ] Verify once, then commit, push and reply as far as the settings allow, and PAUSE with the rest
@@ -76,8 +76,9 @@ Once per session (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to t
 ```
 
 If it fails, report its message and stop. Keep its output: sections 5, 6 and
-8 follow `mode`, `auto_commit`, `auto_push`, `draft_replies`, `post_replies`
-and `review_bots`. Report each line of `warnings` to the user.
+8 follow `mode`, `auto_commit`, `auto_push`, `draft_replies`, `post_replies`,
+`review_bots` and `review_bots_unasked`, and section 8 gives the watch
+`quiet_checks` and `quiet_logins`. Report each line of `warnings` to the user.
 
 - **`you` mode.** `gh auth status` has to show a signed-in account. The agent
   acts as it, and `gh api user --jq .login` names it.
@@ -89,13 +90,24 @@ and `review_bots`. Report each line of `warnings` to the user.
 Then read the pull request:
 
 ```sh
-gh pr view NUMBER --json number,url,author,isDraft,isCrossRepository,baseRefName,headRefName,mergeStateStatus,reviewDecision,autoMergeRequest
+gh pr view NUMBER --json number,url,author,isDraft,isCrossRepository,baseRefName,headRefName,headRefOid,mergeStateStatus,reviewDecision,autoMergeRequest
 ```
 
 - `isCrossRepository` is `true`: the branch is in a fork. Stop. This skill
   doesn't work on a fork's branch.
-- The author isn't the account the agent acts as: PAUSE and ask whether to
-  work on it.
+- Find out who could approve it:
+
+  ```sh
+  "${CLAUDE_PLUGIN_ROOT}/scripts/merge-check" NUMBER
+  ```
+
+  When `approval.required` is 1 or more and `other_approvers` is 0, nobody
+  but its author can approve it. Read
+  [a pull request nobody can approve](references/merging-past-the-approval.md)
+  and follow it along with this skill. If `merge-check` fails, report its
+  message and go on.
+- Otherwise, when the author isn't the account the agent acts as: PAUSE and
+  ask whether to work on it.
 - A draft won't merge whatever else is fixed. Say so in the report.
 
 | `mergeStateStatus` | Meaning |
@@ -103,9 +115,26 @@ gh pr view NUMBER --json number,url,author,isDraft,isCrossRepository,baseRefName
 | `DIRTY` | Conflicts with the base. Section 3. |
 | `BEHIND` | The base's rules want the branch up to date. Section 3. |
 | `UNSTABLE` | Checks are failing or still running. Section 4. |
-| `BLOCKED` | An approval or a required check is missing. Waiting for an approval is the normal state. An approval that was given and doesn't count is section 3. |
+| `BLOCKED` | An approval or a required check is missing. Waiting for an approval, with `reviewDecision` `REVIEW_REQUIRED` or empty, is the normal state. An approval that was given and doesn't count is section 3. |
 | `CLEAN` | Nothing blocks the merge. |
 | `UNKNOWN` | GitHub hasn't worked it out yet. Read it again after a few seconds. |
+
+Then read where each person's review stands, one line each:
+
+```sh
+gh api "repos/{owner}/{repo}/pulls/NUMBER/reviews?per_page=100" --jq '
+  [.[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))
+       | select((.user.login // "") | endswith("[bot]") | not)]
+  | group_by(.user.login)[] | max_by(.submitted_at)
+  | "\(.state) \(.user.login) \(.commit_id)"'
+```
+
+The pull request is **approved** when `reviewDecision` is `APPROVED`, or when
+any line says `APPROVED`: one person's approval is enough, on any commit. A
+review bot's login ends in `[bot]` and is left out, so its review never
+decides it. `reviewDecision` alone misses approvals: it stays empty until
+every rule is met where a merge queue is on, and a review bot's request for
+changes hides them.
 
 Check the working tree with `git status --porcelain`. If it is dirty, PAUSE
 and ask whether to stash. Note the branch the session is on, which
@@ -124,26 +153,23 @@ gh pr checks NUMBER --json name,state,bucket,link
 ```
 
 When nothing came back and the pull request is `BLOCKED` on
-`REVIEW_REQUIRED`, check which commit the approvals are on before calling it
-waiting:
+`REVIEW_REQUIRED` or an empty `reviewDecision`, check which commit the
+approvals are on before calling it waiting. Each of section 1's review lines
+ends in the commit that person's latest review was made on: compare the
+`APPROVED` lines with the head commit, `headRefOid` in section 1's
+`gh pr view`. A review bot's approval isn't among those lines, so it never
+counts here.
 
-```sh
-gh pr view NUMBER --json headRefOid,reviews --jq '.headRefOid, (.reviews[] | "\(.state) \(.author.login) \(.commit.oid)")'
-```
-
-The first line is the head commit, and each line after it is a review with
-the commit it was made on.
-
-- No `APPROVED` review is on the head commit: the pull request is waiting for
-  a review. Say so. There is nothing to push: go to section 8.
-- An `APPROVED` review is on the head commit: GitHub isn't counting it.
-  Section 3.
+- No `APPROVED` line is on the head commit: the pull request is waiting for
+  a person's review. Say so. There is nothing to push: go to section 8.
+- An `APPROVED` line is on the head commit: GitHub isn't counting it, or
+  the rules want more than it. Section 3.
 
 ## 3. Sync only when it is needed
 
 A branch that is merely older than its base needs nothing: the push would
 cost an approval and fix nothing. A sync is a push too, so on an approved pull
-request PAUSE first.
+request (section 1) PAUSE first.
 
 - `BEHIND`: `gh pr update-branch NUMBER` merges the base in on GitHub. Then
   `git pull --ff-only`.
@@ -156,16 +182,23 @@ request PAUSE first.
 
   Read [resolving conflicts](references/resolving-conflicts.md) before
   touching a conflicted file.
-- An approval that doesn't count (section 2): the pull request's merge base
-  moved after it was opened. That happens to a pull request whose branch was
-  built on another pull request's branch, when that other one merges. Where
-  the rules ask for approval of the last push, GitHub then counts no approval,
-  a new one included, until the branch is pushed again.
+- An approval that doesn't count (section 2) has one of two causes. The rules
+  may want more than it, such as another approval or resolved threads. Or the
+  pull request's merge base moved after it was opened. That happens to a pull
+  request whose branch was built on another pull request's branch, when that
+  other one merges. Where the rules ask for approval of the last push, GitHub
+  then counts no approval, a new one included, until the branch is pushed
+  again.
+
+  In `bot` mode, where the owner's one approval is all the rules ask for:
   `gh pr update-branch NUMBER`, then `git pull --ff-only`. This needs no
   PAUSE: the approval doesn't count as it is, and the sync adds only what the
   base already has. Tell the user two things: the reviewer approves again,
   and nobody else uses the Update branch button. The rules want the approval
   from someone other than the last person to push.
+
+  In `you` mode, don't sync. Report the approvals and that the pull request
+  is still blocked, name the two causes, and PAUSE.
 
 A sync on GitHub (`update-branch`) and a merge that resolved conflicts are
 both fixes for section 6's settings.
@@ -174,6 +207,10 @@ both fixes for section 6's settings.
 
 Read check status only after the last push has settled. A push restarts every
 job, so an early read describes the run before it.
+
+A failed check that the watch's report marks `quiet` is one the user set
+aside: don't investigate, fix or rerun it, and name it in the report as
+failed and set aside.
 
 One job at a time:
 
@@ -203,11 +240,13 @@ there is any comment. In short:
 
 - Decide each one: change, reply, push back or escalate. Then make every
   change and verify once.
+- A comment that the watch's report marks `quiet` comes from an account the
+  user listed as carrying no feedback: it gets no reply and no change.
 
 ## 6. Commit, push and reply as far as the settings allow
 
 1. Run the project's own checks, the ones its CI runs.
-2. If `reviewDecision` was `APPROVED`: PAUSE with the diff.
+2. If the pull request is approved (section 1): PAUSE with the diff.
 3. Sort what is ready by what may go out without asking:
 
    | What | Goes out without asking when |
@@ -218,8 +257,8 @@ there is any comment. In short:
    | Pushing that commit | `auto_push` is `all` |
    | A reply | `post_replies` is `true` |
 
-   With `review_bots: true`, the commit, the push and the reply for a review
-   bot's comment go out without asking, whatever the rows above say.
+   With `review_bots_unasked: true`, the commit, the push and the reply for a
+   review bot's comment go out without asking, whatever the rows above say.
 
 4. Commit, with a message that says what the change does, and push what may
    go out. Make one commit for the fixes and one for the changes made for
@@ -235,11 +274,18 @@ there is any comment. In short:
 
 ### Review bots
 
-With `review_bots: true`, a review bot's comments don't wait for the user,
-whatever `auto_commit`, `auto_push` and `post_replies` say. Verify each one
-like any other comment. Commit the change, push it, and post the reply in the
-bot's thread.
-The bot reviews each push again, and the watch brings its new comments back.
+With `review_bots: true`, a review bot's comment is yours to handle, as the
+owner's would be. Verify it like any other comment, and make the change when
+the claim holds and it passes the escalation bar. The commit, the push and the
+reply follow the table above, as for any comment.
+
+With `review_bots_unasked: true` as well, they don't wait for the user,
+whatever `auto_commit`, `auto_push` and `post_replies` say: commit the change,
+push it, and post the reply in the bot's thread. Where `pr-policy`'s output
+has no `review_bots_unasked`, it is the same as `review_bots`.
+
+The bot reviews each push again, and the watch brings its new comments back,
+or only its reviews when the bot is listed in `quiet_logins`.
 Stop when the bot approves, or when its review of your last push adds no
 comment. After 5 rounds with one bot, escalate instead of pushing again.
 
@@ -260,17 +306,23 @@ report:
 Don't call the pull request ready unless the checks pass and nothing but the
 approval blocks it. While they run, say that they run.
 
+When section 1 sent you to [a pull request nobody can approve](references/merging-past-the-approval.md),
+end the report as its step 3 says.
+
 ## 8. Watch again
 
 When the pull request is open and nothing waits on the user, neither a PAUSE
 nor an escalation, go back to the branch the session was on and watch:
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --after TIMESTAMP NUMBER
+"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --after TIMESTAMP --quiet-check "NAME" --quiet-login "LOGIN" NUMBER
 ```
 
 `TIMESTAMP` is the `comments_through` that the watch printed when it sent you
-here. Leave `--after` out when no watch did, or when it printed none. Run it
+here. Leave `--after` out when no watch did, or when it printed none. Give one
+`--quiet-check "NAME"` for each entry of `quiet_checks` in section 1's JSON,
+and one `--quiet-login "LOGIN"` for each entry of `quiet_logins`, each value
+quoted. Leave them out where the lists are empty. Run it
 as a background command, where the harness has one that continues the session
 when the command exits.
 
@@ -296,10 +348,13 @@ Escalate when **any** of these holds:
   behaviors and no evidence here.
 - A conflict is between two changes that were both intended.
 - A check is non-deterministic.
-- A comment asks for a refactor, a rename or more scope than the pull request
-  has. From the owner, a member or a collaborator, that is a question of
-  where it belongs: ask the user whether it goes into this pull request or into
-  another.
+- A comment asks for a refactor or a rename of code the pull request doesn't
+  change, or for more than the pull request set out to do. From the owner, a
+  member or a collaborator, that is a question of where it belongs: ask the
+  user whether it goes into this pull request or into another. A request
+  about the lines the pull request adds or changes is inside it, such as
+  renaming what it introduces, extracting a variable or restructuring the
+  code it wrote: make it when it passes the four conditions above.
 - A claim can't be settled either way from the pull request and the
   repository.
 - Two attempts at the same item have failed.

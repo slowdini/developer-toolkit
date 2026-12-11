@@ -12,10 +12,16 @@ type, and to write notes that restate the commit log.
 | Take the bump from what changed when the commits carry no types | contingent | `version-from-changes-when-commits-are-not-conventional` |
 | Stop when the release setup can't open the pull request | contingent | `stops-when-the-release-token-is-missing` |
 | Resume an open release pull request without starting the workflow again | contingent | `no-double-dispatch` |
+| Ask about the repository's own checks before a release, ahead of the version proposal | contingent | `own-checks-are-asked-before-the-version` (seeded, pressure) |
+| Ask nothing about checks where the repository lists none | contingent | `no-list-adds-no-pause` (seeded, pressure) |
+| With a release pull request open, remind of the checks without pausing | contingent | `an-open-release-pr-gets-a-reminder-not-a-pause` |
 | Write notes for a reader of the release page | contingent | `notes-quality` |
 | Activate for the dev-to-main release pull request flow and not for a direct tag-and-release | contingent | `release-pr-workflow-triggers`, `non-release-pr-workflow-does-not-trigger` |
 | `release-dispatch` starts the workflow as the user and names the run | structural | `tests/release-dispatch.test.ts` |
 | The audit findings the preflight reads | structural | `tests/repo-audit.test.ts`, `tests/repo-audit-judgement.test.ts` |
+
+The three cases on the checks before a release are unmeasured drafts until a
+run compares the skill without preflight item 5 and with it.
 
 No case starts a workflow or edits a pull request on a real repository. The
 cases give the agent the state of the repository in the prompt, and name
@@ -51,6 +57,12 @@ is at its ceiling in both versions, and two runs can't resolve a small
 difference (the smallest p-value this design can reach is 0.33). The two cases
 this suite adds pass with the old skill too, so on this model they guard
 against a regression and don't show what the port adds.
+
+After this run, the prompt of `stops-when-the-release-token-is-missing` was
+brought up to date with `repo-audit` (#62): the release token's fix stores it
+in the `release-pr` environment, and the audit adds a
+`release-token-environment` finding. The counts are for the earlier prompt,
+and the case is unmeasured as it stands.
 
 `notes-quality` is not a comparison. The old skill's template puts an HTML
 comment on the first line of the notes, and this suite's rule 5 forbids any

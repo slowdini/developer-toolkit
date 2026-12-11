@@ -304,6 +304,127 @@ describe('default-branch', () => {
   })
 })
 
+describe('release-environment', () => {
+  const ENV = 'environments/release-pr'
+  const POLICIES = `${ENV}/deployment-branch-policies`
+
+  /** The baseline repository with no release-pr environment, which takes one being set up. */
+  function withoutEnvironment(): Routes {
+    const routes = baselineRepo()
+    delete routes[at(ENV)]
+    delete routes[at(`${POLICIES}?per_page=100`)]
+    delete routes[at(`${ENV}/secrets?per_page=100`)]
+    routes[on('PUT', ENV)] = { body: { name: 'release-pr' } }
+    routes[on('POST', POLICIES)] = { body: { id: 1, name: 'dev', type: 'branch' } }
+    return routes
+  }
+
+  const NAMED_BRANCHES = {
+    deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+  }
+
+  test('creates the environment and lets only the default branch deploy', async () => {
+    const result = await apply(withoutEnvironment(), ['release-environment'])
+
+    expect(result.code).toBe(0)
+    expect(writes().map((request) => `${request.method} ${request.path}`)).toEqual([
+      `PUT repos/${REPO}/${ENV}`,
+      `POST repos/${REPO}/${POLICIES}`,
+    ])
+    expect(sent(writes()[0])).toEqual(NAMED_BRANCHES)
+    expect(sent(writes()[1])).toEqual({ name: 'dev', type: 'branch' })
+    expect(result.stdout).toContain('Created')
+  })
+
+  test('limits an environment that every branch may deploy to', async () => {
+    const routes = withoutEnvironment()
+    routes[at(ENV)] = {
+      body: { name: 'release-pr', protection_rules: [], deployment_branch_policy: null },
+    }
+
+    const result = await apply(routes, ['release-environment'])
+
+    expect(result.code).toBe(0)
+    expect(writes().map((request) => `${request.method} ${request.path}`)).toEqual([
+      `PUT repos/${REPO}/${ENV}`,
+      `POST repos/${REPO}/${POLICIES}`,
+    ])
+    expect(sent(writes()[0])).toEqual(NAMED_BRANCHES)
+    expect(sent(writes()[1])).toEqual({ name: 'dev', type: 'branch' })
+    expect(result.stdout).toContain('named branches only')
+  })
+
+  test('stops every other branch and tag from deploying', async () => {
+    const routes = baselineRepo()
+    routes[at(`${POLICIES}?per_page=100`)] = {
+      body: {
+        total_count: 3,
+        branch_policies: [
+          { id: 1, name: 'dev', type: 'branch' },
+          { id: 2, name: 'main', type: 'branch' },
+          { id: 3, name: 'v*', type: 'tag' },
+        ],
+      },
+    }
+    routes[on('DELETE', `${POLICIES}/2`)] = { status: 204 }
+    routes[on('DELETE', `${POLICIES}/3`)] = { status: 204 }
+
+    const result = await apply(routes, ['release-environment'])
+
+    expect(result.code).toBe(0)
+    expect(writes().map((request) => `${request.method} ${request.path}`)).toEqual([
+      `DELETE repos/${REPO}/${POLICIES}/2`,
+      `DELETE repos/${REPO}/${POLICIES}/3`,
+    ])
+    expect(result.stdout).toContain('`main`')
+    expect(result.stdout).toContain('`v*`')
+  })
+
+  test('refuses to rewrite an environment with a wait timer or reviewers', async () => {
+    const routes = baselineRepo()
+    routes[at(ENV)] = {
+      body: {
+        deployment_branch_policy: null,
+        protection_rules: [{ id: 9, type: 'wait_timer', wait_timer: 10 }],
+      },
+    }
+
+    const result = await apply(routes, ['release-environment'])
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('Settings, Environments')
+    expect(writes()).toEqual([])
+  })
+
+  test('writes nothing when only the default branch may deploy', async () => {
+    const result = await apply(baselineRepo(), ['release-environment'])
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('already')
+    expect(writes()).toEqual([])
+  })
+
+  test('says why GitHub refused the environment on a private repository', async () => {
+    const routes = withRepo({ private: true }, withoutEnvironment())
+    routes[on('PUT', ENV)] = { status: 422 }
+
+    const result = await apply(routes, ['release-environment'])
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('paid plan')
+  })
+
+  test('refuses when it cannot read the environment', async () => {
+    const routes = baselineRepo()
+    routes[at(ENV)] = { status: 500 }
+
+    const result = await apply(routes, ['release-environment'])
+
+    expect(result.code).toBe(1)
+    expect(writes()).toEqual([])
+  })
+})
+
 describe('every piece', () => {
   test('acts as the user rather than the bot', async () => {
     const routes = withRepo({ allow_auto_merge: false })
@@ -336,7 +457,12 @@ describe('every piece', () => {
       body: rulesFor(baselineRuleset('default-branch.json', 1)),
     }
 
-    for (const piece of [['flags'], ['security'], ['default-branch', 'dev']]) {
+    for (const piece of [
+      ['flags'],
+      ['security'],
+      ['default-branch', 'dev'],
+      ['release-environment'],
+    ]) {
       const result = await apply(drifted, ['--dry-run', ...piece])
 
       expect(result.code).toBe(0)

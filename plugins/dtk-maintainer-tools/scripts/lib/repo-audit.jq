@@ -110,7 +110,28 @@ def listed: map("`\(.)`") | join(", ");
 | ([$in.secrets.secrets[]?.name]) as $secrets
 | ($secrets | map(select(. as $secret | $texts | any(reads($secret)) | not))) as $unused
 | ($texts | any(test("secrets:\\s*inherit"))) as $inherits
-| ($secrets | index("RELEASE_PR_TOKEN") != null) as $has_token
+  # The release token belongs in the release-pr environment, which only the default
+  # branch may deploy to. A private repository on a free plan has neither rulesets nor
+  # environments. A 404 is an environment that isn't there, or holds nothing.
+| ($private and $no_rulesets) as $no_environments
+| ($in.environment | missing) as $env_missing
+| (($in.environment | unread) or ($in.environment_branches | unread)) as $env_unread
+| ((if ($in.environment_branches | failed) then [] else [$in.environment_branches.branch_policies[]?] end)
+   | map({name, type: (.type // "branch")})) as $env_branches
+| (($env_missing | not) and ($env_unread | not)
+   and $in.environment.deployment_branch_policy.custom_branch_policies == true
+   and $env_branches == [{name: $default, type: "branch"}]) as $env_limited
+| (($env_missing | not) and ($env_unread | not)
+   and ($in.environment_branches | failed | not)
+   and $in.environment.deployment_branch_policy.custom_branch_policies == true
+   and $env_branches == []) as $env_none
+| (if $no_environments then false else ($in.environment_secrets | unread) end) as $env_secrets_unread
+| ($secrets | index("RELEASE_PR_TOKEN") != null) as $repo_token
+| ((if $no_environments or ($in.environment_secrets | failed) then []
+    else [$in.environment_secrets.secrets[]?.name] end)
+   | index("RELEASE_PR_TOKEN") != null) as $env_token
+| ($repo_token or $env_token) as $has_token
+| ($secrets_unread or $env_secrets_unread) as $tokens_unread
 | ($in.expires.value // null) as $expires
 | (if $expires == null then null else days_left($expires) end) as $days
 | ($repo.security_and_analysis // null) as $analysis
@@ -118,6 +139,7 @@ def listed: map("`\(.)`") | join(", ");
    else "is visible to admins only" end) as $hidden
 | "Not checked: the workflows couldn't be read. Run the audit again." as $no_workflows
 | "Not checked: the repository's secrets couldn't be read, which takes an admin." as $no_secrets
+| "Not checked: the secrets of the `release-pr` environment couldn't be read. Run the audit again." as $no_env_secrets
 
 | {
     repo: $name,
@@ -273,14 +295,19 @@ def listed: map("`\(.)`") | join(", ");
          else "No workflow job reports \($unnamed | listed). Unless something other than a workflow reports it, that required check never comes in and pull requests can't merge." end);
         "file"),
       finding("B"; "release-token";
-        (if $secrets_unread then null else $has_token end);
+        (if $tokens_unread then null else $has_token end);
         (if $secrets_unread then $no_secrets
-         elif $has_token then "The `RELEASE_PR_TOKEN` secret is set."
+         elif $env_secrets_unread then $no_env_secrets
+         elif $env_token then "The `RELEASE_PR_TOKEN` secret is set in the `release-pr` environment."
+         elif $repo_token then "The `RELEASE_PR_TOKEN` secret is set."
          else "The `RELEASE_PR_TOKEN` secret isn't set, so the release workflow can't push or open its pull request." end);
-        "manual: create a fine-grained token for this repository with read and write on Contents and Pull requests, then run gh secret set RELEASE_PR_TOKEN in your own terminal"),
+        (if $no_environments
+         then "manual: create a fine-grained token for this repository with read and write on Contents and Pull requests, then run gh secret set RELEASE_PR_TOKEN in your own terminal"
+         else "manual: create a fine-grained token for this repository with read and write on Contents and Pull requests, then run gh secret set RELEASE_PR_TOKEN --env release-pr in your own terminal" end)),
       finding("B"; "release-token-expiry";
-        (if $secrets_unread or ($has_token | not) or ($in.expires | unread) then null else ($days != null and $days >= 14) end);
+        (if $tokens_unread or ($has_token | not) or ($in.expires | unread) then null else ($days != null and $days >= 14) end);
         (if $secrets_unread then $no_secrets
+         elif $env_secrets_unread then $no_env_secrets
          elif ($has_token | not) then "Not checked: there is no release token yet."
          elif ($in.expires | unread) then "Not checked: the `RELEASE_PR_TOKEN_EXPIRES` variable couldn't be read."
          elif $expires == null then "The `RELEASE_PR_TOKEN_EXPIRES` variable isn't set, so nothing warns before the token runs out."
@@ -289,6 +316,21 @@ def listed: map("`\(.)`") | join(", ");
          elif $days < 14 then "The release token runs out on \($expires), in \($days) days."
          else "The release token is good until \($expires)." end);
         "manual: renew the token, set the secret again, then run gh variable set RELEASE_PR_TOKEN_EXPIRES --body YYYY-MM-DD"),
+      finding("B"; "release-token-environment";
+        (if $no_environments then false
+         elif $secrets_unread or $env_unread then null
+         else ($env_limited and ($repo_token | not)) end);
+        (if $no_environments then "A private repository needs a paid plan to have environments, so the release token can only be a repository secret here, and any workflow pushed to any branch can read it, also one the bot pushes."
+         elif $secrets_unread then $no_secrets
+         elif $env_unread then "Not checked: the `release-pr` environment couldn't be read. Run the audit again."
+         elif $env_missing then "There is no `release-pr` environment to keep the release token in.\(if $repo_token then " It is a repository secret, which any workflow pushed to any branch can read, also one the bot pushes." else "" end)"
+         elif $env_none then "No branch may deploy to the `release-pr` environment, so the release workflow can't read the release token there."
+         elif ($env_limited | not) then "Branches or tags other than `\($default)` may deploy to the `release-pr` environment, so a workflow pushed to one of them could read the release token there."
+         elif $repo_token then "The release token is a repository secret, which any workflow pushed to any branch can read, also one the bot pushes."
+         else "Only `\($default)` may deploy to the `release-pr` environment, and the release token isn't a repository secret." end);
+        (if $no_environments then "manual: make the repository public, or move its owner to a plan with environments for private repositories, or take the Workflows permission from the bot's GitHub App, which stops the bot from pushing workflow files"
+         elif $env_missing or ($env_limited | not) then "repo-apply release-environment"
+         else "manual: once release-pr.yml runs in the release-pr environment, create a new token, run gh secret set RELEASE_PR_TOKEN --env release-pr in your own terminal, then gh secret delete RELEASE_PR_TOKEN, and revoke the old token" end)),
       finding("B"; "unused-secrets";
         (if $secrets_unread or $workflows_unread or $inherits then null else ($unused | length == 0) end);
         (if $secrets_unread then $no_secrets

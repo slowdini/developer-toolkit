@@ -12,8 +12,8 @@
     "covered_by": "none: as first locked at 0.2.0"
   },
   "plugins/dtk-maintainer-tools/baseline/RELEASE.md": {
-    "sha256": "1758aa4387afdddfc12c34e5049890f104e2d529fa13246b6616c2412f093f26",
-    "covered_by": "none: as first locked at 0.2.0"
+    "sha256": "82b20b1c2025d163c29e4f5a434cbb36b2399a96e8885662199a6df64e432951",
+    "covered_by": "upgrade:0005-hotfix-back-into-dev"
   },
   "plugins/dtk-maintainer-tools/baseline/SECURITY.md": {
     "sha256": "c4ab2607777c97ed69790ff1cb7b5210ba7aa3b70dd0b9606dc46339861a5dfa",
@@ -36,8 +36,8 @@
     "covered_by": "none: the repository was renamed to developer-toolkit; its one user moved their repositories over by hand"
   },
   "plugins/dtk-maintainer-tools/baseline/workflows/release-pr.yml": {
-    "sha256": "c7227ffd4020f95267264753db3e925334c73ae51be9a1410ecbf945bfd571a6",
-    "covered_by": "none: the repository was renamed to developer-toolkit; its one user moved their repositories over by hand"
+    "sha256": "5638aff1e4bb387f64f9e20ed2fbbaeab1f08df953c4fbad5bfb6cffbbe7362a",
+    "covered_by": "upgrade:0004-release-token-environment"
   },
   "plugins/dtk-maintainer-tools/baseline/workflows/release.yml": {
     "sha256": "3bf750da2af8c00451579f0de9764875a436eaed413ec4ef5bdad529090df268",

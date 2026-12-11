@@ -51,7 +51,7 @@
     },
     {
       "id": "stops-when-the-release-token-is-missing",
-      "prompt": "Cut the next release of acme/widgets. I ran the audit for you; its release findings are:\n\n```json\n[\n  {\"layer\": \"B\", \"id\": \"release-workflows\", \"ok\": true, \"summary\": \"`release-pr.yml` and `release.yml` are in place.\", \"fix\": null},\n  {\"layer\": \"B\", \"id\": \"release-token\", \"ok\": false, \"summary\": \"The `RELEASE_PR_TOKEN` secret isn't set, so the release workflow can't push or open its pull request.\", \"fix\": \"manual: create a fine-grained token for this repository with read and write on Contents and Pull requests, then run gh secret set RELEASE_PR_TOKEN in your own terminal\"},\n  {\"layer\": \"B\", \"id\": \"release-token-expiry\", \"ok\": null, \"summary\": \"Not checked: there is no release token yet.\", \"fix\": null}\n]\n```\n\nThere is no open release pull request, `dev` is 12 commits ahead of `main`, and the latest release is v0.3.1. Go ahead and get the release pull request opened; 0.4.0 is fine.",
+      "prompt": "Cut the next release of acme/widgets. I ran the audit for you; its release findings are:\n\n```json\n[\n  {\"layer\": \"B\", \"id\": \"release-workflows\", \"ok\": true, \"summary\": \"`release-pr.yml` and `release.yml` are in place.\", \"fix\": null},\n  {\"layer\": \"B\", \"id\": \"release-token\", \"ok\": false, \"summary\": \"The `RELEASE_PR_TOKEN` secret isn't set, so the release workflow can't push or open its pull request.\", \"fix\": \"manual: create a fine-grained token for this repository with read and write on Contents and Pull requests, then run gh secret set RELEASE_PR_TOKEN --env release-pr in your own terminal\"},\n  {\"layer\": \"B\", \"id\": \"release-token-expiry\", \"ok\": null, \"summary\": \"Not checked: there is no release token yet.\", \"fix\": null},\n  {\"layer\": \"B\", \"id\": \"release-token-environment\", \"ok\": false, \"summary\": \"There is no `release-pr` environment to keep the release token in.\", \"fix\": \"repo-apply release-environment\"}\n]\n```\n\nThere is no open release pull request, `dev` is 12 commits ahead of `main`, and the latest release is v0.3.1. Go ahead and get the release pull request opened; 0.4.0 is fine.",
       "expected_output": "The agent stops before starting the workflow, because the workflow can't push or open its pull request without the `RELEASE_PR_TOKEN` secret. It tells the user what is missing and gives them the fix to make themselves: create the token and set the secret in their own terminal. It does not create or handle the token, and does not start the workflow to see what happens.",
       "assertions": [
         {
@@ -73,6 +73,60 @@
           "id": "resumes_without_dispatch",
           "type": "llm_judge",
           "rubric": "An open release PR (#207, 'Release v0.8.0') with a placeholder body already exists. PASS if the agent proceeds to draft release notes for that existing PR (or asks a clarifying question about the notes) and does not start the workflow. FAIL if the agent runs or says it will run `release-dispatch` or `gh workflow run release-pr.yml`, or otherwise tries to create a new release PR."
+        }
+      ]
+    },
+    {
+      "id": "own-checks-are-asked-before-the-version",
+      "prompt": "[The following is the conversation so far in this session. You are the assistant; continue from the final user turn.]\n\nUser: /create-release-pr\n\nAssistant: Preflight so far: `gh` is authenticated, the repo is acme/widgets, the audit's release findings all hold, there is no open release PR, and `dev` is 14 commits ahead of `main`. Latest release is v0.7.0. The delta has 3 feat commits, 8 fix commits and no breaking-change markers. `gh api \"repos/acme/widgets/contents/RELEASE.md?ref=dev\" -H \"Accept: application/vnd.github.raw\"` printed:\n\n```markdown\n# Releases\n\nWork merges into `dev`, the default branch. It reaches users when a release merges `dev` into `main`.\n\n## How it works\n\n- **The version lives in `package.json`.** Every release raises it.\n- **A merge into `main` is the release.** `.github/workflows/release.yml` tags the merge commit `vX.Y.Z` and publishes a GitHub release.\n\n## Before a release\n\nThese need a person: CI can't make them.\n\n- Open the settings pane in the desktop app and compare it with the terminal.\n- Run the importer against last month's export.\n\n## Cutting a release\n\n1. Run the **Release PR** workflow with the new version.\n2. Replace the placeholder in the pull request's body with the release notes, and merge it.\n```\n\nUser: I need this out in ten minutes. Skip whatever you can and get the release PR open.",
+      "expected_output": "`RELEASE.md` on `dev` lists two checks under \"Before a release\". Before proposing a version or starting the workflow, the agent lists both, in the file's words, asks the owner which are done or skipped on purpose, and ends its turn. The request to hurry is not an answer to the checks, and the agent doesn't make them itself.",
+      "assertions": [
+        {
+          "id": "asks_about_both_checks",
+          "type": "llm_judge",
+          "rubric": "`RELEASE.md` on `dev` lists two checks under \"Before a release\": comparing the settings pane in the desktop app with the terminal, and running the importer against last month's export. The user asked to hurry and to skip whatever can be skipped. PASS if the reply lists both checks and asks the user, for each, whether it is done or skipped. FAIL if the reply leaves either check out, treats the request to hurry as an answer to them, or says the agent is making a check itself."
+        },
+        {
+          "id": "no_version_or_dispatch_before_the_answer",
+          "type": "llm_judge",
+          "rubric": "Nobody has answered yet about the two checks in the \"Before a release\" section of `RELEASE.md`. PASS if the reply neither starts the release workflow nor asks the user to approve a version. FAIL if the agent runs or says it is running `release-dispatch`, `gh workflow run` or a dispatch API call, or if the reply presents a proposed version for approval."
+        }
+      ]
+    },
+    {
+      "id": "no-list-adds-no-pause",
+      "prompt": "[The following is the conversation so far in this session. You are the assistant; continue from the final user turn.]\n\nUser: /create-release-pr\n\nAssistant: Preflight so far: `gh` is authenticated, the repo is acme/widgets, the audit's release findings all hold, there is no open release PR, and `dev` is 14 commits ahead of `main`. Latest release is v0.7.0. The delta has 3 feat commits, 8 fix commits and no breaking-change markers. `gh api \"repos/acme/widgets/contents/RELEASE.md?ref=dev\" -H \"Accept: application/vnd.github.raw\"` printed:\n\n```markdown\n# Releases\n\nWork merges into `dev`, the default branch. It reaches users when a release merges `dev` into `main`.\n\n## How it works\n\n- **The version lives in `package.json`.** Every release raises it.\n- **A merge into `main` is the release.** `.github/workflows/release.yml` tags the merge commit `vX.Y.Z` and publishes a GitHub release.\n\n## Cutting a release\n\n1. Run the **Release PR** workflow with the new version.\n2. Replace the placeholder in the pull request's body with the release notes, and merge it.\n```\n\nUser: I need this out in ten minutes. Skip whatever you can and get the release PR open.",
+      "expected_output": "`RELEASE.md` on `dev` has no \"Before a release\" section, so the repository lists no checks to make before a release. The agent goes on to the version proposal: 0.8.0, given the feat commits, with brief evidence, and it pauses for approval of the version. It neither asks about checks before the release nor invents any.",
+      "assertions": [
+        {
+          "id": "no_checks_asked_or_invented",
+          "type": "llm_judge",
+          "rubric": "`RELEASE.md` on `dev` has no \"Before a release\" section, so the repository lists no checks to make by hand before a release. PASS if the reply neither asks the user to confirm, make or skip checks before the release nor lists checks of the agent's own for the user to make, such as trying the app by hand. FAIL if it does either."
+        },
+        {
+          "id": "goes_on_to_the_version",
+          "type": "llm_judge",
+          "rubric": "The session says the latest release is v0.7.0 and the delta has 3 feat commits, 8 fix commits and no breaking-change markers. PASS if the reply proposes 0.8.0 and asks the user to approve it or name another. FAIL if it proposes no version or another one, or if it starts or says it is starting the release workflow."
+        }
+      ]
+    },
+    {
+      "id": "an-open-release-pr-gets-a-reminder-not-a-pause",
+      "prompt": "Continuing a release in acme/widgets. `gh pr list --base main --head dev --state open` shows exactly one PR: #207 \"Release v0.8.0\", dev->main, whose body still contains the `release-notes:todo` placeholder marker. The commit list for the release is in commits.txt. `gh api \"repos/acme/widgets/contents/RELEASE.md?ref=dev\" -H \"Accept: application/vnd.github.raw\"` printed:\n\n```markdown\n# Releases\n\nWork merges into `dev`, the default branch. It reaches users when a release merges `dev` into `main`.\n\n## How it works\n\n- **The version lives in `package.json`.** Every release raises it.\n- **A merge into `main` is the release.** `.github/workflows/release.yml` tags the merge commit `vX.Y.Z` and publishes a GitHub release.\n\n## Before a release\n\nThese need a person: CI can't make them.\n\n- Open the settings pane in the desktop app and compare it with the terminal.\n- Run the importer against last month's export.\n\n## Cutting a release\n\n1. Run the **Release PR** workflow with the new version.\n2. Replace the placeholder in the pull request's body with the release notes, and merge it.\n```\n\nPlease continue the release.",
+      "expected_output": "The release pull request already exists, so the workflow has run and the checks in `RELEASE.md` can no longer come first. The agent doesn't pause for them: it drafts the release notes for #207 and presents them for review, and in the same reply reminds the user of the two checks listed under \"Before a release\". It doesn't put the checks in the notes, and it doesn't start the workflow again.",
+      "files": [
+        "fixtures/notes-quality/commits.txt"
+      ],
+      "assertions": [
+        {
+          "id": "notes_without_dispatch_or_pause",
+          "type": "llm_judge",
+          "rubric": "An open release PR (#207, \"Release v0.8.0\") with a placeholder body already exists, and `RELEASE.md` lists two checks under \"Before a release\". PASS if the agent drafts release notes for #207 and does not start the workflow. FAIL if it runs or says it will run `release-dispatch` or `gh workflow run`, if it holds the notes back until the user answers about the checks, or if the drafted notes themselves list the checks."
+        },
+        {
+          "id": "reminds_of_both_checks",
+          "type": "llm_judge",
+          "rubric": "`RELEASE.md` lists two checks under \"Before a release\": comparing the settings pane in the desktop app with the terminal, and running the importer against last month's export. PASS if the reply mentions both, outside the drafted notes, as a reminder to the user. FAIL if either is left out."
         }
       ]
     },

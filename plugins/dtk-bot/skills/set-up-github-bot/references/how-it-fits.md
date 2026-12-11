@@ -51,6 +51,7 @@ To force a fresh token, delete `$TMPDIR/github-bot-<uid>/`.
 - **Only the agent's shell is covered.** Buttons in a desktop app that create,
   merge or auto-merge pull requests don't run in that shell and act as the
   user. A pull request the user's account opens can't be approved by the user.
+  `dtk-dev-tools:address-pr-feedback` says what to do with one.
 - **A ruleset bypass still applies.** An admin with bypass can merge any pull
   request without approval.
 - **Antigravity Terminal Sandbox.** With Terminal Sandbox enabled, Seatbelt blocks `~/.zshenv` and `~/.config/developer-toolkit`, so a sandboxed `git commit` can commit under the user's `~/.gitconfig`. Turn Sandbox Mode off for bot projects, grant non-workspace read access to `~/.zshenv` and `~/.config/developer-toolkit`, or run `git commit`, `git push` and `gh` unsandboxed.

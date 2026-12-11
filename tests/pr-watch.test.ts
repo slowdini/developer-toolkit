@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { parse } from 'graphql'
 import { type Answer, githubRequests, REPO, stubGitHub } from './helpers/github.ts'
+import { answerPaths, selectedPaths, sentQuery } from './helpers/graphql.ts'
 import {
   approvedState,
   atOnce,
@@ -11,6 +13,7 @@ import {
 } from './helpers/pr-watch.ts'
 import {
   at,
+  botReview,
   check,
   comment,
   HEAD,
@@ -21,6 +24,7 @@ import {
   pullRequest,
   repeated,
   review,
+  run,
   status,
   URL,
 } from './helpers/pull-request.ts'
@@ -59,6 +63,46 @@ describe('pr-watch', () => {
       expect(sandbox.calls('gh')).toEqual([])
     })
 
+    test.each([[['--quiet-check']], [['--quiet-check', '', '41']]])(
+      'refuses %j, which names no check',
+      async (args) => {
+        const result = await sandbox.run([PR_WATCH, '--repo', REPO, ...args])
+
+        expect(result.code).toBe(1)
+        expect(result.stdout).toBe('')
+        expect(result.stderr).toBe(
+          'pr-watch: --quiet-check takes the name of a check. Got nothing.\n',
+        )
+        expect(sandbox.calls('gh')).toEqual([])
+      },
+    )
+
+    test('refuses a --quiet-login that is not a login', async () => {
+      const result = await sandbox.run([
+        PR_WATCH,
+        '--repo',
+        REPO,
+        '--quiet-login',
+        'not a login',
+        '41',
+      ])
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toStartWith('pr-watch: ')
+      expect(result.stderr).toContain('GitHub login')
+      expect(result.stderr).toContain('not a login')
+      expect(sandbox.calls('gh')).toEqual([])
+    })
+
+    test('--help names the options for quiet checks and logins', async () => {
+      const result = await sandbox.run([PR_WATCH, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('--quiet-check NAME')
+      expect(result.stdout).toContain('--quiet-login LOGIN')
+    })
+
     test('reads as the user, with one query for the pull request', async () => {
       await watch(sandbox, pullRequest({ state: 'MERGED' }))
 
@@ -73,6 +117,28 @@ describe('pr-watch', () => {
       expect(body).toContain(`number=${NUMBER}\n`)
       expect(body).toContain('query=')
       expect(body).not.toContain('mutation')
+    })
+
+    test('the query it sends parses and selects every field the test answer gives', async () => {
+      const answer = pullRequest({
+        reviews: [review('APPROVED', 5), botReview('COMMENTED', 6)],
+        comments: [comment(7)],
+        checks: [
+          check('Checks', 'SUCCESS', true),
+          status('legacy/ci', 'SUCCESS'),
+          { ...run('Build', 'SUCCESS', false, { id: 7 }), startedAt: at(1) },
+        ],
+        autoMerge: true,
+      })
+
+      await watch(sandbox, answer, '--timeout', '0')
+
+      const query = sentQuery(sandbox)
+      parse(query)
+      const { data } = answer.body as { data: unknown }
+      const selected = selectedPaths(query)
+      const missing = [...answerPaths(data)].filter((path) => !selected.has(path))
+      expect(missing).toEqual([])
     })
 
     test("keeps a GH_TOKEN that is the user's own sign-in", async () => {

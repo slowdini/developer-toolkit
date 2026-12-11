@@ -16,6 +16,10 @@ interface Policy {
   auto_push: 'never' | 'fixes' | 'all'
   post_replies: boolean
   review_bots: boolean
+  review_bots_unasked: boolean
+  draft: boolean
+  quiet_checks: string[]
+  quiet_logins: string[]
   set_in: Record<string, string>
   warnings: string[]
 }
@@ -57,7 +61,7 @@ describe('pr-policy', () => {
     test('a repository that commits as a person is `you`, with the defaults', async () => {
       const repo = await initRepo(sandbox, REMOTE)
 
-      expect(await policy(repo)).toEqual({
+      expect(await policy(repo)).toMatchObject({
         mode: 'you',
         bot_check: null,
         draft_replies: true,
@@ -68,6 +72,7 @@ describe('pr-policy', () => {
         set_in: {},
         warnings: [],
       })
+      expect((await policy(repo)).set_in).toEqual({})
     })
 
     test('reads each setting from git config, and says where it is set', async () => {
@@ -156,7 +161,7 @@ describe('pr-policy', () => {
       const program = installBotCheck()
       const repo = await initRepo(sandbox, REMOTE, { asBot: true })
 
-      expect(await policy(repo)).toEqual({
+      expect(await policy(repo)).toMatchObject({
         mode: 'bot',
         bot_check: `"${program}" check`,
         draft_replies: true,
@@ -167,6 +172,7 @@ describe('pr-policy', () => {
         set_in: {},
         warnings: [],
       })
+      expect((await policy(repo)).set_in).toEqual({})
     })
 
     test('git config overrides the bot flow too', async () => {
@@ -202,6 +208,223 @@ describe('pr-policy', () => {
       })
       expect(result.code).toBe(0)
       expect(JSON.parse(result.stdout).bot_check).toBe(`"${program}" check`)
+    })
+  })
+
+  describe('drafts', () => {
+    test('draft is false until it is set, as you and as the bot', async () => {
+      const asYou = await initRepo(sandbox, REMOTE, { name: 'you/widgets' })
+      installBotCheck()
+      const asBot = await initRepo(sandbox, REMOTE, { name: 'bot/widgets', asBot: true })
+
+      for (const repo of [asYou, asBot]) {
+        const result = await policy(repo)
+        expect(result.draft).toBe(false)
+        expect(result.set_in).not.toHaveProperty('draft')
+      }
+    })
+
+    test('reads agent-pr.draft, and says where it is set', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.draft', 'true')
+
+      const result = await policy(repo)
+      expect(result.draft).toBe(true)
+      expect(result.set_in.draft).toStartWith('file:')
+    })
+
+    test('a draft value it cannot read stays false, with a warning', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.draft', 'maybe')
+
+      const result = await policy(repo)
+      expect(result.draft).toBe(false)
+      expect(result.warnings).toHaveLength(1)
+      expect(result.warnings[0]).toContain('agent-pr.draft')
+    })
+
+    test("the bot flow doesn't turn drafts on", async () => {
+      installBotCheck()
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+
+      const result = await policy(repo)
+      expect(result.post_replies).toBe(true)
+      expect(result.draft).toBe(false)
+    })
+  })
+
+  describe('review bots', () => {
+    test('a review bot is not trusted as you, and is handled unasked as the bot', async () => {
+      const asYou = await initRepo(sandbox, REMOTE, { name: 'you/widgets' })
+      installBotCheck()
+      const asBot = await initRepo(sandbox, REMOTE, { name: 'bot/widgets', asBot: true })
+
+      const you = await policy(asYou)
+      expect(you).toMatchObject({ review_bots: false, review_bots_unasked: false })
+      expect(you.set_in.review_bots).toBeUndefined()
+      const bot = await policy(asBot)
+      expect(bot).toMatchObject({ review_bots: true, review_bots_unasked: true })
+      expect(bot.set_in.review_bots).toBeUndefined()
+    })
+
+    test('trust acts on a review bot and leaves what goes out to the other settings', async () => {
+      installBotCheck()
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', 'trust')
+
+      const result = await policy(repo)
+      expect(result).toMatchObject({
+        review_bots: true,
+        review_bots_unasked: false,
+        warnings: [],
+      })
+      expect(result.set_in.review_bots).toStartWith('file:')
+    })
+
+    test("all hands a review bot's comments over unasked", async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', 'all')
+
+      expect(await policy(repo)).toMatchObject({ review_bots: true, review_bots_unasked: true })
+    })
+
+    test('never turns it off for the bot', async () => {
+      installBotCheck()
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', 'never')
+
+      expect(await policy(repo)).toMatchObject({ review_bots: false, review_bots_unasked: false })
+    })
+
+    test.each(['true', 'yes', 'on', '1'])('%s still means all', async (value) => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', value)
+
+      expect(await policy(repo)).toMatchObject({
+        review_bots: true,
+        review_bots_unasked: true,
+        warnings: [],
+      })
+    })
+
+    test.each(['false', 'no', 'off', '0'])('%s still means never', async (value) => {
+      installBotCheck()
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', value)
+
+      expect(await policy(repo)).toMatchObject({
+        review_bots: false,
+        review_bots_unasked: false,
+        warnings: [],
+      })
+    })
+
+    test('reads the level without regard to case', async () => {
+      installBotCheck()
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', 'Trust')
+
+      expect(await policy(repo)).toMatchObject({ review_bots: true, review_bots_unasked: false })
+    })
+
+    test('a level it cannot read keeps the default, with a warning', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', 'sometimes')
+
+      const result = await policy(repo)
+      expect(result).toMatchObject({ review_bots: false, review_bots_unasked: false })
+      expect(result.warnings).toHaveLength(1)
+      expect(result.warnings[0]).toContain('agent-pr.reviewBots')
+      expect(result.warnings[0]).toContain('never, trust, all')
+      expect(result.set_in.review_bots).toBeUndefined()
+    })
+  })
+
+  describe('quiet checks and logins', () => {
+    const local = `file:${join('.git', 'config')}`
+
+    test('both are empty until set, as you and as the bot', async () => {
+      const asYou = await initRepo(sandbox, REMOTE, { name: 'you/widgets' })
+      installBotCheck()
+      const asBot = await initRepo(sandbox, REMOTE, { name: 'bot/widgets', asBot: true })
+
+      for (const repo of [asYou, asBot]) {
+        const result = await policy(repo)
+        expect(result.quiet_checks).toEqual([])
+        expect(result.quiet_logins).toEqual([])
+        expect(result.set_in).not.toHaveProperty('quiet_checks')
+        expect(result.set_in).not.toHaveProperty('quiet_logins')
+      }
+    })
+
+    test('reads every value of agent-pr.quietCheck, in order', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'e2e tests (chrome)')
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'Deploy preview')
+
+      const result = await policy(repo)
+      expect(result.quiet_checks).toEqual(['e2e tests (chrome)', 'Deploy preview'])
+      expect(result.set_in.quiet_checks).toBe(local)
+      expect(result.warnings).toEqual([])
+    })
+
+    test("a repository's values add to the global ones", async () => {
+      await git('config', '--global', '--add', 'agent-pr.quietCheck', 'e2e')
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'Deploy preview')
+
+      const result = await policy(repo)
+      expect(result.quiet_checks).toEqual(['e2e', 'Deploy preview'])
+      const files = (result.set_in.quiet_checks ?? '').split(', ')
+      expect(files).toHaveLength(2)
+      expect(files[0]).toStartWith('file:')
+      expect(files[0]).not.toBe(local)
+      expect(files[1]).toBe(local)
+    })
+
+    test('a value set twice comes once', async () => {
+      await git('config', '--global', '--add', 'agent-pr.quietCheck', 'e2e')
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'lint')
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'e2e')
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'lint')
+
+      const result = await policy(repo)
+      expect(result.quiet_checks).toEqual(['e2e', 'lint'])
+      expect(result.warnings).toEqual([])
+    })
+
+    test('an empty value is left out, with a warning', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', '')
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'e2e')
+
+      const result = await policy(repo)
+      expect(result.quiet_checks).toEqual(['e2e'])
+      expect(result.warnings).toEqual([
+        'agent-pr.quietCheck has an empty value, which names no check. It is left out.',
+      ])
+    })
+
+    test("a quietLogin that isn't a login is left out, with a warning", async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietLogin', 'not a login')
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietLogin', 'vercel[bot]')
+
+      const result = await policy(repo)
+      expect(result.quiet_logins).toEqual(['vercel[bot]'])
+      expect(result.warnings).toEqual([
+        'agent-pr.quietLogin is "not a login", which isn\'t a GitHub login. It is left out.',
+      ])
+    })
+
+    test('says where the logins are set', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietLogin', 'Vercel[bot]')
+
+      const result = await policy(repo)
+      expect(result.quiet_logins).toEqual(['Vercel[bot]'])
+      expect(result.set_in.quiet_logins).toStartWith('file:')
     })
   })
 

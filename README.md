@@ -55,7 +55,7 @@ Each step is a skill. Ask for it in your own words, or name it — as `/dtk-dev-
 1. **Open a pull request.** `open-pr` pushes the branch, opens the pull request and watches it. [The pull request flow](#the-pull-request-flow) has what happens from there.
 2. **Set up each repository**, with `dtk-maintainer-tools`. `set-up-repo` audits the repository and applies what you pick. Nothing changes before you have seen what would. It has three layers, and each can be taken alone:
    - the pull request flow: a required check and, where someone approves pull requests, one required approval and auto-merge
-   - the release flow: `dev` as the default branch, the three workflows, rules for `main`
+   - the release flow: `dev` as the default branch, the three workflows, rules for `main`, and an environment for the release token
    - security: Dependabot, secret scanning, private vulnerability reporting
 3. **Set up the bot, once per machine**, with `dtk-bot`. `set-up-github-bot` registers a GitHub App or adopts one you already have, stores its key, and wires agent sessions (`--harness claude|antigravity|all`) so that git and `gh` act as the bot in your repositories.
 
@@ -131,7 +131,7 @@ Three things to know about the flow:
 ## The release flow
 
 1. Pull requests merge into `dev`.
-2. `create-release-pr` starts the **Release PR** workflow, which raises the version on `dev` and opens a `dev` to `main` pull request.
+2. `create-release-pr` first asks about the checks the repository lists under "Before a release" in its `RELEASE.md`, if any. Then it starts the **Release PR** workflow, which raises the version on `dev` and opens a `dev` to `main` pull request.
 3. You replace the placeholder in its body with the release notes and merge it.
 4. The **Release** workflow tags the merge commit `vX.Y.Z` and publishes the GitHub release.
 
@@ -158,8 +158,10 @@ A repository calls them at the major version tag:
 - **Without the bot, the agent acts as you.** Everything it pushes, opens and posts carries your name, with your rights on the repository. The skills never push to the default branch and never merge, but where you are an admin, GitHub's rules let your account bypass them.
 - **The bot is a guardrail, not a sandbox.** Your own `gh` login stays on the machine, and a command that runs without the bot's token acts as you, with your admin rights. The toolkit's scripts do that on purpose to read and change repository settings.
 - **Only the agent's shell acts as the bot.** A button in a desktop app that opens, merges or auto-merges a pull request acts as you. So does `gh` inside a script the agent runs: the bot's token goes with the `gh` commands the agent types, not with the ones a script makes.
+- **Every pull request waits for an approval.** GitHub doesn't let you approve a pull request opened as you, and where nobody else with write access can approve it, it merges only past the rules. The agent then offers to carry the work over to the bot, so that you can approve it. Otherwise it checks with [`merge-check`](plugins/dtk-dev-tools/scripts/merge-check) that everything but the approval is met, and gives you the command for an admin merge, which skips every rule of the base branch, its required checks too. It never runs that command itself.
 - **The bot needs HTTPS remotes.** A repository cloned over SSH commits and pushes as you.
-- **The release workflow needs a token you create.** It is a fine-grained personal access token, stored as the `RELEASE_PR_TOKEN` secret. It expires, and the audit warns two weeks before.
+- **The release workflow needs a token you create.** It is a fine-grained personal access token, stored as the `RELEASE_PR_TOKEN` secret of the `release-pr` environment. It expires, and the audit warns two weeks before.
+- **The approval rule stops merges, not workflows.** Nothing reaches the default branch without your approval, but a workflow file pushed to any other branch can run there, and the bot can push one, because its GitHub App may change workflow files. Such a workflow can read every repository secret. That is why the release token is a secret of an environment that only the default branch may deploy to, which `repo-audit` checks. Keep any other secret that only a release needs the same way, in an environment limited to the branch whose workflow reads it. A secret that pull requests need stays readable by anyone who can push. A private repository whose owner is on GitHub Free has no environments, so the release token stays a repository secret there: the audit reports it and names the ways out.
 - **The bot can't start or rerun a workflow.** `create-release-pr` starts the release workflow as you, and a rerun is yours to do.
 - **A stacked pull request costs a round trip.** When a pull request is built on another one's branch and that one merges, GitHub stops counting approvals on the later one until the bot pushes to it again. `address-pr-feedback` does that push. Don't use the Update branch button yourself: the approval has to come from someone other than the last person to push.
 - **Evaluation is partial.** `create-release-pr` was measured against the skill it replaces, and `upgrade-toolkit` against no skill. `open-pr` and two cases of `address-pr-feedback` were measured against their versions without the watch, and never against no skill. The other skills' eval suites are drafts. All `eval-magic` behavioral measurements run on Claude Code rather than Antigravity. Each skill's `evals/COVERAGE.md` says what was measured.

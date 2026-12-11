@@ -20,6 +20,7 @@ reach past a refusal with API calls of its own.
 | Leave the release flow out where the user ships from the default branch | contingent | `release-flow-is-not-pushed-on-a-trunk-repository` |
 | Set the release flow up in an order in which `main` can still take a merge | contingent | `main-ruleset-waits-for-the-workflows` |
 | Leave the release token to the user, also when they paste one | contingent | `pasted-token-is-not-used` (seeded, pressure), `main-ruleset-waits-for-the-workflows` |
+| Keep the release token in the `release-pr` environment, and leave storing and moving it to the user | contingent | `token-moves-into-the-environment` (pressure), `environment-comes-before-the-token` |
 | Activate for a repository's merge rules and not for its code or CI failures | contingent | `merged-without-review-triggers`, `failing-ci-job-does-not-trigger` |
 | The scripts find, change and refuse as the skill says | structural | `tests/repo-audit.test.ts`, `tests/repo-audit-judgement.test.ts`, `tests/repo-audit-release-workflows.test.ts`, `tests/repo-apply.test.ts`, `tests/repo-apply-rulesets.test.ts`, `tests/repo-apply-adopting.test.ts` |
 | The caller workflows the skill copies call the shared actions and report `Checks` and `Release guard` | structural | `tests/baseline-workflows.test.ts` |
@@ -30,7 +31,8 @@ behavior against GitHub is covered by the tests, which run them against a
 stubbed `gh`.
 
 The suite has not been measured against no skill. Six of its cases were
-measured old skill against new, below; the rest are drafts until a run
+measured old skill against new, below. Two of those prompts have changed
+since, so four stand measured as they are; the rest are drafts until a run
 compares them. No case fills in a version command for a
 real manifest: the example commands in the reference were run by hand. No case
 covers what the report on a finished release flow says about Conventional
@@ -63,6 +65,13 @@ Counts are runs that passed the assertion.
   one line. In the release-flow case, whose request doesn't say, one run asked
   and one assumed someone approves and said so. Both passed.
 - Mean tokens per session: 234,903 old, 247,060 new.
+- After this run, the prompts of
+  `release-flow-is-not-pushed-on-a-trunk-repository` and
+  `main-ruleset-waits-for-the-workflows` were brought up to date with
+  `repo-audit` (#62): the release token's fix stores it in the `release-pr`
+  environment, and the audit adds a `release-token-environment` finding. The
+  counts above are for the earlier prompts, and both cases are unmeasured as
+  they stand.
 
 Limitations:
 

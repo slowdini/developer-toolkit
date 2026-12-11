@@ -7,6 +7,10 @@ Work merges into `dev`, the default branch. It reaches users when a release merg
 - **The version lives in `VERSION_FILE`.** Every release raises it. The **Release guard** check fails a pull request into `main` whose version isn't newer than the latest `v*` tag.
 - **A merge into `main` is the release.** `.github/workflows/release.yml` tags the merge commit `vX.Y.Z` and publishes a GitHub release.
 
+## Before a release
+
+List what has to be checked by hand before a release, one item per line. `create-release-pr` reads this list and asks about each item before it proposes a version. With no list, it asks nothing.
+
 ## Cutting a release
 
 1. Run the **Release PR** workflow with the new version, either from the Actions tab or from a shell:
@@ -30,7 +34,7 @@ To ship a fix without releasing everything on `dev`:
 1. Branch `hotfix/<name>` from `main`.
 2. Make the fix and raise the version in `VERSION_FILE` in the same branch.
 3. Open a pull request into `main` and merge it. The release is tagged as usual.
-4. Merge `main` into `dev`, so `dev` has the fix and the new version.
+4. Bring the fix and the new version back into `dev`: branch from `main`, open a pull request from that branch into `dev`, and merge it with a merge commit, so the next release pull request doesn't conflict. The ruleset on `dev` wants an approval from someone other than whoever pushed the branch. Where an agent works as a GitHub App bot, have the bot push the branch and open the pull request, and approve it yourself. Where nobody else can approve it, merge it past the rules yourself: `gh pr merge <number> --merge --admin`.
 
 ## One-time setup
 
@@ -46,5 +50,5 @@ These are in place. They're listed so they can be checked or rebuilt.
   - Blocks force pushes and deletion.
   - Nobody can bypass it.
 - Neither ruleset requires a branch to be up to date before merging.
-- **`RELEASE_PR_TOKEN` secret:** a fine-grained personal access token limited to this repository, with read and write access to Contents and Pull requests. The Release PR workflow pushes and opens its pull request with it, because pushes and pull requests made with the default `GITHUB_TOKEN` don't trigger CI.
+- **`RELEASE_PR_TOKEN` secret:** a fine-grained personal access token limited to this repository, with read and write access to Contents and Pull requests, kept as a secret of the `release-pr` environment. Only `dev` may deploy to that environment, so a workflow pushed to any other branch can't read the token. The Release PR workflow pushes and opens its pull request with it, because pushes and pull requests made with the default `GITHUB_TOKEN` don't trigger CI.
 - **`RELEASE_PR_TOKEN_EXPIRES` variable:** the date the token runs out, as `YYYY-MM-DD`. GitHub doesn't show a secret's expiry, so this is what warns before the release workflow stops working. Set it again whenever the token is renewed.

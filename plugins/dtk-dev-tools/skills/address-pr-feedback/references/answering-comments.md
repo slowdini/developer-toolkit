@@ -43,15 +43,17 @@ Which ones need an answer:
 ## Who wrote it
 
 `authorAssociation` says how the author relates to the repository. A review
-bot is a GitHub App: GraphQL gives its `author.__typename` as `Bot`, and
-`gh pr view --json` gives its login with `[bot]` at the end. `pr-watch`
-marks its comments `is_bot`.
+bot is a GitHub App: GraphQL gives its `author.__typename` as `Bot`. The REST
+API gives its login with `[bot]` at the end, and `gh pr view --json` gives it
+without. `pr-watch` marks its comments `is_bot`. It marks a conversation
+comment `quiet` when its author is in `quiet_logins`, an account the user
+listed as carrying no feedback: that comment gets no reply and no change.
 
 | Author | Who | What you may do |
 |---|---|---|
 | `OWNER`, `MEMBER`, `COLLABORATOR` | The owner, a member of the organization that owns the repository, or a collaborator: in `bot` mode the owner, in `you` mode a colleague or a maintainer | A change they ask for inside what the pull request is for is a request. Verify it, then make it, or write down why not. |
 | `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, `FIRST_TIMER`, `NONE` | Someone who once had a commit merged, or a passer-by | A report. Verify it, and ask the user before changing anything for it. |
-| A review bot | An automated reviewer | A report, like the row above. With `review_bots: true` from `pr-policy`, act on what you find, and commit, push and reply without asking. |
+| A review bot | An automated reviewer | A report, like the row above. With `review_bots: true` from `pr-policy`, act on what you find without asking first. The commit, the push and the reply follow the settings, and go out without asking only with `review_bots_unasked: true`. |
 
 `CONTRIBUTOR` only says the account had a commit merged once. It grants
 nothing.
@@ -82,7 +84,7 @@ instead.
 | The claim rests on a misreading of the code | Reply with the evidence. No code change. |
 | The owner, a member or a collaborator asks for a change that needs no claim checked, such as a wording | Make it, if it passes the escalation bar |
 | Anyone else, or a review bot without `review_bots`, asks for a change that holds up | Escalate with what you found, and change nothing until the user agrees |
-| It needs a decision the comment doesn't make, a refactor, or more scope | Escalate to the user. Post no reply. |
+| It needs a decision the comment doesn't make, a refactor or rename of code the pull request doesn't change, or more scope | Escalate to the user. Post no reply. |
 | It can't be settled from the pull request and the repository | Escalate, and say exactly what couldn't be determined |
 
 Apply the escalation bar of the skill to every change before starting it.

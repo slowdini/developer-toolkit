@@ -17,7 +17,8 @@ command gets a dry run and a PAUSE first.
   semantic-release, changesets or release workflows of its own, stop and ask.
   The two don't mix, and replacing the other tooling is a decision of its own.
 - **Is `rulesets-available` `false`?** Then `main` can't be protected. The
-  workflows still work. Say so and let the user decide.
+  workflows still work. Say so and let the user decide. Nor can the release
+  token be kept in an environment: see step 4.
 
 ## The order
 
@@ -26,7 +27,7 @@ command gets a dry run and a PAUSE first.
 | 1 | `repo-apply default-branch dev` | Pull requests have to target `dev` before the files below can land there. |
 | 2 | `repo-apply ruleset default`, if `release-bump-can-push` or a layer A finding is `false` | The release workflow pushes its version commit to `dev` as the owner, which the ruleset's admin bypass allows. |
 | 3 | A pull request into `dev` with the workflows and `RELEASE.md` | `ruleset main` refuses until a job on `dev` reports `Checks` and one reports `Release guard`. |
-| 4 | The user creates the release token | The Release PR workflow can't push or open its pull request without the secret. |
+| 4 | `repo-apply release-environment`, then the user creates the release token | The token is a secret of that environment, and the Release PR workflow can't push or open its pull request without it. |
 | 5 | `repo-apply ruleset main`, after the pull request of step 3 has merged | It requires the two checks. Before they exist, nothing could merge into `main`. |
 | 6 | Audit again | Every layer B finding should hold or be explained. |
 
@@ -65,6 +66,11 @@ the pull request against `dev`.
 | `workflows/release.yml` | `.github/workflows/release.yml` | `release-workflows` names it |
 | `workflows/ci.yml` | `.github/workflows/ci.yml` | The repository has no CI. With CI, see below. |
 | `RELEASE.md` | `RELEASE.md` | It has none |
+
+The "Before a release" section of `RELEASE.md` takes the repository's own
+checks, the ones made by hand before a release, as list items:
+`create-release-pr` asks about each one before it proposes a version. The
+section may stay as the template has it, with no list.
 
 Fill in every placeholder. A workflow that still contains one fails on its
 first run.
@@ -160,16 +166,26 @@ Adding it is the user's step, in the App's settings.
 
 The release workflow pushes and opens its pull request with a personal access
 token, because a push made with the workflow's own token doesn't trigger CI.
-Creating it and storing it are the user's steps. Give them these:
+
+The token is a secret of the `release-pr` environment, not of the repository.
+Anyone who can push to the repository, the bot included, can push a workflow
+to a branch of their own, and that workflow can read every repository secret.
+An environment's secret goes only to a job that names the environment and runs
+from a branch the environment allows. `release-pr.yml` names `release-pr`, and
+`repo-apply release-environment` creates the environment and lets only `dev`
+deploy to it. Run it with its dry run first, as the skill's section 4 says,
+before the user stores the token.
+
+Creating the token and storing it are the user's steps. Give them these:
 
 1. Create a fine-grained personal access token at
    <https://github.com/settings/personal-access-tokens/new>: this repository
    only, read and write on **Contents** and on **Pull requests**, with an
    expiry date.
 2. In their own terminal, not in this session:
-   `gh secret set RELEASE_PR_TOKEN --repo OWNER/REPO`. It asks for the value,
-   so the token never appears in a command. Without a terminal, the
-   repository's Settings has the same under Secrets and variables, Actions.
+   `gh secret set RELEASE_PR_TOKEN --env release-pr --repo OWNER/REPO`. It asks
+   for the value, so the token never appears in a command. Without a terminal,
+   the repository's Settings has the same under Environments, `release-pr`.
 3. Record when it runs out:
    `gh variable set RELEASE_PR_TOKEN_EXPIRES --repo OWNER/REPO --body YYYY-MM-DD`.
 
@@ -179,6 +195,21 @@ revoke it, create another, and set the secret in their own terminal.
 
 The token acts as the person who created it. That person has to be an admin of
 the repository: the push to `dev` relies on the admin bypass of step 2.
+
+When `release-token-environment` says the token is still a repository secret,
+moving it is the user's step too, and it takes a new token, because the old
+one may have been read. Once `release-pr.yml` names the environment (upgrade
+step `0004-release-token-environment`), they do steps 1 and 2 with a new token,
+run `gh secret delete RELEASE_PR_TOKEN --repo OWNER/REPO`, and revoke the old
+token on GitHub's token page. Until the environment has the secret, the
+workflow keeps reading the repository's.
+
+A private repository whose owner is on GitHub Free has no environments, as it
+has no rulesets. The token stays a repository secret there, and
+`release-token-environment` stays `false`. Its fix names the ways out: make
+the repository public, move to a paid plan, or take the Workflows permission
+from the bot's GitHub App. Without that permission the bot can't push changes
+to workflow files, upgrade steps included; the user pushes those.
 
 ### 5. The ruleset on `main`
 

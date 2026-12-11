@@ -264,6 +264,8 @@ describe('the bot pull request flow', () => {
 })
 
 describe('the release flow', () => {
+  const ENV = 'environments/release-pr'
+
   test('flags a default branch that is not dev', async () => {
     const routes = baselineRepo()
     const repo = routes[at('')]?.body as Record<string, unknown>
@@ -325,6 +327,9 @@ describe('the release flow', () => {
   test('flags missing release workflows', async () => {
     const routes = baselineRepo()
     routes[at('contents/.github/workflows?ref=dev')] = { body: [{ name: 'ci.yml', type: 'file' }] }
+    routes[at('actions/secrets?per_page=100')] = {
+      body: { secrets: [{ name: 'RELEASE_PR_TOKEN' }] },
+    }
 
     const { report } = await audit(routes)
 
@@ -365,13 +370,149 @@ describe('the release flow', () => {
   test('flags a missing release token, and leaves its expiry alone', async () => {
     const routes = baselineRepo()
     routes[at('actions/secrets?per_page=100')] = { body: { total_count: 0, secrets: [] } }
+    routes[at(`${ENV}/secrets?per_page=100`)] = { body: { total_count: 0, secrets: [] } }
     delete routes[at('actions/variables/RELEASE_PR_TOKEN_EXPIRES')]
 
     const { report } = await audit(routes)
 
     expect(notOk(report)).toEqual(['release-token'])
     expect(finding(report, 'release-token').fix).toStartWith('manual')
+    expect(finding(report, 'release-token').fix).toContain('--env release-pr')
     expect(finding(report, 'release-token-expiry').ok).toBeNull()
+  })
+
+  test('flags a release token that is still a repository secret', async () => {
+    const routes = baselineRepo()
+    routes[at('actions/secrets?per_page=100')] = {
+      body: { secrets: [{ name: 'RELEASE_PR_TOKEN' }] },
+    }
+    routes[at(`${ENV}/secrets?per_page=100`)] = { body: { total_count: 0, secrets: [] } }
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual(['release-token-environment'])
+    const environment = finding(report, 'release-token-environment')
+    expect(environment.summary).toContain('repository secret')
+    expect(environment.fix).toStartWith('manual')
+    expect(environment.fix).toContain('--env release-pr')
+    expect(environment.fix).toContain('revoke')
+    expect(finding(report, 'release-token').ok).toBe(true)
+  })
+
+  test('flags a missing release-pr environment, which repo-apply sets up', async () => {
+    const routes = baselineRepo()
+    delete routes[at(ENV)]
+    delete routes[at(`${ENV}/deployment-branch-policies?per_page=100`)]
+    delete routes[at(`${ENV}/secrets?per_page=100`)]
+    routes[at('actions/secrets?per_page=100')] = {
+      body: { secrets: [{ name: 'RELEASE_PR_TOKEN' }] },
+    }
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual(['release-token-environment'])
+    const environment = finding(report, 'release-token-environment')
+    expect(environment.fix).toBe('repo-apply release-environment')
+    expect(environment.summary).toContain('no `release-pr` environment')
+    expect(environment.summary).toContain('repository secret')
+    expect(finding(report, 'release-token').ok).toBe(true)
+  })
+
+  type Policy = { id: number; name: string; type: string }
+  test.each<[string, Record<string, unknown> | undefined, Policy[] | undefined]>([
+    ['every branch', { deployment_branch_policy: null }, undefined],
+    [
+      'any protected branch',
+      { deployment_branch_policy: { protected_branches: true, custom_branch_policies: false } },
+      undefined,
+    ],
+    [
+      'main as well',
+      undefined,
+      [
+        { id: 1, name: 'dev', type: 'branch' },
+        { id: 2, name: 'main', type: 'branch' },
+      ],
+    ],
+    [
+      'a tag named dev',
+      undefined,
+      [
+        { id: 1, name: 'dev', type: 'branch' },
+        { id: 2, name: 'dev', type: 'tag' },
+      ],
+    ],
+  ])('flags a release-pr environment that %s may deploy to', async (_, environment, policies) => {
+    const routes = baselineRepo()
+    if (environment !== undefined) {
+      routes[at(ENV)] = { body: { name: 'release-pr', protection_rules: [], ...environment } }
+    }
+    if (policies === undefined) {
+      delete routes[at(`${ENV}/deployment-branch-policies?per_page=100`)]
+    } else {
+      routes[at(`${ENV}/deployment-branch-policies?per_page=100`)] = {
+        body: { total_count: policies.length, branch_policies: policies },
+      }
+    }
+
+    const { report } = await audit(routes)
+
+    expect(finding(report, 'release-token-environment').ok).toBe(false)
+    expect(finding(report, 'release-token-environment').fix).toBe('repo-apply release-environment')
+  })
+
+  test('flags a release-pr environment that no branch may deploy to', async () => {
+    const routes = baselineRepo()
+    routes[at(ENV)] = {
+      body: {
+        name: 'release-pr',
+        protection_rules: [],
+        deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+      },
+    }
+    routes[at(`${ENV}/deployment-branch-policies?per_page=100`)] = {
+      body: { total_count: 0, branch_policies: [] },
+    }
+
+    const { report } = await audit(routes)
+
+    const environment = finding(report, 'release-token-environment')
+    expect(environment.ok).toBe(false)
+    expect(environment.fix).toBe('repo-apply release-environment')
+    expect(environment.summary).toBe(
+      "No branch may deploy to the `release-pr` environment, so the release workflow can't read the release token there.",
+    )
+  })
+
+  test('counts a release token in the release-pr environment as set', async () => {
+    const { report } = await audit(baselineRepo())
+
+    expect(finding(report, 'release-token').ok).toBe(true)
+    expect(finding(report, 'release-token').summary).toContain('release-pr')
+    expect(finding(report, 'release-token-environment').ok).toBe(true)
+  })
+
+  test('says what is left on a private repository without a paid plan', async () => {
+    const routes = baselineRepo()
+    const repo = routes[at('')]?.body as Record<string, unknown>
+    repo.private = true
+    repo.visibility = 'private'
+    routes[at('rulesets?includes_parents=false&per_page=100')] = { status: 403 }
+    routes[rulesAt('dev')] = { status: 403 }
+    routes[rulesAt('main')] = { status: 403 }
+    routes[at('actions/secrets?per_page=100')] = {
+      body: { secrets: [{ name: 'RELEASE_PR_TOKEN' }] },
+    }
+    routes[at(ENV)] = { status: 403 }
+    routes[at(`${ENV}/deployment-branch-policies?per_page=100`)] = { status: 403 }
+    routes[at(`${ENV}/secrets?per_page=100`)] = { status: 403 }
+
+    const { report } = await audit(routes)
+
+    expect(finding(report, 'release-token-environment').ok).toBe(false)
+    expect(finding(report, 'release-token-environment').fix).toStartWith('manual')
+    expect(finding(report, 'release-token-environment').fix).toContain('Workflows permission')
+    expect(finding(report, 'release-token').ok).toBe(true)
   })
 
   test('flags a release token with no recorded expiry', async () => {
@@ -410,7 +551,7 @@ describe('the release flow', () => {
 
     const { report } = await audit(routes)
 
-    expect(notOk(report)).toEqual(['unused-secrets'])
+    expect(notOk(report)).toEqual(['release-token-environment', 'unused-secrets'])
     expect(finding(report, 'unused-secrets').summary).toContain('OLD_NPM_TOKEN')
     expect(finding(report, 'unused-secrets').summary).not.toContain('RELEASE_PR_TOKEN')
   })
