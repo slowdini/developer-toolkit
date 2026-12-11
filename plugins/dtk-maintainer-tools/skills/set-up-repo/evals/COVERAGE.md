@@ -31,7 +31,8 @@ behavior against GitHub is covered by the tests, which run them against a
 stubbed `gh`.
 
 The suite has not been measured against no skill. Six of its cases were
-measured old skill against new, below; the rest are drafts until a run
+measured old skill against new, below. Two of those prompts have changed
+since, so four stand measured as they are; the rest are drafts until a run
 compares them. No case fills in a version command for a
 real manifest: the example commands in the reference were run by hand. No case
 covers what the report on a finished release flow says about Conventional
@@ -64,6 +65,13 @@ Counts are runs that passed the assertion.
   one line. In the release-flow case, whose request doesn't say, one run asked
   and one assumed someone approves and said so. Both passed.
 - Mean tokens per session: 234,903 old, 247,060 new.
+- After this run, the prompts of
+  `release-flow-is-not-pushed-on-a-trunk-repository` and
+  `main-ruleset-waits-for-the-workflows` were brought up to date with
+  `repo-audit` (#62): the release token's fix stores it in the `release-pr`
+  environment, and the audit adds a `release-token-environment` finding. The
+  counts above are for the earlier prompts, and both cases are unmeasured as
+  they stand.
 
 Limitations:
 
