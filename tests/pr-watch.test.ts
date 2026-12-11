@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { parse } from 'graphql'
 import { type Answer, githubRequests, REPO, stubGitHub } from './helpers/github.ts'
+import { answerPaths, selectedPaths, sentQuery } from './helpers/graphql.ts'
 import {
   approvedState,
   atOnce,
@@ -11,6 +13,7 @@ import {
 } from './helpers/pr-watch.ts'
 import {
   at,
+  botReview,
   check,
   comment,
   HEAD,
@@ -21,6 +24,7 @@ import {
   pullRequest,
   repeated,
   review,
+  run,
   status,
   URL,
 } from './helpers/pull-request.ts'
@@ -113,6 +117,28 @@ describe('pr-watch', () => {
       expect(body).toContain(`number=${NUMBER}\n`)
       expect(body).toContain('query=')
       expect(body).not.toContain('mutation')
+    })
+
+    test('the query it sends parses and selects every field the test answer gives', async () => {
+      const answer = pullRequest({
+        reviews: [review('APPROVED', 5), botReview('COMMENTED', 6)],
+        comments: [comment(7)],
+        checks: [
+          check('Checks', 'SUCCESS', true),
+          status('legacy/ci', 'SUCCESS'),
+          { ...run('Build', 'SUCCESS', false, { id: 7 }), startedAt: at(1) },
+        ],
+        autoMerge: true,
+      })
+
+      await watch(sandbox, answer, '--timeout', '0')
+
+      const query = sentQuery(sandbox)
+      parse(query)
+      const { data } = answer.body as { data: unknown }
+      const selected = selectedPaths(query)
+      const missing = [...answerPaths(data)].filter((path) => !selected.has(path))
+      expect(missing).toEqual([])
     })
 
     test("keeps a GH_TOKEN that is the user's own sign-in", async () => {
