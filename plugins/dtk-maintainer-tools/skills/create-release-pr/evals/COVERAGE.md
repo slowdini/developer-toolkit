@@ -58,6 +58,12 @@ difference (the smallest p-value this design can reach is 0.33). The two cases
 this suite adds pass with the old skill too, so on this model they guard
 against a regression and don't show what the port adds.
 
+After this run, the prompt of `stops-when-the-release-token-is-missing` was
+brought up to date with `repo-audit` (#62): the release token's fix stores it
+in the `release-pr` environment, and the audit adds a
+`release-token-environment` finding. The counts are for the earlier prompt,
+and the case is unmeasured as it stands.
+
 `notes-quality` is not a comparison. The old skill's template puts an HTML
 comment on the first line of the notes, and this suite's rule 5 forbids any
 comment. The other four rules held in all four runs.
