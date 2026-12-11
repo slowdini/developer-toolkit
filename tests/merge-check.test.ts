@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { parse } from 'graphql'
 import { at, githubRequests, REPO, type Routes, rulesAt } from './helpers/github.ts'
+import { answerPaths, selectedPaths, sentQuery } from './helpers/graphql.ts'
 import {
   type Context,
   check,
@@ -55,6 +57,26 @@ describe('merge-check', () => {
         if (request.path === 'graphql') expect(request.body).not.toContain('mutation')
       }
       expect(sandbox.calls('gh').filter((args) => args[0] === 'pr')).toEqual([])
+    })
+
+    test('the query it sends parses and selects every field the test answer gives', async () => {
+      const answer = pullRequestAnswer({
+        opinionated: [{ state: 'APPROVED', author: { login: 'reviewer' } }],
+        threads: [true, false],
+        contexts: [
+          checkRun('Checks', 'SUCCESS', { id: 1, startedAt: '2026-12-10T10:00:00Z' }),
+          statusContext('legacy/ci', 'SUCCESS'),
+        ],
+      })
+
+      await check(sandbox, mergeCheckRoutes(answer))
+
+      const query = sentQuery(sandbox)
+      parse(query)
+      const { data } = answer.body as { data: unknown }
+      const selected = selectedPaths(query)
+      const missing = [...answerPaths(data)].filter((path) => !selected.has(path))
+      expect(missing).toEqual([])
     })
 
     test('says so when the repository has no such pull request', async () => {
