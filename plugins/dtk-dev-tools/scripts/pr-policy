@@ -20,7 +20,12 @@
 #                  until the bot approves or stops commenting
 #   draft          whether open-pr opens a pull request as a draft, which the user
 #                  then marks ready
-#   set_in         for each setting git's config gives, where it is set
+#   quiet_checks   the names of the checks that pr-watch reports without ending the
+#                  watch for them, unless a check is required
+#   quiet_logins   the logins whose conversation comments pr-watch reports without
+#                  ending the watch for them
+#   set_in         for each setting git's config gives, where it is set. A setting
+#                  that is set in more than one file names each, separated by ", ".
 #   warnings       a line for each setting it couldn't use
 #
 # The settings are git config keys, so they can be set for one repository, for every
@@ -32,6 +37,12 @@
 #   agent-pr.postReplies   true or false     you: false   bot: true
 #   agent-pr.reviewBots    true or false     you: false   bot: true
 #   agent-pr.draft         true or false     you: false   bot: false
+#   agent-pr.quietCheck    a check's name    you: none    bot: none
+#   agent-pr.quietLogin    a GitHub login    you: none    bot: none
+#
+# agent-pr.quietCheck and agent-pr.quietLogin can be set more than once, with
+# git config --add, and a repository's values add to the global ones. Every other
+# setting has one value, and a repository's wins.
 #
 # A repository that commits as a bot needs the bot set up on this machine. When it isn't,
 # part of the work would go out as you, so it stops with an error instead.
@@ -108,6 +119,55 @@ level() {
   esac
 }
 
+# A GitHub login, a bot's with or without [bot]. pr-watch takes the same.
+LOGIN='^[A-Za-z0-9][A-Za-z0-9_-]*(\[bot\])?$'
+
+# Sets values to every value of the key $1, which can be set more than once, one to a
+# line. Git reads the global config before the repository's, so a repository's values
+# add to the global ones. Each value comes once, in git's order. $2 says what a value
+# is, check or login: one that isn't is left out with a warning. $3 is the setting's
+# name in the output, recorded with the files the values it keeps come from.
+list() {
+  values=""
+  local all line origin value origins=""
+  all=$(git config --show-origin --get-all "agent-pr.$1" 2>/dev/null) || all=""
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    origin=${line%%	*}
+    value=${line#*	}
+    case $2 in
+      check)
+        if [ -z "$value" ]; then
+          warn "agent-pr.$1 has an empty value, which names no check. It is left out."
+          continue
+        fi
+        ;;
+      login)
+        if ! [[ $value =~ $LOGIN ]]; then
+          warn "agent-pr.$1 is \"$value\", which isn't a GitHub login. It is left out."
+          continue
+        fi
+        ;;
+    esac
+    case "
+$values" in
+      *"
+$value
+"*) continue ;;
+    esac
+    values="$values$value
+"
+    case ", $origins, " in
+      *", $origin, "*) ;;
+      *) origins="${origins:+$origins, }$origin" ;;
+    esac
+  done <<EOF
+$all
+EOF
+  [ -z "$origins" ] || set_in="$set_in$3	$origins
+"
+}
+
 rank() {
   case $1 in
     never) echo 0 ;;
@@ -152,6 +212,10 @@ boolean reviewBots "$default_review_bots" review_bots
 review_bots=$value
 boolean draft "$default_draft" draft
 draft=$value
+list quietCheck check quiet_checks
+quiet_checks=$values
+list quietLogin login quiet_logins
+quiet_logins=$values
 
 if [ "$(rank "$auto_push")" -gt "$(rank "$auto_commit")" ]; then
   warn "agent-pr.autoPush is $auto_push, but agent-pr.autoCommit is $auto_commit, and a push goes no further than the commits. It is $auto_commit."
@@ -167,6 +231,8 @@ jq -n \
   --argjson post_replies "$post_replies" \
   --argjson review_bots "$review_bots" \
   --argjson draft "$draft" \
+  --arg quiet_checks "$quiet_checks" \
+  --arg quiet_logins "$quiet_logins" \
   --arg set_in "$set_in" \
   --arg warnings "$warnings" \
   '{
@@ -178,6 +244,8 @@ jq -n \
     post_replies: $post_replies,
     review_bots: $review_bots,
     draft: $draft,
+    quiet_checks: ($quiet_checks | split("\n") | map(select(. != ""))),
+    quiet_logins: ($quiet_logins | split("\n") | map(select(. != ""))),
     set_in: ($set_in | split("\n") | map(select(. != "") | split("\t") | {key: .[0], value: .[1]})
       | from_entries),
     warnings: ($warnings | split("\n") | map(select(. != "")))

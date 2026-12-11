@@ -2,7 +2,8 @@
 # pr-watch: watches one pull request and says what happened to it. It only reads.
 #
 #   pr-watch [--repo owner/repo] [--interval SECONDS] [--timeout SECONDS]
-#            [--after TIMESTAMP] [--ignore EVENT]... NUMBER
+#            [--after TIMESTAMP] [--ignore EVENT]... [--quiet-check NAME]...
+#            [--quiet-login LOGIN]... NUMBER
 #
 # It looks at the pull request every --interval seconds, 60 unless told otherwise, and
 # prints one JSON object when something needs doing or the pull request is finished.
@@ -12,10 +13,12 @@
 #   changes-requested   a review asks for changes, and its author hasn't answered since
 #   conflict            it conflicts with its base branch
 #   behind              the base branch's rules want it up to date, and it isn't
-#   checks-failed       a check failed, and none is still running or a required one failed
-#   commented           someone other than its author commented, and the author hasn't
-#                       answered since
-#   approved            it is approved, no check is still running, and it hasn't merged
+#   checks-failed       a check that isn't quiet failed, and none that isn't quiet is still
+#                       running or a required one failed
+#   commented           someone other than its author commented, not only quietly, and the
+#                       author hasn't answered since
+#   approved            it is approved, no check that isn't quiet is still running, and it
+#                       hasn't merged
 #   timeout             none of these within --timeout seconds, two days unless told otherwise
 #
 # A review that comments or asks for changes, and a comment on the pull request, end the
@@ -33,6 +36,15 @@
 # changes-requested, conflict, behind, checks-failed or commented, and can be given more
 # than once. Leaving out changes-requested leaves out every review that asks for
 # changes, so none comes back as `commented`.
+#
+# --quiet-check NAME makes the check with that whole name quiet, and --quiet-login LOGIN
+# the conversation comments of that account, compared without case and with or without
+# [bot]. Each can be given more than once. Something quiet doesn't end the watch, and a
+# quiet check that is still running doesn't hold back `approved`. A report still lists
+# it, with "quiet": true: a quiet check that failed in `checks.failed`, and a quiet
+# comment in `comments` when another comment ends the watch. A required check is never
+# quiet, and the account's reviews aren't either. --ignore still leaves a whole event
+# out.
 #
 # It runs gh as you. A review you are still writing shows to it before you submit it,
 # and it leaves that one out.
@@ -94,15 +106,32 @@ look() {
 # Reads GitHub's answer and prints the report, on one line. It prints nothing for an
 # answer that doesn't hold a pull request.
 decide() {
-  jq -c --arg after "$after" --arg ignore "$ignore" -f "$HERE/lib/pr-watch.jq" 2>/dev/null
+  jq -c --arg after "$after" --arg ignore "$ignore" \
+    --argjson quiet_checks "$quiet_checks" --argjson quiet_logins "$quiet_logins" \
+    -f "$HERE/lib/pr-watch.jq" 2>/dev/null
 }
 
 seconds() { [[ $1 =~ ^[0-9]+$ ]]; }
 
-repo="" number="" interval=60 timeout=172800 after="" ignore=""
+# Prints the lines of $1 as a JSON array of strings, without the empty ones.
+json_lines() {
+  printf '%s' "$1" | jq -Rsc 'split("\n") | map(select(. != ""))'
+}
+
+# A GitHub login, a bot's with or without [bot].
+LOGIN='^[A-Za-z0-9][A-Za-z0-9_-]*(\[bot\])?$'
+
+# The quiet checks and logins are collected one to a line: a check's name can hold spaces.
+repo="" number="" interval=60 timeout=172800 after="" ignore="" quiet_checks="" quiet_logins=""
 while [ $# -gt 0 ]; do
   case $1 in
-    --repo | --interval | --timeout | --after | --ignore)
+    --quiet-check)
+      [ -n "${2:-}" ] || die "--quiet-check takes the name of a check. Got nothing."
+      quiet_checks="$quiet_checks$2
+"
+      shift 2
+      ;;
+    --repo | --interval | --timeout | --after | --ignore | --quiet-login)
       [ $# -ge 2 ] || die "$1 needs a value"
       case $1 in
         --repo) repo=$2 ;;
@@ -125,6 +154,11 @@ while [ $# -gt 0 ]; do
             *) die "--ignore takes changes-requested, conflict, behind, checks-failed or commented. Got: $2" ;;
           esac
           ;;
+        --quiet-login)
+          [[ $2 =~ $LOGIN ]] || die "--quiet-login takes a GitHub login, such as vercel[bot]. Got: $2"
+          quiet_logins="$quiet_logins$2
+"
+          ;;
       esac
       shift 2
       ;;
@@ -144,6 +178,8 @@ done
   || die "give the number of the pull request to watch. Got: ${number:-nothing}"
 [ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
 valid_repo "$repo" || die "not a GitHub repository name: $repo"
+quiet_checks=$(json_lines "$quiet_checks")
+quiet_logins=$(json_lines "$quiet_logins")
 
 started=$(date +%s)
 looks=0 failed=0 approved="" last=""

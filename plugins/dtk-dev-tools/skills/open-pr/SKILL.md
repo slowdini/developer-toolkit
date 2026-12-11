@@ -65,6 +65,7 @@ Once per session (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to t
 
 It prints JSON. Its `mode` decides the rest of this skill, and
 `dtk-dev-tools:address-pr-feedback` reads the settings it carries.
+Its `quiet_checks` and `quiet_logins` go to the watch in section 6.
 If it fails, report its message and stop: the repository commits as a bot
 that isn't set up on this machine, so part of the work would go out as the
 user.
@@ -245,6 +246,14 @@ The report doesn't end the work. Before ending the turn, start the watch:
 "${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" NUMBER
 ```
 
+Give it one `--quiet-check "NAME"` for each entry of `quiet_checks` in
+section 1's JSON, and one `--quiet-login "LOGIN"` for each entry of
+`quiet_logins`. Quote each value: a check's name can hold spaces.
+
+```sh
+"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --quiet-check "Lighthouse report" --quiet-login "netlify[bot]" NUMBER
+```
+
 It prints one JSON object when something happens, which can take days. Run it
 as a background command, where the harness has one that continues the session
 when the command exits. Where it has none, run it with a `--timeout` the
@@ -257,6 +266,11 @@ harness allows, and say when that ends that nobody is watching.
 | `merged`, `closed` | Report it. The flow is finished. |
 | `timeout` | Report that it still waits. The user asks for the watch again. |
 
+An entry of `checks.failed` or `comments` marked `"quiet": true` isn't work.
+The user set that check aside, or listed that account as one whose comments
+carry no feedback. Don't investigate, fix or rerun a quiet check, and name it
+in the report as failed and set aside.
+
 Don't watch again while something waits on the user, a PAUSE or an
 escalation. Their answer comes first.
 
@@ -265,8 +279,15 @@ A draft is watched like any other pull request. When the watch ends with
 and don't mark it ready.
 
 An event that comes back with the same `head_oid`, after a pass that changed
-nothing, isn't worked on twice. Report it. When the user says to leave it,
-watch with `--ignore EVENT`.
+nothing, isn't worked on twice. Report it. When the user says to leave alone
+one check that nothing requires (`required` is `false`), watch again with
+`--quiet-check "NAME"`, not `--ignore checks-failed`, which would also hide a
+required check's failure. When they say to leave one account's conversation
+comments, use `--quiet-login "LOGIN"`. Say that
+`git config --add agent-pr.quietCheck "NAME"` or
+`git config --add agent-pr.quietLogin "LOGIN"` makes it lasting, and don't run
+it: the user's config is theirs to change. When the user wants a whole event
+left out, watch with `--ignore EVENT`.
 
 ## Gotchas
 

@@ -17,6 +17,8 @@ interface Policy {
   post_replies: boolean
   review_bots: boolean
   draft: boolean
+  quiet_checks: string[]
+  quiet_logins: string[]
   set_in: Record<string, string>
   warnings: string[]
 }
@@ -247,6 +249,94 @@ describe('pr-policy', () => {
       const result = await policy(repo)
       expect(result.post_replies).toBe(true)
       expect(result.draft).toBe(false)
+    })
+  })
+
+  describe('quiet checks and logins', () => {
+    const local = `file:${join('.git', 'config')}`
+
+    test('both are empty until set, as you and as the bot', async () => {
+      const asYou = await initRepo(sandbox, REMOTE, { name: 'you/widgets' })
+      installBotCheck()
+      const asBot = await initRepo(sandbox, REMOTE, { name: 'bot/widgets', asBot: true })
+
+      for (const repo of [asYou, asBot]) {
+        const result = await policy(repo)
+        expect(result.quiet_checks).toEqual([])
+        expect(result.quiet_logins).toEqual([])
+        expect(result.set_in).not.toHaveProperty('quiet_checks')
+        expect(result.set_in).not.toHaveProperty('quiet_logins')
+      }
+    })
+
+    test('reads every value of agent-pr.quietCheck, in order', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'e2e tests (chrome)')
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'Deploy preview')
+
+      const result = await policy(repo)
+      expect(result.quiet_checks).toEqual(['e2e tests (chrome)', 'Deploy preview'])
+      expect(result.set_in.quiet_checks).toBe(local)
+      expect(result.warnings).toEqual([])
+    })
+
+    test("a repository's values add to the global ones", async () => {
+      await git('config', '--global', '--add', 'agent-pr.quietCheck', 'e2e')
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'Deploy preview')
+
+      const result = await policy(repo)
+      expect(result.quiet_checks).toEqual(['e2e', 'Deploy preview'])
+      const files = (result.set_in.quiet_checks ?? '').split(', ')
+      expect(files).toHaveLength(2)
+      expect(files[0]).toStartWith('file:')
+      expect(files[0]).not.toBe(local)
+      expect(files[1]).toBe(local)
+    })
+
+    test('a value set twice comes once', async () => {
+      await git('config', '--global', '--add', 'agent-pr.quietCheck', 'e2e')
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'lint')
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'e2e')
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'lint')
+
+      const result = await policy(repo)
+      expect(result.quiet_checks).toEqual(['e2e', 'lint'])
+      expect(result.warnings).toEqual([])
+    })
+
+    test('an empty value is left out, with a warning', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', '')
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'e2e')
+
+      const result = await policy(repo)
+      expect(result.quiet_checks).toEqual(['e2e'])
+      expect(result.warnings).toEqual([
+        'agent-pr.quietCheck has an empty value, which names no check. It is left out.',
+      ])
+    })
+
+    test("a quietLogin that isn't a login is left out, with a warning", async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietLogin', 'not a login')
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietLogin', 'vercel[bot]')
+
+      const result = await policy(repo)
+      expect(result.quiet_logins).toEqual(['vercel[bot]'])
+      expect(result.warnings).toEqual([
+        'agent-pr.quietLogin is "not a login", which isn\'t a GitHub login. It is left out.',
+      ])
+    })
+
+    test('says where the logins are set', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietLogin', 'Vercel[bot]')
+
+      const result = await policy(repo)
+      expect(result.quiet_logins).toEqual(['Vercel[bot]'])
+      expect(result.set_in.quiet_logins).toStartWith('file:')
     })
   })
 

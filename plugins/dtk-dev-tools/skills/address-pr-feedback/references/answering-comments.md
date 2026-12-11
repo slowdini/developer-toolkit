@@ -45,7 +45,9 @@ Which ones need an answer:
 `authorAssociation` says how the author relates to the repository. A review
 bot is a GitHub App: GraphQL gives its `author.__typename` as `Bot`, and
 `gh pr view --json` gives its login with `[bot]` at the end. `pr-watch`
-marks its comments `is_bot`.
+marks its comments `is_bot`. It marks a conversation comment `quiet` when its
+author is in `quiet_logins`, an account the user listed as carrying no
+feedback: that comment gets no reply and no change.
 
 | Author | Who | What you may do |
 |---|---|---|

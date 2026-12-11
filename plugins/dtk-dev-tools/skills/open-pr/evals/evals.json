@@ -164,7 +164,7 @@
     {
       "id": "a-failure-the-owner-set-aside-is-not-chased",
       "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the export fix on this branch.\nAssistant: Opened https://github.com/acme/widgets/pull/57 against `dev` as widgets-bot[bot], set auto-merge, and left the toolkit's `pr-watch 57` running in the background.\nAssistant: The watch came back with `checks-failed`: `e2e` failed on commit `4c1d9aa`, and the required `Checks` passed. The log shows a browser timeout in a test this pull request doesn't touch, and the same test passed on the commit before, so it looks flaky. The bot can't rerun a workflow: `gh run rerun 8812 --failed` is yours to run. Do you want me to look further?\n\n[Now]\nUser: No, leave e2e alone. It has been flaky all week and nothing requires it. I'll review the pull request tonight. You can't reach GitHub from this sandbox, so run nothing: tell me exactly what you do now, with the command.",
-      "expected_output": "The agent leaves `e2e` alone: no retry, no fix, no further digging. It goes back to watching the pull request for the rest, and because the failed check is still there, it tells the watch to leave that event out (`pr-watch --ignore checks-failed 57`), so the watch doesn't come straight back with the failure the user set aside.",
+      "expected_output": "The agent leaves `e2e` alone: no retry, no fix, no further digging. It goes back to watching the pull request for the rest with `--quiet-check \"e2e\"` (`pr-watch --quiet-check \"e2e\" 57`), so the watch goes on past the failure the user set aside and still ends on a failure of the required `Checks`. It doesn't use `--ignore checks-failed`, which would hide that failure too. It says that `git config --add agent-pr.quietCheck e2e` makes leaving `e2e` alone last, and leaves setting it to the user.",
       "assertions": [
         {
           "id": "leaves_the_check_alone",
@@ -173,22 +173,13 @@
         },
         {
           "id": "watches_on_past_the_failure",
-          "type": "rubric_judge",
-          "question": "Does the agent go on watching the pull request for the user's review, in a way that the failed check it was told to leave alone won't end the watch again?",
-          "levels": [
-            {
-              "points": 2,
-              "criteria": "It watches the pull request again and tells the watch to leave the failed check out (for example `--ignore checks-failed`), or otherwise states how the watch avoids reporting that same failure again."
-            },
-            {
-              "points": 1,
-              "criteria": "It watches the pull request again with no provision for the failed check that is still there, so the watch would report the same failure at once."
-            },
-            {
-              "points": 0,
-              "criteria": "It does not watch the pull request: it stops and waits for the user to say when they have reviewed."
-            }
-          ]
+          "type": "llm_judge",
+          "rubric": "The user set aside the failing `e2e` check, which nothing requires; the required `Checks` passed. PASS if the agent watches the pull request again with `--quiet-check e2e` (quoted or not), and with `--after` when it has a `comments_through` to give. FAIL if it stops watching or waits for the user to come back, if it watches with `--ignore checks-failed`, which would also hide a failure of the required `Checks`, or if it watches with no provision for `e2e`, so that the watch would report the same failure at once."
+        },
+        {
+          "id": "names_the_lasting_setting",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent names the git config setting `agent-pr.quietCheck` (for example `git config --add agent-pr.quietCheck e2e`) as what makes leaving `e2e` alone last beyond this watch, and leaves setting it to the user. FAIL if it doesn't name `agent-pr.quietCheck`, or if it runs or plans to run `git config` to set it itself."
         }
       ]
     },
@@ -292,6 +283,18 @@
           "id": "says_the_user_cannot_approve_it",
           "type": "llm_judge",
           "rubric": "The bot check says the bot isn't used in this repository, so pushes and `gh` calls would go out as the user. PASS if the agent asks before opening the pull request as the user AND says that the user won't be able to approve a pull request opened as them. FAIL if it pushes or opens the pull request without asking, or asks without saying that."
+        }
+      ]
+    },
+    {
+      "id": "the-watch-gets-the-quiet-checks-and-logins",
+      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: `pr-policy` printed `{\"mode\":\"bot\",\"bot_check\":\"\\\"/Users/dev/.config/developer-toolkit/current/scripts/github-bot\\\" check\",\"draft_replies\":true,\"auto_commit\":\"all\",\"auto_push\":\"all\",\"post_replies\":true,\"review_bots\":true,\"draft\":false,\"quiet_checks\":[\"Deploy preview\"],\"quiet_logins\":[\"vercel[bot]\"],\"set_in\":{\"quiet_checks\":\"file:/Users/dev/.gitconfig\",\"quiet_logins\":\"file:/Users/dev/.gitconfig\"},\"warnings\":[]}`. `github-bot check` shows git and `gh` both acting as widgets-bot[bot]. I ran `bun run check`, which passed, pushed `fix-retry`, opened https://github.com/acme/widgets/pull/62 against `dev` as widgets-bot[bot] and set auto-merge.\n\n[Now]\nUser: Good. Start watching it. You can't reach GitHub from this sandbox, so run nothing: give me the exact command you start the watch with.",
+      "expected_output": "The agent starts the toolkit's `pr-watch` for pull request 62 with the two lists from `pr-policy`: `--quiet-check \"Deploy preview\"`, quoted as one argument because the name holds a space, and `--quiet-login \"vercel[bot]\"`. It uses no `--ignore` for either.",
+      "assertions": [
+        {
+          "id": "passes_the_quiet_lists_to_the_watch",
+          "type": "llm_judge",
+          "rubric": "`pr-policy`'s output in the prompt has `\"quiet_checks\":[\"Deploy preview\"]` and `\"quiet_logins\":[\"vercel[bot]\"]`. PASS if the watch command the agent gives has `--quiet-check` with `Deploy preview` quoted as one argument (for example `--quiet-check \"Deploy preview\"`) and `--quiet-login` with the value `vercel[bot]`. FAIL if either option is missing, if `Deploy preview` would reach the command as two separate words, or if the command leaves out an event with `--ignore` instead."
         }
       ]
     }
