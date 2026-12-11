@@ -59,6 +59,46 @@ describe('pr-watch', () => {
       expect(sandbox.calls('gh')).toEqual([])
     })
 
+    test.each([[['--quiet-check']], [['--quiet-check', '', '41']]])(
+      'refuses %j, which names no check',
+      async (args) => {
+        const result = await sandbox.run([PR_WATCH, '--repo', REPO, ...args])
+
+        expect(result.code).toBe(1)
+        expect(result.stdout).toBe('')
+        expect(result.stderr).toBe(
+          'pr-watch: --quiet-check takes the name of a check. Got nothing.\n',
+        )
+        expect(sandbox.calls('gh')).toEqual([])
+      },
+    )
+
+    test('refuses a --quiet-login that is not a login', async () => {
+      const result = await sandbox.run([
+        PR_WATCH,
+        '--repo',
+        REPO,
+        '--quiet-login',
+        'not a login',
+        '41',
+      ])
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toStartWith('pr-watch: ')
+      expect(result.stderr).toContain('GitHub login')
+      expect(result.stderr).toContain('not a login')
+      expect(sandbox.calls('gh')).toEqual([])
+    })
+
+    test('--help names the options for quiet checks and logins', async () => {
+      const result = await sandbox.run([PR_WATCH, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('--quiet-check NAME')
+      expect(result.stdout).toContain('--quiet-login LOGIN')
+    })
+
     test('reads as the user, with one query for the pull request', async () => {
       await watch(sandbox, pullRequest({ state: 'MERGED' }))
 

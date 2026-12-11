@@ -12,6 +12,7 @@ import {
   at,
   BOT_LOGIN,
   botReview,
+  type Comment,
   check,
   comment,
   looks,
@@ -26,6 +27,11 @@ import {
 import type { Sandbox } from './helpers/sandbox.ts'
 
 let sandbox: Sandbox
+
+/** A conversation comment from a GitHub App, which GraphQL names without `[bot]`. */
+function botComment(minutes: number, login: string): Comment {
+  return { ...comment(minutes, login), author: { login, __typename: 'Bot' } }
+}
 
 beforeEach(() => {
   sandbox = watchSandbox()
@@ -336,6 +342,57 @@ describe('what pr-watch makes of a look', () => {
         { author: '', is_bot: false, at: at(6) },
       ])
     })
+
+    test("a comment from a quiet login doesn't end the watch", async () => {
+      const commented = pullRequest({ comments: [botComment(5, 'vercel')] })
+
+      expect(await atOnce(sandbox, commented, '--quiet-login', 'vercel')).toBe('timeout')
+      expect(await atOnce(sandbox, commented)).toBe('commented')
+    })
+
+    test('a quiet login is compared without case and without [bot]', async () => {
+      const commented = pullRequest({ comments: [botComment(5, 'vercel')] })
+
+      expect(await atOnce(sandbox, commented, '--quiet-login', 'Vercel[bot]')).toBe('timeout')
+    })
+
+    test("a quiet login's review still ends the watch", async () => {
+      const reviewed = pullRequest({ reviews: [review('COMMENTED', 5, 'vercel')] })
+
+      const result = report(await watch(sandbox, reviewed, '--quiet-login', 'vercel'))
+      expect(result.event).toBe('commented')
+      expect(result.comments?.[0]).toMatchObject({ author: 'vercel', at: at(5) })
+      expect(result.comments?.[0]).not.toHaveProperty('quiet')
+    })
+
+    test('another comment ends the watch, and the quiet one is listed with its mark', async () => {
+      const commented = pullRequest({
+        comments: [botComment(5, 'vercel'), comment(6, 'colleague')],
+      })
+
+      const result = report(await watch(sandbox, commented, '--quiet-login', 'vercel[bot]'))
+      expect(result.event).toBe('commented')
+      expect(result.comments?.map((one) => one.author)).toEqual(['vercel', 'colleague'])
+      expect(result.comments?.[0]).toMatchObject({ is_bot: true, at: at(5), quiet: true })
+      expect(result.comments?.[1]).toMatchObject({ is_bot: false, at: at(6) })
+      expect(result.comments?.[1]).not.toHaveProperty('quiet')
+    })
+
+    test('a person can be quiet too', async () => {
+      const commented = pullRequest({ comments: [comment(5, OWNER_LOGIN)] })
+
+      expect(await atOnce(sandbox, commented, '--quiet-login', OWNER_LOGIN)).toBe('timeout')
+    })
+
+    test('comments_through moves past a quiet comment', async () => {
+      const commented = pullRequest({ comments: [botComment(5, 'vercel')] })
+
+      const result = report(
+        await watch(sandbox, commented, '--timeout', '0', '--quiet-login', 'vercel'),
+      )
+      expect(result.event).toBe('timeout')
+      expect(result.comments_through).toBe(at(5))
+    })
   })
 
   describe('conflicts and a branch that is behind', () => {
@@ -550,6 +607,88 @@ describe('what pr-watch makes of a look', () => {
 
       expect(result.event).toBe('timeout')
       expect(result.checks).toEqual({ failed: [], pending: [] })
+    })
+
+    test("a failed check that is quiet doesn't end the watch", async () => {
+      const failing = pullRequest({ checks: [check('e2e', 'FAILURE')], rollup: 'FAILURE' })
+
+      expect(await atOnce(sandbox, failing, '--quiet-check', 'e2e')).toBe('timeout')
+      expect(await atOnce(sandbox, failing)).toBe('checks-failed')
+    })
+
+    test('a quiet check is matched by its whole name', async () => {
+      const failing = pullRequest({
+        checks: [check('e2e tests (chrome)', 'FAILURE')],
+        rollup: 'FAILURE',
+      })
+
+      expect(await atOnce(sandbox, failing, '--quiet-check', 'e2e')).toBe('checks-failed')
+      expect(await atOnce(sandbox, failing, '--quiet-check', 'e2e tests (chrome)')).toBe('timeout')
+    })
+
+    test('a required check is never quiet', async () => {
+      const failing = pullRequest({ checks: [check('e2e', 'FAILURE', true)], rollup: 'FAILURE' })
+
+      expect(await atOnce(sandbox, failing, '--quiet-check', 'e2e')).toBe('checks-failed')
+    })
+
+    test('another failure still ends the watch, and the quiet one is marked', async () => {
+      const failing = pullRequest({
+        checks: [check('e2e', 'FAILURE'), check('lint', 'FAILURE')],
+        rollup: 'FAILURE',
+      })
+
+      const result = report(await watch(sandbox, failing, '--quiet-check', 'e2e'))
+      expect(result.event).toBe('checks-failed')
+      const e2e = result.checks.failed.find((one) => one.name === 'e2e')
+      const lint = result.checks.failed.find((one) => one.name === 'lint')
+      expect(e2e).toMatchObject({ conclusion: 'FAILURE', required: false, quiet: true })
+      expect(lint).toMatchObject({ conclusion: 'FAILURE', required: false })
+      expect(lint).not.toHaveProperty('quiet')
+    })
+
+    test("a quiet check that is still running doesn't hold back approved", async () => {
+      const running = pullRequest({
+        ...approvedState,
+        checks: [check('Checks', 'SUCCESS', true), check('e2e', null)],
+        rollup: 'PENDING',
+      })
+
+      const result = report(await watch(sandbox, running, '--quiet-check', 'e2e'))
+      expect(result.event).toBe('approved')
+      expect(result.checks.pending).toContain('e2e')
+      expect(await atOnce(sandbox, running)).toBe('timeout')
+    })
+
+    test("a quiet check that is still running doesn't hold back another failure", async () => {
+      const failing = pullRequest({
+        checks: [check('e2e', null), check('lint', 'FAILURE')],
+        rollup: 'FAILURE',
+      })
+
+      expect(await atOnce(sandbox, failing, '--quiet-check', 'e2e')).toBe('checks-failed')
+      expect(await atOnce(sandbox, failing)).toBe('timeout')
+    })
+
+    test('a quiet commit status counts by its context', async () => {
+      const failing = pullRequest({
+        checks: [status('deploy/preview', 'FAILURE')],
+        rollup: 'FAILURE',
+      })
+
+      expect(await atOnce(sandbox, failing, '--quiet-check', 'deploy/preview')).toBe('timeout')
+    })
+
+    test('--quiet-check can be given more than once', async () => {
+      const failing = pullRequest({
+        checks: [check('e2e', 'FAILURE'), check('lint', 'FAILURE')],
+        rollup: 'FAILURE',
+      })
+
+      expect(await atOnce(sandbox, failing, '--quiet-check', 'e2e')).toBe('checks-failed')
+      expect(await atOnce(sandbox, failing, '--quiet-check', 'e2e', '--quiet-check', 'lint')).toBe(
+        'timeout',
+      )
     })
 
     test("with more checks than one page holds, GitHub's own summary decides", async () => {

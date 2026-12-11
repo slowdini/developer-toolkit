@@ -1,7 +1,8 @@
 # Says what one look at a pull request means.
 #
 # Input: GitHub's answer to pr-watch's query. $after is a time or "", and $ignore holds
-# the events to leave out, separated by spaces.
+# the events to leave out, separated by spaces. $quiet_checks holds the names of the
+# quiet checks, and $quiet_logins the logins whose conversation comments are quiet.
 #
 # Output: the report pr-watch prints. Its `event` is null while there is nothing to do.
 # Nothing comes out when the answer doesn't hold a pull request.
@@ -14,9 +15,15 @@ def by: .author.login // "";
 def from_bot: (.author.__typename // "") == "Bot";
 def passed: . == "SUCCESS" or . == "NEUTRAL" or . == "SKIPPED";
 def waiting: . == "PENDING" or . == "EXPECTED";
+# A login as it is compared: GraphQL gives a bot's without [bot], and people write it with.
+def plain: ascii_downcase | sub("\\[bot\\]$"; "");
+# What to add to an entry of the report that is quiet when q holds. The report never says
+# that an entry isn't quiet, so a report with nothing quiet reads as it did before.
+def mark(q): if q then {quiet: true} else {} end;
 
 (.data.repository.pullRequest | objects) as $pr
 | ($ignore | split(" ")) as $ignored
+| ($quiet_logins | map(plain)) as $quiet_by
 | ($pr.author.login // "") as $author
 
 # --- Reviews ---
@@ -44,15 +51,16 @@ def waiting: . == "PENDING" or . == "EXPECTED";
 # it, unless it carries line comments: then it is a comment itself, and its body doesn't
 # matter. A later approval of the same reviewer answers it. A dismissed review no longer
 # counts. A request for changes that is left out with --ignore isn't brought back as a
-# comment.
+# comment. A conversation comment from a quiet login is quiet: it is listed, but it
+# doesn't end the watch. That login's reviews aren't quiet.
 | [$reviews[] | select(.state == "APPROVED")] as $approvals
 | ($ignored | index("changes-requested") != null) as $no_requests
 | ([$reviews[] | select(by != $author and .state != "DISMISSED")
     | select(.state != "APPROVED" or (.comments.totalCount // 0) > 0)
     | select(($no_requests and .state == "CHANGES_REQUESTED") | not)
     | {author: by, is_bot: from_bot, at: .submittedAt}]
-   + [$pr.comments.nodes[]? | select(by != $author)
-    | {author: by, is_bot: from_bot, at: .createdAt}]
+   + [$pr.comments.nodes[]? | select(by != $author) | (by | plain) as $who
+    | {author: by, is_bot: from_bot, at: .createdAt} + mark(any($quiet_by[]; . == $who))]
    | map(select(. as $c | any($approvals[]; by == $c.author and .submittedAt > $c.at) | not))
    | sort_by(.at)) as $comments_all
 | ([$through, ($pr.comments.nodes[]? | select(by != $author) | .createdAt)] | newest)
@@ -65,6 +73,10 @@ def waiting: . == "PENDING" or . == "EXPECTED";
 # name, workflow and event are runs of one check. The later has the higher id, or the
 # later start where ids are missing, or comes later in GitHub's list where both are.
 # Commit statuses come once per context already. The survivors keep GitHub's order.
+#
+# A quiet check is one that nothing requires and that has one of the quiet names, whole.
+# It is listed as failed or pending, but it neither ends the watch nor holds back an
+# approval.
 | $pr.statusCheckRollup as $rollup
 | ([$rollup.contexts.nodes[]?] | to_entries) as $listed
 | ([$listed[] | select(.value.__typename != "CheckRun")]
@@ -78,15 +90,20 @@ def waiting: . == "PENDING" or . == "EXPECTED";
    | if .__typename == "StatusContext"
      then {name: .context, done: (.state | waiting | not), conclusion: .state}
      else {name, done: (.status == "COMPLETED"), conclusion: (.conclusion // "")} end
-     + {required: (.isRequired == true)}] as $checks
+     + {required: (.isRequired == true)}
+   | .quiet = ((.required | not) and (.name as $name | any($quiet_checks[]; . == $name)))]
+  as $checks
 | [$checks[] | select(.done | not) | .name] as $pending
-| [$checks[] | select(.done and (.conclusion | passed | not)) | {name, conclusion, required}] as $failed
+| [$checks[] | select(.done and (.conclusion | passed | not))
+   | {name, conclusion, required} + mark(.quiet)] as $failed
 # With more checks than the one page read here, GitHub's own summary of them decides.
-# That summary can still count a run that a later run replaced.
+# That summary can still count a run that a later run replaced, and it can't leave a
+# quiet check out.
 | ($rollup.contexts.pageInfo.hasNextPage == true) as $more
-| (if $more then ($rollup.state | waiting) else ($pending | length) > 0 end) as $running
+| (if $more then ($rollup.state | waiting)
+   else any($checks[]; (.done or .quiet) | not) end) as $running
 | (if $more then ($rollup.state == "FAILURE" or $rollup.state == "ERROR")
-   else ($failed | length) > 0 end) as $failing
+   else any($failed[]; .quiet | not) end) as $failing
 
 | (if $pr.state == "MERGED" then "merged"
    elif $pr.state == "CLOSED" then "closed"
@@ -95,7 +112,7 @@ def waiting: . == "PENDING" or . == "EXPECTED";
    elif $pr.mergeStateStatus == "BEHIND" and ($ignored | index("behind") | not) then "behind"
    elif $failing and (($running | not) or any($failed[]; .required))
      and ($ignored | index("checks-failed") | not) then "checks-failed"
-   elif ($new_comments | length) > 0
+   elif any($new_comments[]; .quiet | not)
      and ($ignored | index("commented") | not) then "commented"
    elif $pr.reviewDecision == "APPROVED" and ($running | not) then "approved"
    else null end) as $event
