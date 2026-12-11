@@ -16,8 +16,12 @@
 #   auto_push      which commits to push without asking, the same way. It never goes
 #                  further than auto_commit.
 #   post_replies   whether to post the replies without showing them first
-#   review_bots    whether a review bot's comments may be acted on without asking,
-#                  until the bot approves or stops commenting
+#   review_bots    whether a review bot's findings may be acted on without asking
+#                  first, like the owner's
+#   review_bots_unasked
+#                  whether the commit, the push and the reply for a review bot's
+#                  comment go out without asking, whatever auto_commit, auto_push
+#                  and post_replies say, until the bot approves or stops commenting
 #   draft          whether open-pr opens a pull request as a draft, which the user
 #                  then marks ready
 #   quiet_checks   the names of the checks that pr-watch reports without ending the
@@ -35,10 +39,12 @@
 #   agent-pr.autoCommit    never|fixes|all   you: fixes   bot: all
 #   agent-pr.autoPush      never|fixes|all   you: fixes   bot: all
 #   agent-pr.postReplies   true or false     you: false   bot: true
-#   agent-pr.reviewBots    true or false     you: false   bot: true
+#   agent-pr.reviewBots    never|trust|all   you: never   bot: all
 #   agent-pr.draft         true or false     you: false   bot: false
 #   agent-pr.quietCheck    a check's name    you: none    bot: none
 #   agent-pr.quietLogin    a GitHub login    you: none    bot: none
+#
+# agent-pr.reviewBots also takes true and false, which mean all and never.
 #
 # agent-pr.quietCheck and agent-pr.quietLogin can be set more than once, with
 # git config --add, and a repository's values add to the global ones. Every other
@@ -119,6 +125,33 @@ level() {
   esac
 }
 
+# Sets value to never, trust or all for the key $1, or to $2 when it is unset or
+# unreadable. A value git reads as true is all, and one it reads as false is never.
+# $3 is the setting's name in the output.
+trust_level() {
+  value=$2
+  lookup "$1"
+  [ -n "$found" ] || return 0
+  local raw
+  raw=$(lower "${found#*	}")
+  case $raw in
+    never | trust | all)
+      value=$raw
+      record "$3"
+      return 0
+      ;;
+  esac
+  if raw=$(git config --type=bool --get "agent-pr.$1" 2>/dev/null); then
+    case $raw in
+      true) value=all ;;
+      *) value=never ;;
+    esac
+    record "$3"
+  else
+    warn "agent-pr.$1 is \"${found#*	}\", which is none of never, trust, all, true and false. It stays $2."
+  fi
+}
+
 # A GitHub login, a bot's with or without [bot]. pr-watch takes the same.
 LOGIN='^[A-Za-z0-9][A-Za-z0-9_-]*(\[bot\])?$'
 
@@ -187,7 +220,7 @@ if commits_as_bot; then
   default_auto_commit=all
   default_auto_push=all
   default_post_replies=true
-  default_review_bots=true
+  default_review_bots=all
   default_draft=false
 else
   mode=you
@@ -196,7 +229,7 @@ else
   default_auto_commit=fixes
   default_auto_push=fixes
   default_post_replies=false
-  default_review_bots=false
+  default_review_bots=never
   default_draft=false
 fi
 
@@ -208,8 +241,16 @@ level autoPush "$default_auto_push" auto_push
 auto_push=$value
 boolean postReplies "$default_post_replies" post_replies
 post_replies=$value
-boolean reviewBots "$default_review_bots" review_bots
-review_bots=$value
+trust_level reviewBots "$default_review_bots" review_bots
+review_bots=false
+review_bots_unasked=false
+case $value in
+  trust) review_bots=true ;;
+  all)
+    review_bots=true
+    review_bots_unasked=true
+    ;;
+esac
 boolean draft "$default_draft" draft
 draft=$value
 list quietCheck check quiet_checks
@@ -230,6 +271,7 @@ jq -n \
   --arg auto_push "$auto_push" \
   --argjson post_replies "$post_replies" \
   --argjson review_bots "$review_bots" \
+  --argjson review_bots_unasked "$review_bots_unasked" \
   --argjson draft "$draft" \
   --arg quiet_checks "$quiet_checks" \
   --arg quiet_logins "$quiet_logins" \
@@ -243,6 +285,7 @@ jq -n \
     auto_push: $auto_push,
     post_replies: $post_replies,
     review_bots: $review_bots,
+    review_bots_unasked: $review_bots_unasked,
     draft: $draft,
     quiet_checks: ($quiet_checks | split("\n") | map(select(. != ""))),
     quiet_logins: ($quiet_logins | split("\n") | map(select(. != ""))),

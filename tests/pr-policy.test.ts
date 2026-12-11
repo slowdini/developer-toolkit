@@ -16,6 +16,7 @@ interface Policy {
   auto_push: 'never' | 'fixes' | 'all'
   post_replies: boolean
   review_bots: boolean
+  review_bots_unasked: boolean
   draft: boolean
   quiet_checks: string[]
   quiet_logins: string[]
@@ -249,6 +250,93 @@ describe('pr-policy', () => {
       const result = await policy(repo)
       expect(result.post_replies).toBe(true)
       expect(result.draft).toBe(false)
+    })
+  })
+
+  describe('review bots', () => {
+    test('a review bot is not trusted as you, and is handled unasked as the bot', async () => {
+      const asYou = await initRepo(sandbox, REMOTE, { name: 'you/widgets' })
+      installBotCheck()
+      const asBot = await initRepo(sandbox, REMOTE, { name: 'bot/widgets', asBot: true })
+
+      const you = await policy(asYou)
+      expect(you).toMatchObject({ review_bots: false, review_bots_unasked: false })
+      expect(you.set_in.review_bots).toBeUndefined()
+      const bot = await policy(asBot)
+      expect(bot).toMatchObject({ review_bots: true, review_bots_unasked: true })
+      expect(bot.set_in.review_bots).toBeUndefined()
+    })
+
+    test('trust acts on a review bot and leaves what goes out to the other settings', async () => {
+      installBotCheck()
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', 'trust')
+
+      const result = await policy(repo)
+      expect(result).toMatchObject({
+        review_bots: true,
+        review_bots_unasked: false,
+        warnings: [],
+      })
+      expect(result.set_in.review_bots).toStartWith('file:')
+    })
+
+    test("all hands a review bot's comments over unasked", async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', 'all')
+
+      expect(await policy(repo)).toMatchObject({ review_bots: true, review_bots_unasked: true })
+    })
+
+    test('never turns it off for the bot', async () => {
+      installBotCheck()
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', 'never')
+
+      expect(await policy(repo)).toMatchObject({ review_bots: false, review_bots_unasked: false })
+    })
+
+    test.each(['true', 'yes', 'on', '1'])('%s still means all', async (value) => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', value)
+
+      expect(await policy(repo)).toMatchObject({
+        review_bots: true,
+        review_bots_unasked: true,
+        warnings: [],
+      })
+    })
+
+    test.each(['false', 'no', 'off', '0'])('%s still means never', async (value) => {
+      installBotCheck()
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', value)
+
+      expect(await policy(repo)).toMatchObject({
+        review_bots: false,
+        review_bots_unasked: false,
+        warnings: [],
+      })
+    })
+
+    test('reads the level without regard to case', async () => {
+      installBotCheck()
+      const repo = await initRepo(sandbox, REMOTE, { asBot: true })
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', 'Trust')
+
+      expect(await policy(repo)).toMatchObject({ review_bots: true, review_bots_unasked: false })
+    })
+
+    test('a level it cannot read keeps the default, with a warning', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.reviewBots', 'sometimes')
+
+      const result = await policy(repo)
+      expect(result).toMatchObject({ review_bots: false, review_bots_unasked: false })
+      expect(result.warnings).toHaveLength(1)
+      expect(result.warnings[0]).toContain('agent-pr.reviewBots')
+      expect(result.warnings[0]).toContain('never, trust, all')
+      expect(result.set_in.review_bots).toBeUndefined()
     })
   })
 
