@@ -78,6 +78,17 @@ describe('an answer it could not read', () => {
     expect(notOk(report)).toEqual([])
   })
 
+  test("is not taken for a missing environment or token when the environment can't be read", async () => {
+    const routes = baselineRepo()
+    routes[at('environments/release-pr')] = UNAVAILABLE
+    routes[at('environments/release-pr/secrets?per_page=100')] = UNAVAILABLE
+
+    const { report } = await audit(routes)
+
+    unknown(report, ['release-token', 'release-token-expiry', 'release-token-environment'])
+    expect(notOk(report)).toEqual([])
+  })
+
   test('is not taken for a missing file, branch, variable or workflow', async () => {
     const routes = baselineRepo()
     routes[at('contents/SECURITY.md?ref=dev')] = UNAVAILABLE
@@ -210,7 +221,7 @@ describe('secrets that only look unused', () => {
   function withSecret(workflow: string): Routes {
     const routes = baselineRepo()
     routes[at('actions/secrets?per_page=100')] = {
-      body: { secrets: [{ name: 'RELEASE_PR_TOKEN' }, { name: 'NPM_TOKEN' }] },
+      body: { secrets: [{ name: 'NPM_TOKEN' }] },
     }
     routes[CI] = { text: `${routes[CI]?.text ?? ''}${workflow}` }
     return routes

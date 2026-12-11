@@ -50,5 +50,5 @@ These are in place. They're listed so they can be checked or rebuilt.
   - Blocks force pushes and deletion.
   - Nobody can bypass it.
 - Neither ruleset requires a branch to be up to date before merging.
-- **`RELEASE_PR_TOKEN` secret:** a fine-grained personal access token limited to this repository, with read and write access to Contents and Pull requests. The Release PR workflow pushes and opens its pull request with it, because pushes and pull requests made with the default `GITHUB_TOKEN` don't trigger CI.
+- **`RELEASE_PR_TOKEN` secret:** a fine-grained personal access token limited to this repository, with read and write access to Contents and Pull requests, kept as a secret of the `release-pr` environment. Only `dev` may deploy to that environment, so a workflow pushed to any other branch can't read the token. The Release PR workflow pushes and opens its pull request with it, because pushes and pull requests made with the default `GITHUB_TOKEN` don't trigger CI.
 - **`RELEASE_PR_TOKEN_EXPIRES` variable:** the date the token runs out, as `YYYY-MM-DD`. GitHub doesn't show a secret's expiry, so this is what warns before the release workflow stops working. Set it again whenever the token is renewed.
