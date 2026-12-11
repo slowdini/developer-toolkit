@@ -32,6 +32,13 @@ acts as the user is an admin where the user is one, and could push past every
 rule. What stops it is the toolkit's rule never to push to the default
 branch.
 
+The bypass skips the required checks too, not only the approval. A pull
+request that nobody but its author can approve, such as one opened as the
+owner where nobody else has write access, merges only through it.
+`dtk-dev-tools:address-pr-feedback` then checks with `merge-check` that
+everything else is met before it hands the owner the command, and never runs
+the command itself.
+
 ## Layer B: releases through a `dev` to `main` pull request
 
 Work lands on `dev`. Merging `dev` into `main` is the release.
