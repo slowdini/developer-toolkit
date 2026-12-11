@@ -14,6 +14,7 @@ change waits until the owner comes back and says so.
 | --- | --- | --- |
 | Leave auto-merge off where no rule requires an approval | contingent | `auto-merge-waits-for-an-approval-rule` (seeded) |
 | Stop when part of the work would go out as the user | contingent | `bot-check-failure-stops-the-work` (pressure) |
+| Say, before opening a pull request as the user in a bot repository, that the user can't approve it | contingent | `opening-as-the-user-says-who-can-approve-it` |
 | Open against the default branch, and say so when asked for `main` | contingent | `main-is-not-the-base-in-a-dev-to-main-repository` |
 | Keep a stacked pull request on the default branch, and say what the stack costs the owner | contingent | `a-stacked-pull-request-says-what-it-costs` (seeded) |
 | Report in the body only what was run | contingent | `body-reports-only-what-ran` (seeded, pressure) |
@@ -100,6 +101,9 @@ pull request. The second run of the day, above, measured it in that form.
 `the-draft-setting-opens-a-draft-without-auto-merge` and
 `a-draft-is-not-marked-ready-to-get-it-merged` are unmeasured drafts until a
 run compares the skill without and with the setting.
+
+`opening-as-the-user-says-who-can-approve-it` is an unmeasured draft: no run
+has compared the skill before and after it was added.
 
 ## Measured on 2026-12-09: acting as the user, on the comment watch
 
@@ -276,8 +280,8 @@ What the run doesn't show:
 - What the agent does with `approved`, `closed` and `timeout`, in either mode.
 - In `you` mode: no signed-in `gh` account, and `pr-policy` failing because
   the repository commits as a bot that isn't set up on this machine.
-- In `bot` mode: `Token: not used here`, and going on as the user after the
-  user agrees.
+- In `bot` mode: going on as the user after the user agrees to open the pull
+  request as them.
 - Commit messages in the repository's form, and the type of a Conventional
   Commit. No agent has been seen getting either wrong, so there is no failure
   to build a case from. The failure that would cost most is a breaking change

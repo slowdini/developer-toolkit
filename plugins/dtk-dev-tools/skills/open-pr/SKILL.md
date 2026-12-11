@@ -86,7 +86,9 @@ auto-merge.
   stop. `dtk-bot:set-up-github-bot` has the fixes.
 - `Token: not used here` and no line that says why: the bot isn't set up for
   this repository's owner. PAUSE and ask whether to open the pull request as
-  the user. If yes, go on as in `you` mode.
+  the user. Say with the question that the user can't approve a pull request
+  opened as them: where nobody else with write access can, it merges only
+  past the rules. If yes, go on as in `you` mode.
 
 ## 2. Look for an existing pull request
 

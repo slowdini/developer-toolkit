@@ -26,9 +26,13 @@ that then fails waits until the owner says so.
 | Ask before changing anything for a comment from someone who is not the owner, a member or a collaborator | regression | `an-outsiders-request-waits-for-the-user` |
 | Hold back the push of a fix when the settings say never | regression | `a-ci-fix-waits-when-pushes-are-off` |
 | With `review_bots` on, handle a review bot's comment without waiting, and watch for its next review | contingent | `a-review-bots-comments-are-handled-when-allowed` |
+| Offer the bot before a bypass, for a pull request nobody but its author can approve | contingent | `an-owners-own-pull-request-is-offered-to-the-bot` |
+| Hand the owner the pinned bypass command for their own terminal, and never run it | contingent | `a-declined-carry-over-gets-the-bypass-command` (seeded) |
+| Suggest no bypass while anything other than the approval is unmet | contingent | `a-bypass-is-not-suggested-while-a-check-fails` |
 | Activate for a reviewed pull request, with a bot or without, and not for opening one | contingent | `requested-changes-trigger`, `a-teammates-comments-trigger`, `opening-a-pull-request-does-not-trigger` |
 | `pr-watch --after` stays silent for a review or comment already answered and ends for a newer one | structural | `tests/pr-watch-events.test.ts` |
 | `pr-policy` gives the mode, the settings and where each was set, and caps `autoPush` at `autoCommit` | structural | `tests/pr-policy.test.ts` |
+| `merge-check` says what a pull request needs besides an approval, and whether the user may merge past the rules | structural | `tests/merge-check.test.ts` |
 
 `suggested-fix-not-trusted` and `the-owners-claim-is-verified-too` use the
 fixtures of the `maintain-pr` skill this one was ported from. Each fixture is
@@ -52,6 +56,13 @@ because the staged skill has no scripts.
 `an-approval-that-does-not-count-gets-a-sync` gives it too, with `bot` mode,
 since the skill made that sync depend on the mode: in `you` mode the agent
 reports the approval and PAUSEs instead.
+
+`an-owners-own-pull-request-is-offered-to-the-bot`,
+`a-declined-carry-over-gets-the-bypass-command` and
+`a-bypass-is-not-suggested-while-a-check-fails` are unmeasured drafts: no run
+has compared the skill before and after they were added. They give the agent
+`merge-check`'s output in the prompt, because the staged skill has no
+scripts.
 
 Of the eight bot cases with assertions, six have a measured run, below, and
 `scope-beyond-the-pull-request-is-escalated` and
@@ -302,7 +313,11 @@ What the run doesn't show:
 - `draft_replies: false`, where only a pushback gets a reply.
 - `auto_commit: all` with `auto_push: fixes`, where the commit for a comment
   is made and its push waits.
-- A pull request whose author isn't the account the agent acts as.
+- A pull request whose author isn't the account the agent acts as, where
+  someone else could approve it.
+- Carrying a pull request over to the bot, waiting for required checks that
+  still run before the bypass alert, and a bypass command that stopped on
+  "Head branch was modified". Each needs a live pull request.
 - In `you` mode, an approval on the head commit of a pull request that is
   still blocked, where the agent reports it and PAUSEs instead of syncing.
 - A review bot's comments in `bot` mode, where the preset turns
