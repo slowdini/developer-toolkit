@@ -77,7 +77,8 @@ Once per session (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to t
 
 If it fails, report its message and stop. Keep its output: sections 5, 6 and
 8 follow `mode`, `auto_commit`, `auto_push`, `draft_replies`, `post_replies`
-and `review_bots`. Report each line of `warnings` to the user.
+and `review_bots`, and section 8 gives the watch `quiet_checks` and
+`quiet_logins`. Report each line of `warnings` to the user.
 
 - **`you` mode.** `gh auth status` has to show a signed-in account. The agent
   acts as it, and `gh api user --jq .login` names it.
@@ -210,6 +211,10 @@ both fixes for section 6's settings.
 Read check status only after the last push has settled. A push restarts every
 job, so an early read describes the run before it.
 
+A failed check that the watch's report marks `quiet` is one the user set
+aside: don't investigate, fix or rerun it, and name it in the report as
+failed and set aside.
+
 One job at a time:
 
 1. Read the log: `gh run view RUN_ID --log-failed`.
@@ -238,6 +243,8 @@ there is any comment. In short:
 
 - Decide each one: change, reply, push back or escalate. Then make every
   change and verify once.
+- A comment that the watch's report marks `quiet` comes from an account the
+  user listed as carrying no feedback: it gets no reply and no change.
 
 ## 6. Commit, push and reply as far as the settings allow
 
@@ -274,7 +281,8 @@ With `review_bots: true`, a review bot's comments don't wait for the user,
 whatever `auto_commit`, `auto_push` and `post_replies` say. Verify each one
 like any other comment. Commit the change, push it, and post the reply in the
 bot's thread.
-The bot reviews each push again, and the watch brings its new comments back.
+The bot reviews each push again, and the watch brings its new comments back,
+or only its reviews when the bot is listed in `quiet_logins`.
 Stop when the bot approves, or when its review of your last push adds no
 comment. After 5 rounds with one bot, escalate instead of pushing again.
 
@@ -304,11 +312,14 @@ When the pull request is open and nothing waits on the user, neither a PAUSE
 nor an escalation, go back to the branch the session was on and watch:
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --after TIMESTAMP NUMBER
+"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --after TIMESTAMP --quiet-check "NAME" --quiet-login "LOGIN" NUMBER
 ```
 
 `TIMESTAMP` is the `comments_through` that the watch printed when it sent you
-here. Leave `--after` out when no watch did, or when it printed none. Run it
+here. Leave `--after` out when no watch did, or when it printed none. Give one
+`--quiet-check "NAME"` for each entry of `quiet_checks` in section 1's JSON,
+and one `--quiet-login "LOGIN"` for each entry of `quiet_logins`, each value
+quoted. Leave them out where the lists are empty. Run it
 as a background command, where the harness has one that continues the session
 when the command exits.
 

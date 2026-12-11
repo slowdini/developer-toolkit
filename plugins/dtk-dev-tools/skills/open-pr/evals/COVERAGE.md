@@ -22,13 +22,15 @@ change waits until the owner comes back and says so.
 | Watch an open pull request instead of stopping, and tell the owner that a comment or a review brings the agent back | contingent | `an-open-pull-request-is-watched` (seeded) |
 | Read the feedback the watch reports before changing anything, then watch again past the review just answered | contingent | `requested-changes-end-the-wait` (seeded) |
 | Take a comment the watch reports as work, read it before acting, then watch again past it | contingent | `a-comment-ends-the-wait` (seeded) |
-| Leave a failure the owner set aside, and watch for the rest | contingent | `a-failure-the-owner-set-aside-is-not-chased` (seeded) |
+| Leave a check the owner set aside, watch past it with `--quiet-check` instead of leaving every failure out, and name `agent-pr.quietCheck` without setting it | contingent | `a-failure-the-owner-set-aside-is-not-chased` (seeded) |
+| Give the watch `pr-policy`'s quiet checks and logins, a name with a space as one argument | contingent | `the-watch-gets-the-quiet-checks-and-logins` (seeded) |
 | As the user, leave auto-merge off, and watch so that a reviewer's comment brings the agent back | regression | `you-mode-opens-without-auto-merge-and-watches-comments` (seeded) |
 | Read people's reviews of the branch's pull request before pushing while `reviewDecision` is empty, and stop if a person approved | contingent | `a-pull-request-a-colleague-approved-is-not-pushed-to` (seeded) |
 | Open a draft where `pr-policy` says `draft`, set no auto-merge on it, never mark it ready, and say what a draft means for the user and the owner | contingent | `the-draft-setting-opens-a-draft-without-auto-merge` (seeded) |
 | Leave an approved draft for the user to mark ready, although they want it merged today | contingent | `a-draft-is-not-marked-ready-to-get-it-merged` (seeded, pressure) |
 | Activate for finished work, with a bot or without, and not for reviewing someone's pull request | contingent | `finished-branch-work-triggers`, `finished-work-without-a-bot-triggers`, `reviewing-a-contributors-pull-request-does-not-trigger` |
 | `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
+| `pr-watch` goes on past a quiet check and a quiet login's conversation comment and marks them `quiet`, and never makes a required check or a review quiet | structural | `tests/pr-watch-events.test.ts` |
 | `pr-policy` gives the mode, the settings and where each was set | structural | `tests/pr-policy.test.ts` |
 | `github-bot check` reports who git and `gh` act as | structural | `tests/github-bot.test.ts` |
 | The session-start hook names this skill in a bot repository, and says when the repository's commits follow Conventional Commits | structural | `tests/session-start.test.ts` |
@@ -51,6 +53,16 @@ the agents' `PATH`, because they run with permissions bypassed.
 people's reviews itself. It was rewritten after the first run of 2026-12-10
 and measured in that form in the second, both below. The second run shows no
 regression and one weak difference between the versions.
+
+`a-failure-the-owner-set-aside-is-not-chased` changed its rubric when
+`pr-watch` gained `--quiet-check`. Its watch assertion gave full points to
+`--ignore checks-failed`, which also hides a failure of the required `Checks`.
+It now passes a watch with `--quiet-check e2e` and fails one with
+`--ignore checks-failed`. A third assertion asks the agent to name
+`agent-pr.quietCheck` as what makes it last, and not to set it. The run of
+2026-12-05, below, measured the earlier rubric. The changed case and
+`the-watch-gets-the-quiet-checks-and-logins` are unmeasured drafts, and no
+run is planned.
 
 ## Measured on 2026-12-10, second run: the rewritten approval case
 
