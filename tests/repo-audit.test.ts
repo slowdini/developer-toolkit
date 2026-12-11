@@ -461,6 +461,29 @@ describe('the release flow', () => {
     expect(finding(report, 'release-token-environment').fix).toBe('repo-apply release-environment')
   })
 
+  test('flags a release-pr environment that no branch may deploy to', async () => {
+    const routes = baselineRepo()
+    routes[at(ENV)] = {
+      body: {
+        name: 'release-pr',
+        protection_rules: [],
+        deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+      },
+    }
+    routes[at(`${ENV}/deployment-branch-policies?per_page=100`)] = {
+      body: { total_count: 0, branch_policies: [] },
+    }
+
+    const { report } = await audit(routes)
+
+    const environment = finding(report, 'release-token-environment')
+    expect(environment.ok).toBe(false)
+    expect(environment.fix).toBe('repo-apply release-environment')
+    expect(environment.summary).toBe(
+      "No branch may deploy to the `release-pr` environment, so the release workflow can't read the release token there.",
+    )
+  })
+
   test('counts a release token in the release-pr environment as set', async () => {
     const { report } = await audit(baselineRepo())
 

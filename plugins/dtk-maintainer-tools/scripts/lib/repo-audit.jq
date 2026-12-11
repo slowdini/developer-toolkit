@@ -121,6 +121,10 @@ def listed: map("`\(.)`") | join(", ");
 | (($env_missing | not) and ($env_unread | not)
    and $in.environment.deployment_branch_policy.custom_branch_policies == true
    and $env_branches == [{name: $default, type: "branch"}]) as $env_limited
+| (($env_missing | not) and ($env_unread | not)
+   and ($in.environment_branches | failed | not)
+   and $in.environment.deployment_branch_policy.custom_branch_policies == true
+   and $env_branches == []) as $env_none
 | (if $no_environments then false else ($in.environment_secrets | unread) end) as $env_secrets_unread
 | ($secrets | index("RELEASE_PR_TOKEN") != null) as $repo_token
 | ((if $no_environments or ($in.environment_secrets | failed) then []
@@ -320,6 +324,7 @@ def listed: map("`\(.)`") | join(", ");
          elif $secrets_unread then $no_secrets
          elif $env_unread then "Not checked: the `release-pr` environment couldn't be read. Run the audit again."
          elif $env_missing then "There is no `release-pr` environment to keep the release token in.\(if $repo_token then " It is a repository secret, which any workflow pushed to any branch can read, also one the bot pushes." else "" end)"
+         elif $env_none then "No branch may deploy to the `release-pr` environment, so the release workflow can't read the release token there."
          elif ($env_limited | not) then "Branches or tags other than `\($default)` may deploy to the `release-pr` environment, so a workflow pushed to one of them could read the release token there."
          elif $repo_token then "The release token is a repository secret, which any workflow pushed to any branch can read, also one the bot pushes."
          else "Only `\($default)` may deploy to the `release-pr` environment, and the release token isn't a repository secret." end);
