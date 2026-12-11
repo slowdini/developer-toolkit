@@ -90,7 +90,7 @@ If it fails, report its message and stop. Keep its output: sections 5, 6 and
 Then read the pull request:
 
 ```sh
-gh pr view NUMBER --json number,url,author,isDraft,isCrossRepository,baseRefName,headRefName,mergeStateStatus,reviewDecision,autoMergeRequest
+gh pr view NUMBER --json number,url,author,isDraft,isCrossRepository,baseRefName,headRefName,headRefOid,mergeStateStatus,reviewDecision,autoMergeRequest
 ```
 
 - `isCrossRepository` is `true`: the branch is in a fork. Stop. This skill
@@ -154,18 +154,15 @@ gh pr checks NUMBER --json name,state,bucket,link
 
 When nothing came back and the pull request is `BLOCKED` on
 `REVIEW_REQUIRED` or an empty `reviewDecision`, check which commit the
-approvals are on before calling it waiting:
+approvals are on before calling it waiting. Each of section 1's review lines
+ends in the commit that person's latest review was made on: compare the
+`APPROVED` lines with the head commit, `headRefOid` in section 1's
+`gh pr view`. A review bot's approval isn't among those lines, so it never
+counts here.
 
-```sh
-gh pr view NUMBER --json headRefOid,reviews --jq '.headRefOid, (.reviews[] | "\(.state) \(.author.login) \(.commit.oid)")'
-```
-
-The first line is the head commit, and each line after it is a review with
-the commit it was made on.
-
-- No `APPROVED` review is on the head commit: the pull request is waiting for
-  a review. Say so. There is nothing to push: go to section 8.
-- An `APPROVED` review is on the head commit: GitHub isn't counting it, or
+- No `APPROVED` line is on the head commit: the pull request is waiting for
+  a person's review. Say so. There is nothing to push: go to section 8.
+- An `APPROVED` line is on the head commit: GitHub isn't counting it, or
   the rules want more than it. Section 3.
 
 ## 3. Sync only when it is needed
