@@ -56,6 +56,8 @@ DTK_PROGRAM="pr-watch"
 . "$HERE/lib/common.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/github-api.sh
 . "$HERE/lib/github-api.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/login.sh
+. "$HERE/lib/login.sh"
 
 # How many looks in a row may fail before it gives up. A laptop that wakes up, or
 # GitHub having a bad minute, fails a look or two.
@@ -118,9 +120,6 @@ json_lines() {
   printf '%s' "$1" | jq -Rsc 'split("\n") | map(select(. != ""))'
 }
 
-# A GitHub login, a bot's with or without [bot].
-LOGIN='^[A-Za-z0-9][A-Za-z0-9_-]*(\[bot\])?$'
-
 # The quiet checks and logins are collected one to a line: a check's name can hold spaces.
 repo="" number="" interval=60 timeout=172800 after="" ignore="" quiet_checks="" quiet_logins=""
 while [ $# -gt 0 ]; do
@@ -155,7 +154,7 @@ while [ $# -gt 0 ]; do
           esac
           ;;
         --quiet-login)
-          [[ $2 =~ $LOGIN ]] || die "--quiet-login takes a GitHub login, such as vercel[bot]. Got: $2"
+          is_login "$2" || die "--quiet-login takes a GitHub login, such as vercel[bot]. Got: $2"
           quiet_logins="$quiet_logins$2
 "
           ;;

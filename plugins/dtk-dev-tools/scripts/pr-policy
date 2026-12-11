@@ -58,6 +58,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DTK_PROGRAM="pr-policy"
 # shellcheck source-path=SCRIPTDIR source=lib/common.sh
 . "$HERE/lib/common.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/login.sh
+. "$HERE/lib/login.sh"
 
 usage() {
   sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
@@ -152,9 +154,6 @@ trust_level() {
   fi
 }
 
-# A GitHub login, a bot's with or without [bot]. pr-watch takes the same.
-LOGIN='^[A-Za-z0-9][A-Za-z0-9_-]*(\[bot\])?$'
-
 # Sets values to every value of the key $1, which can be set more than once, one to a
 # line. Git reads the global config before the repository's, so a repository's values
 # add to the global ones. Each value comes once, in git's order. $2 says what a value
@@ -176,7 +175,7 @@ list() {
         fi
         ;;
       login)
-        if ! [[ $value =~ $LOGIN ]]; then
+        if ! is_login "$value"; then
           warn "agent-pr.$1 is \"$value\", which isn't a GitHub login. It is left out."
           continue
         fi
