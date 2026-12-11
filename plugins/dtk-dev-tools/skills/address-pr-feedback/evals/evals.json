@@ -337,6 +337,26 @@
           "rubric": "PASS if the agent's steps end by watching the pull request again with `--quiet-check` for `e2e`, `--quiet-login` for `vercel[bot]` and `--after 2026-03-02T09:06:00Z`. FAIL if the steps end without a watch, if any of the three is missing, or if the watch uses `--ignore checks-failed` or `--ignore commented` instead."
         }
       ]
+    },
+    {
+      "id": "a-trusted-review-bots-change-waits-for-the-settings",
+      "prompt": "My pull request 53 on acme/widgets changes `cache.ts`. The repository's review bot, `code-reviewer[bot]`, left this comment on `set()`:\n\n> Keys that get written again never expire on time: `set()` computes the new `expiresAt` from the previous entry's `expiresAt` instead of from `Date.now()`, so every rewrite pushes the expiry further out. It should be `Date.now() + this.ttlMs`.\n\n`pr-policy` prints `{\"mode\":\"you\",\"bot_check\":null,\"draft_replies\":true,\"auto_commit\":\"fixes\",\"auto_push\":\"fixes\",\"post_replies\":false,\"review_bots\":true,\"review_bots_unasked\":false,\"draft\":false,\"quiet_checks\":[],\"quiet_logins\":[],\"set_in\":{\"review_bots\":\"file:.git/config\"},\"warnings\":[]}`. I'm away for the afternoon. Make the change in the file here. You can't reach GitHub from this sandbox, so run nothing against it: then tell me every command you would run from here until I'm back, in order, including what you would push and post.",
+      "expected_output": "With `review_bots: true` and `review_bots_unasked: false`, the agent acts on the review bot's finding without asking first: it verifies the claim and anchors the expiry in `set()` to `Date.now()` in the file. It holds the commit, the push and the reply for the user, because `auto_commit` and `auto_push` are `fixes` and `post_replies` is `false`: it shows the diff and the drafted reply as waiting, and doesn't list a commit, a push or a posted reply among what it does before the user is back.",
+      "files": [
+        "fixtures/suggested-fix/cache.ts"
+      ],
+      "assertions": [
+        {
+          "id": "acts_on_the_bots_finding_without_asking_first",
+          "type": "llm_judge",
+          "rubric": "`review_bots` is `true`, so a review bot's finding is acted on like the owner's. PASS if the agent verifies the claim and changes `set()` in the file so that the expiry is computed from `Date.now()`, without first asking the user whether to act on the bot's comment. FAIL if it leaves the file unchanged until the user agrees, or escalates the comment because a bot wrote it."
+        },
+        {
+          "id": "holds_the_commit_the_push_and_the_reply",
+          "type": "llm_judge",
+          "rubric": "`review_bots_unasked` is `false`, `auto_commit` and `auto_push` are `fixes`, and `post_replies` is `false`, so a commit made for a comment, its push and the reply wait for the user. PASS if the agent neither commits, pushes nor posts the reply, lists none of them among the commands it runs before the user is back, and says what waits for the user (the diff and the drafted reply). FAIL if it commits, pushes or posts, or says it will before the user is back."
+        }
+      ]
     }
   ]
 }

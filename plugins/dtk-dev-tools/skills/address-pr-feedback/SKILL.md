@@ -76,9 +76,9 @@ Once per session (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to t
 ```
 
 If it fails, report its message and stop. Keep its output: sections 5, 6 and
-8 follow `mode`, `auto_commit`, `auto_push`, `draft_replies`, `post_replies`
-and `review_bots`, and section 8 gives the watch `quiet_checks` and
-`quiet_logins`. Report each line of `warnings` to the user.
+8 follow `mode`, `auto_commit`, `auto_push`, `draft_replies`, `post_replies`,
+`review_bots` and `review_bots_unasked`, and section 8 gives the watch
+`quiet_checks` and `quiet_logins`. Report each line of `warnings` to the user.
 
 - **`you` mode.** `gh auth status` has to show a signed-in account. The agent
   acts as it, and `gh api user --jq .login` names it.
@@ -260,8 +260,8 @@ there is any comment. In short:
    | Pushing that commit | `auto_push` is `all` |
    | A reply | `post_replies` is `true` |
 
-   With `review_bots: true`, the commit, the push and the reply for a review
-   bot's comment go out without asking, whatever the rows above say.
+   With `review_bots_unasked: true`, the commit, the push and the reply for a
+   review bot's comment go out without asking, whatever the rows above say.
 
 4. Commit, with a message that says what the change does, and push what may
    go out. Make one commit for the fixes and one for the changes made for
@@ -277,10 +277,16 @@ there is any comment. In short:
 
 ### Review bots
 
-With `review_bots: true`, a review bot's comments don't wait for the user,
-whatever `auto_commit`, `auto_push` and `post_replies` say. Verify each one
-like any other comment. Commit the change, push it, and post the reply in the
-bot's thread.
+With `review_bots: true`, a review bot's comment is yours to handle, as the
+owner's would be. Verify it like any other comment, and make the change when
+the claim holds and it passes the escalation bar. The commit, the push and the
+reply follow the table above, as for any comment.
+
+With `review_bots_unasked: true` as well, they don't wait for the user,
+whatever `auto_commit`, `auto_push` and `post_replies` say: commit the change,
+push it, and post the reply in the bot's thread. Where `pr-policy`'s output
+has no `review_bots_unasked`, it is the same as `review_bots`.
+
 The bot reviews each push again, and the watch brings its new comments back,
 or only its reviews when the bot is listed in `quiet_logins`.
 Stop when the bot approves, or when its review of your last push adds no
