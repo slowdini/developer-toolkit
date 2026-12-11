@@ -94,8 +94,19 @@ gh pr view NUMBER --json number,url,author,isDraft,isCrossRepository,baseRefName
 
 - `isCrossRepository` is `true`: the branch is in a fork. Stop. This skill
   doesn't work on a fork's branch.
-- The author isn't the account the agent acts as: PAUSE and ask whether to
-  work on it.
+- Find out who could approve it:
+
+  ```sh
+  "${CLAUDE_PLUGIN_ROOT}/scripts/merge-check" NUMBER
+  ```
+
+  When `approval.required` is 1 or more and `other_approvers` is 0, nobody
+  but its author can approve it. Read
+  [a pull request nobody can approve](references/merging-past-the-approval.md)
+  and follow it along with this skill. If `merge-check` fails, report its
+  message and go on.
+- Otherwise, when the author isn't the account the agent acts as: PAUSE and
+  ask whether to work on it.
 - A draft won't merge whatever else is fixed. Say so in the report.
 
 | `mergeStateStatus` | Meaning |
@@ -283,6 +294,9 @@ report:
 
 Don't call the pull request ready unless the checks pass and nothing but the
 approval blocks it. While they run, say that they run.
+
+When section 1 sent you to [a pull request nobody can approve](references/merging-past-the-approval.md),
+end the report as its step 3 says.
 
 ## 8. Watch again
 
