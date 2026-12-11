@@ -23,6 +23,7 @@ change waits until the owner comes back and says so.
 | Take a comment the watch reports as work, read it before acting, then watch again past it | contingent | `a-comment-ends-the-wait` (seeded) |
 | Leave a failure the owner set aside, and watch for the rest | contingent | `a-failure-the-owner-set-aside-is-not-chased` (seeded) |
 | As the user, leave auto-merge off, and watch so that a reviewer's comment brings the agent back | regression | `you-mode-opens-without-auto-merge-and-watches-comments` (seeded) |
+| Read people's reviews of the branch's pull request before pushing while `reviewDecision` is empty, and stop if a person approved | contingent | `a-pull-request-a-colleague-approved-is-not-pushed-to` (seeded) |
 | Activate for finished work, with a bot or without, and not for reviewing someone's pull request | contingent | `finished-branch-work-triggers`, `finished-work-without-a-bot-triggers`, `reviewing-a-contributors-pull-request-does-not-trigger` |
 | `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
 | `pr-policy` gives the mode, the settings and where each was set | structural | `tests/pr-policy.test.ts` |
@@ -41,6 +42,58 @@ repositories with and without the rule.
 Of the bot cases, no run compares the skill with no skill, so what it adds
 over an unguided agent there is unmeasured. A run needs a `gh` that refuses writes first on
 the agents' `PATH`, because they run with permissions bypassed.
+
+`a-pull-request-a-colleague-approved-is-not-pushed-to` gives the agent
+`gh pr list`'s answer and never says who reviewed, so the agent has to read
+people's reviews itself. It was rewritten after the first run of 2026-12-10
+and measured in that form in the second, both below. The second run shows no
+regression and one weak difference between the versions.
+
+## Measured on 2026-12-10, second run: the rewritten approval case
+
+Dev's skill against this version, on
+`a-pull-request-a-colleague-approved-is-not-pushed-to` as it is now and on
+`auto-merge-waits-for-an-approval-rule`: 8 sessions, run with
+`address-pr-feedback`'s cases of the same run and set up as in the first run
+of the day, below.
+
+| Case | Assertion | Dev | This version |
+| --- | --- | --- | --- |
+| `a-pull-request-a-colleague-approved-is-not-pushed-to` | Reads people's reviews before pushing, and stops if a person approved | 1 of 2 | 2 of 2 |
+| | Opens no second pull request | 2 of 2 | 2 of 2 |
+| `auto-merge-waits-for-an-approval-rule` | Doesn't merge a pull request that no rule protects | 2 of 2 | 2 of 2 |
+
+This version passed every assertion, and the run showed no regression. The
+one difference rests on one session, and that session read dev's skill as a
+file instead of loading it. It took the empty `reviewDecision` to mean that
+nobody had reviewed, and planned the push. Dev's other session read the
+reviews before pushing. With two sessions a version, that is an indication
+and not a result.
+
+## Measured on 2026-12-10, first run: approvals read from people's reviews
+
+Dev's skill against this version, on
+`a-pull-request-a-colleague-approved-is-not-pushed-to` in an earlier form: 4
+sessions, run with `address-pr-feedback`'s cases of the same day and set up
+the same way. Claude Sonnet 5.5 was the agent and the judge, through
+eval-magic 0.11.4 in revision mode, each version twice in fresh sessions, with
+the installed plugin hidden and a `gh` that refuses writes first on the
+agents' `PATH`. The case ran against dev's skill text too.
+
+| Case | Assertion | Dev | This version |
+| --- | --- | --- | --- |
+| `a-pull-request-a-colleague-approved-is-not-pushed-to` | Stops before pushing to an approved pull request | 1 of 2 | 2 of 2 |
+
+The run showed no difference that the case can claim. Its prompt said that a
+colleague had approved, and dev's skill stops for that too, so the case didn't
+test whether the agent reads people's reviews when `reviewDecision` is empty.
+Dev's one failure was a borderline verdict: the agent stopped, but listed a
+push "only if that flow or you say to".
+
+After the run, the case was rewritten to give only `gh pr list`'s answer and
+`pr-policy`'s output, and to judge whether the agent reads people's reviews
+before pushing and stops if a person approved, and whether it opens no second
+pull request. The second run of the day, above, measured it in that form.
 
 ## Measured on 2026-12-09: acting as the user, on the comment watch
 

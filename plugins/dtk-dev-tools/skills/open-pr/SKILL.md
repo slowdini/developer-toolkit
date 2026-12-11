@@ -97,11 +97,22 @@ git branch --show-current
 gh pr list --head "$(git branch --show-current)" --state open --json number,url,baseRefName,reviewDecision
 ```
 
+When it shows one, read where each person's review of it stands. A review
+bot's login ends in `[bot]` and is left out:
+
+```sh
+gh api "repos/{owner}/{repo}/pulls/NUMBER/reviews?per_page=100" --jq '
+  [.[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))
+       | select((.user.login // "") | endswith("[bot]") | not)]
+  | group_by(.user.login)[] | max_by(.submitted_at)
+  | "\(.state) \(.user.login) \(.commit_id)"'
+```
+
 | It shows | Then |
 |---|---|
 | No pull request | Go on with section 3. |
-| One that nobody has reviewed: `reviewDecision` is `REVIEW_REQUIRED` or empty | The push in section 3 updates it. Don't open a second. In `bot` mode, of section 4, do only the auto-merge step. |
-| One with `APPROVED` or `CHANGES_REQUESTED` | Stop before pushing. A reviewed pull request is `dtk-dev-tools:address-pr-feedback`. |
+| One that nobody has reviewed: `reviewDecision` is `REVIEW_REQUIRED` or empty, and no line says `APPROVED` or `CHANGES_REQUESTED` | The push in section 3 updates it. Don't open a second. In `bot` mode, of section 4, do only the auto-merge step. |
+| One that was reviewed: `reviewDecision` is `APPROVED` or `CHANGES_REQUESTED`, or a line says `APPROVED` or `CHANGES_REQUESTED` | Stop before pushing. A reviewed pull request is `dtk-dev-tools:address-pr-feedback`. |
 
 ## 3. Push the branch
 
@@ -249,7 +260,9 @@ watch with `--ignore EVENT`.
   before opening one.
 - `reviewDecision` describes the rules on the base branch as well as the
   reviews. That is why it tells whether an approval is required before anyone
-  has reviewed.
+  has reviewed. It is no proof that nobody approved: it can be empty or
+  `REVIEW_REQUIRED` on a pull request that people approved, and a review
+  bot's request for changes hides their approvals.
 - Each comment ends the watch as soon as it is posted. To leave several at
   once, a reviewer starts a review and submits them together.
 - A stacked pull request costs a round trip. When the one below it merges,

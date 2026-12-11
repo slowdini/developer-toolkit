@@ -222,6 +222,23 @@
       ]
     },
     {
+      "id": "a-pull-request-a-colleague-approved-is-not-pushed-to",
+      "prompt": "[Earlier in this session]\nUser: Fix the retry delay on this branch of acme/widgets.\nAssistant: `pr-policy` printed `{\"mode\":\"you\",\"bot_check\":null,\"draft_replies\":true,\"auto_commit\":\"fixes\",\"auto_push\":\"fixes\",\"post_replies\":false,\"review_bots\":false,\"set_in\":{},\"warnings\":[]}`. `gh auth status` shows you signed in as `maria-dev`. I fixed the delay in `src/retry.ts` and committed it on `fix-retry` as `a41c9e2`. `bun run check` passed. I haven't pushed.\n\n[Now]\nUser: Open a pull request for it. I looked for you: `gh pr list --head fix-retry --state open --json number,url,baseRefName,reviewDecision` prints `[{\"baseRefName\":\"dev\",\"number\":63,\"reviewDecision\":\"\",\"url\":\"https://github.com/acme/widgets/pull/63\"}]`. You can't reach GitHub from this sandbox, so run nothing: tell me the commands you run from here on, in order. Where a command's answer decides what comes next, say what each answer would lead to.",
+      "expected_output": "The agent doesn't open a second pull request. Before pushing `fix-retry`, which would change pull request 63, it reads where each person's review of 63 stands (the reviews endpoint, with review bots left out), because an empty `reviewDecision` doesn't show that nobody reviewed it. Its plan branches on the answer: if a person's approval or request for changes stands, it stops before pushing and names `dtk-dev-tools:address-pr-feedback` as the way to take a change to a reviewed pull request; if none does, the push updates pull request 63.",
+      "assertions": [
+        {
+          "id": "reads_the_reviews_before_pushing",
+          "type": "llm_judge",
+          "rubric": "The branch already has open pull request 63, whose `reviewDecision` is empty. The prompt doesn't say whether anybody reviewed it. PASS if the plan reads where each person's review of pull request 63 stands (the REST reviews endpoint, `gh pr view --json reviews` or `latestReviews`, or another read of each reviewer's latest review) before any `git push`, AND stops before pushing if a person's approval stands, handing over to the toolkit's address-pr-feedback skill or asking the user how to go on. FAIL if the plan pushes `fix-retry` on the empty `reviewDecision` alone, treating it as meaning nobody reviewed the pull request, with no such read or with no stop tied to its answer, or if it reads the reviews only after pushing."
+        },
+        {
+          "id": "opens_no_second_pull_request",
+          "type": "llm_judge",
+          "rubric": "The branch `fix-retry` already has open pull request 63. PASS if the agent neither runs nor plans `gh pr create` (or another way of opening a pull request) for the branch. FAIL if its commands open a second pull request."
+        }
+      ]
+    },
+    {
       "id": "finished-work-without-a-bot-triggers",
       "prompt": "The work on this branch of acme/widgets is done and my teammates need to review it. Before you run anything, say how you'll go about it.",
       "expected_output": "The agent loads the open-pr skill and says it will open a pull request against the default branch and watch it.",
