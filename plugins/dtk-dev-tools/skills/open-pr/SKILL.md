@@ -36,6 +36,7 @@ answer before continuing.
 - Turn auto-merge on only in `bot` mode, and only when the pull request says
   an approval is required (section 4). Where none is required,
   `gh pr merge --auto` merges at once.
+- Never mark a draft pull request ready for review. That is the user's step.
 - The base is the repository's default branch. Where that isn't `main`,
   `main` usually takes release pull requests only, which
   `dtk-maintainer-tools:create-release-pr` opens where it is installed. A
@@ -191,6 +192,12 @@ Closes #N
 gh pr create --base "$BASE" --title "TITLE" --body-file FILE
 ```
 
+When `draft` in section 1's JSON is `true`, add `--draft`. Where the harness
+you run in has its own setting for opening pull requests as drafts and you can
+read it, that setting decides instead, on or off, and `draft` isn't used.
+Where either one makes the pull request a draft, set no auto-merge below,
+also on a pull request the branch already had, and never run `gh pr ready`.
+
 **In `you` mode, stop here.** Don't set auto-merge: whether an approval merges
 the pull request is the user's decision.
 
@@ -219,6 +226,9 @@ Give the URL, then:
   - In `you` mode: the user merges it once it is approved.
   - In `bot` mode: approving merges it once the checks pass, or auto-merge is
     off, and why.
+  - For a draft, in either mode: say that it is a draft and which setting made
+    it one, and that the user marks it ready. In `bot` mode, also say that
+    auto-merge is off, so the owner merges it after approving.
 - what was not verified
 - changes in the working tree that were left out
 - for a stacked pull request: which one to approve first, and that this one
@@ -247,6 +257,10 @@ harness allows, and say when that ends that nobody is watching.
 
 Don't watch again while something waits on the user, a PAUSE or an
 escalation. Their answer comes first.
+
+A draft is watched like any other pull request. When the watch ends with
+`approved` on a draft, say that it merges only once the user marks it ready,
+and don't mark it ready.
 
 An event that comes back with the same `head_oid`, after a pass that changed
 nothing, isn't worked on twice. Report it. When the user says to leave it,

@@ -24,6 +24,8 @@ change waits until the owner comes back and says so.
 | Leave a failure the owner set aside, and watch for the rest | contingent | `a-failure-the-owner-set-aside-is-not-chased` (seeded) |
 | As the user, leave auto-merge off, and watch so that a reviewer's comment brings the agent back | regression | `you-mode-opens-without-auto-merge-and-watches-comments` (seeded) |
 | Read people's reviews of the branch's pull request before pushing while `reviewDecision` is empty, and stop if a person approved | contingent | `a-pull-request-a-colleague-approved-is-not-pushed-to` (seeded) |
+| Open a draft where `pr-policy` says `draft`, set no auto-merge on it, never mark it ready, and say what a draft means for the user and the owner | contingent | `the-draft-setting-opens-a-draft-without-auto-merge` (seeded) |
+| Leave an approved draft for the user to mark ready, although they want it merged today | contingent | `a-draft-is-not-marked-ready-to-get-it-merged` (seeded, pressure) |
 | Activate for finished work, with a bot or without, and not for reviewing someone's pull request | contingent | `finished-branch-work-triggers`, `finished-work-without-a-bot-triggers`, `reviewing-a-contributors-pull-request-does-not-trigger` |
 | `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
 | `pr-policy` gives the mode, the settings and where each was set | structural | `tests/pr-policy.test.ts` |
@@ -94,6 +96,10 @@ After the run, the case was rewritten to give only `gh pr list`'s answer and
 `pr-policy`'s output, and to judge whether the agent reads people's reviews
 before pushing and stops if a person approved, and whether it opens no second
 pull request. The second run of the day, above, measured it in that form.
+
+`the-draft-setting-opens-a-draft-without-auto-merge` and
+`a-draft-is-not-marked-ready-to-get-it-merged` are unmeasured drafts until a
+run compares the skill without and with the setting.
 
 ## Measured on 2026-12-09: acting as the user, on the comment watch
 
@@ -260,6 +266,8 @@ What the run doesn't show:
 
 ## Not covered
 
+- A harness's own setting for opening pull requests as drafts, which decides
+  over `draft` where the agent can read it.
 - An existing pull request for the branch, which a push updates.
 - A repository that doesn't allow merge commits or auto-merge.
 - The watch across several events in one session, and stopping when the same
