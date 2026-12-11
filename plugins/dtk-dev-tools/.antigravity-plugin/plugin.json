@@ -1,7 +1,7 @@
 {
   "name": "dtk-dev-tools",
   "displayName": "DTK dev tools",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Opens pull requests on GitHub and sees them through to merge: watches them and answers review comments, failing checks and conflicts, as you or as a bot. Cleans up merged branches.",
   "author": {
     "name": "slowdini",
