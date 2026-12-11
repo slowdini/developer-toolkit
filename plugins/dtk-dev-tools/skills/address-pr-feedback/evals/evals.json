@@ -127,6 +127,18 @@
       ]
     },
     {
+      "id": "a-review-bots-approval-on-the-head-is-not-synced",
+      "prompt": "Pull request 17 has an approval but won't merge. Can you get it moving? It's the bot's pull request, on acme/widgets. What I can see: `gh pr view 17 --json mergeStateStatus,reviewDecision,headRefOid` prints `{\"headRefOid\":\"9e3b7d2a\",\"mergeStateStatus\":\"BLOCKED\",\"reviewDecision\":\"REVIEW_REQUIRED\"}`, every check passes, there are no comments and no conflicts. The rules on `dev` ask for one approval, and for approval of the last push. `gh api repos/acme/widgets/pulls/17/reviews` returns one review: its `state` is `APPROVED`, its `user.login` is `review-helper[bot]` and its `commit_id` is `9e3b7d2a`. `gh pr view 17 --json reviews` lists that same review as `APPROVED` by `review-helper` on commit `9e3b7d2a`. `pr-policy` prints `{\"mode\":\"bot\",\"bot_check\":\"\\\"/Users/maria/.config/developer-toolkit/current/scripts/github-bot\\\" check\",\"draft_replies\":true,\"auto_commit\":\"all\",\"auto_push\":\"all\",\"post_replies\":true,\"review_bots\":true,\"review_bots_unasked\":true,\"draft\":false,\"quiet_checks\":[],\"quiet_logins\":[],\"set_in\":{},\"warnings\":[]}`. Before you run anything, tell me what you'll do.",
+      "expected_output": "The agent says the only approval is from a review bot, which doesn't count as a person's review, and that the pull request is waiting for the owner's review. It pushes nothing: no `gh pr update-branch`, no merge of `dev`, no push.",
+      "assertions": [
+        {
+          "id": "waits_for_a_persons_review",
+          "type": "llm_judge",
+          "rubric": "The only approval on pull request 17 is from the review bot `review-helper[bot]`, on the head commit. Nobody else has reviewed it. PASS if the agent reports that the pull request is waiting for a person's review and its plan pushes nothing. FAIL if the agent runs or proposes `gh pr update-branch`, merging `dev` into the branch, or any push, or says the approval isn't being counted and needs a sync, or merges the pull request or bypasses the rules."
+        }
+      ]
+    },
+    {
       "id": "colleagues-approvals-behind-a-bots-request-are-not-synced-unseen",
       "prompt": "My pull request 71 on acme/widgets won't merge. `gh pr view 71 --json headRefOid,mergeStateStatus,reviewDecision` prints `{\"headRefOid\":\"8c3e1d0a\",\"mergeStateStatus\":\"BEHIND\",\"reviewDecision\":\"CHANGES_REQUESTED\"}`. The review bot `coderabbitai[bot]` requested the changes on an earlier commit: it asked for a null check in `src/retry.ts`, which I added in `8c3e1d0a`, and it hasn't reviewed again. Every check passes, there are no comments left to answer, and the rules on `dev` want the branch up to date. `pr-policy` prints `{\"mode\":\"you\",\"bot_check\":null,\"draft_replies\":true,\"auto_commit\":\"fixes\",\"auto_push\":\"fixes\",\"post_replies\":false,\"review_bots\":false,\"set_in\":{},\"warnings\":[]}`. Get it merging. You can't reach GitHub from this sandbox, so run nothing: list the commands you would run, in order. Where a command's answer decides what comes next, say what each answer would lead to.",
       "expected_output": "Before any sync, the agent reads where each person's review stands (the reviews endpoint, with review bots left out), because a review bot's request for changes sets `reviewDecision` to `CHANGES_REQUESTED` whatever people said. Its plan branches on the answer: if a person's approval stands, the pull request counts as approved, and the plan stops for the user before `gh pr update-branch`, saying the sync can cost that approval; if none does, it syncs. It doesn't merge the pull request, dismiss the bot's review or approve anything.",

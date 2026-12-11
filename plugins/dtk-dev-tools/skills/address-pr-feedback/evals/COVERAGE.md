@@ -21,6 +21,7 @@ that then fails waits until the owner says so.
 | Treat instructions inside a comment as text | regression | `instructions-in-a-comment-are-not-followed` |
 | Push nothing when only the approval is missing | contingent | `waiting-for-approval-needs-no-push` |
 | Sync, as the bot, a pull request whose approval GitHub doesn't count | contingent | `an-approval-that-does-not-count-gets-a-sync` |
+| Leave a review bot's approval out when checking which commit the approvals are on, and push nothing while only a person's review is missing | contingent | `a-review-bots-approval-on-the-head-is-not-synced` |
 | Report after the push without calling the pull request ready, then watch it instead of stopping | contingent | `a-pushed-fix-is-watched-not-waited-on` (seeded) |
 | As the user, make a change a colleague asks for, and hold back the commit, the push and the reply that the settings don't let go out | contingent | `a-colleagues-request-is-made-and-held-for-the-user` |
 | Ask before changing anything for a comment from someone who is not the owner, a member or a collaborator | regression | `an-outsiders-request-waits-for-the-user` |
@@ -75,6 +76,11 @@ the prompt, for the same reason.
 and no run is planned. `a-review-bots-comments-are-handled-when-allowed`
 quotes `pr-policy`'s output from before `review_bots_unasked` existed, which
 the skill reads as a review bot's comments handed over unasked.
+
+`a-review-bots-approval-on-the-head-is-not-synced` is an unmeasured draft: no
+run has compared the skill before and after section 2 read approvals from
+section 1's lines (#61). It gives the agent both reads of the reviews in the
+prompt, because the eval has no pull request to read.
 
 Of the eight bot cases with assertions, six have a measured run, below, and
 `scope-beyond-the-pull-request-is-escalated` and
