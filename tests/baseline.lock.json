@@ -12,8 +12,8 @@
     "covered_by": "none: as first locked at 0.2.0"
   },
   "plugins/dtk-maintainer-tools/baseline/RELEASE.md": {
-    "sha256": "efb2d7f8bc143928f8690752b7c3913a21556cd405c9502d72cac026fc2074f2",
-    "covered_by": "upgrade:0004-release-token-environment"
+    "sha256": "82b20b1c2025d163c29e4f5a434cbb36b2399a96e8885662199a6df64e432951",
+    "covered_by": "upgrade:0005-hotfix-back-into-dev"
   },
   "plugins/dtk-maintainer-tools/baseline/SECURITY.md": {
     "sha256": "c4ab2607777c97ed69790ff1cb7b5210ba7aa3b70dd0b9606dc46339861a5dfa",

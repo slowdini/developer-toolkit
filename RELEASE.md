@@ -45,7 +45,7 @@ To ship a fix without releasing everything on `dev`:
 1. Branch `hotfix/<name>` from `main`.
 2. Make the fix and raise the version in all six manifests in the same branch.
 3. Open a pull request into `main` and merge it. The release is tagged as usual.
-4. Merge `main` into `dev`, so `dev` has the fix and the new version.
+4. Bring the fix and the new version back into `dev`: branch from `main`, open a pull request from that branch into `dev`, and merge it with a merge commit, so the next release pull request doesn't conflict. The ruleset on `dev` wants an approval from someone other than whoever pushed the branch. Where an agent works as a GitHub App bot, have the bot push the branch and open the pull request, and approve it yourself. Where nobody else can approve it, merge it past the rules yourself: `gh pr merge <number> --merge --admin`.
 
 A hotfix that asks something of existing users adds its upgrade step in the same branch, as any pull request does. Its number may repeat one that `dev` already uses: steps are told apart by their whole name.
 
