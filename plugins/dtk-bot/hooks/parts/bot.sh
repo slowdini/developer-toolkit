@@ -31,7 +31,7 @@ bot_context() {
   bot=$(printf '%s' "$bot" | tr -cd 'A-Za-z0-9_.[]-')
   [ -n "$bot" ] || bot="a GitHub App bot"
 
-  context="This repository commits as $bot. In this shell, commits, pushes and \`gh\` calls go out as the bot, so leave git identity and tokens alone. To open a pull request, use the \`dtk-dev-tools:open-pr\` skill. To act on review comments or failing checks on one, use \`dtk-dev-tools:address-pr-feedback\`. Never merge a pull request yourself: the owner's approval merges it. Don't use the desktop app's own pull request, merge or auto-merge controls: they act as the owner, who then can't approve the pull request."
+  context="This repository commits as $bot. In this shell, commits, pushes and \`gh\` calls go out as the bot, so leave git identity and tokens alone. Use the \`dtk-dev-tools:open-pr\` skill to open a pull request, \`dtk-dev-tools:address-pr-feedback\` to act on review comments or failing checks, and \`dtk-dev-tools:watch-pr\` to watch one. Never merge a pull request yourself: the owner's approval merges it. Don't use the desktop app's own pull request, merge or auto-merge controls: they act as the owner, who then can't approve it."
   if [ "$harness" = antigravity ]; then
     context="$context Where Antigravity's terminal sandbox is on, run \`git commit\`, \`git push\` and \`gh\` unsandboxed unless \`git config user.email\` already ends in \`[bot]@users.noreply.github.com\`."
   fi

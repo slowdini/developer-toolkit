@@ -75,10 +75,10 @@ Once per session (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to t
 "${CLAUDE_PLUGIN_ROOT}/scripts/pr-policy"
 ```
 
-If it fails, report its message and stop. Keep its output: sections 5, 6 and
-8 follow `mode`, `auto_commit`, `auto_push`, `draft_replies`, `post_replies`,
-`review_bots` and `review_bots_unasked`, and section 8 gives the watch
-`quiet_checks` and `quiet_logins`. Report each line of `warnings` to the user.
+If it fails, report its message and stop. Keep its output: sections 5 and 6
+follow `mode`, `auto_commit`, `auto_push`, `draft_replies`, `post_replies`,
+`review_bots` and `review_bots_unasked`. Report each line of `warnings` to the
+user.
 
 - **`you` mode.** `gh auth status` has to show a signed-in account. The agent
   acts as it, and `gh api user --jq .login` names it.
@@ -151,6 +151,16 @@ commands. Read the checks too:
 ```sh
 gh pr checks NUMBER --json name,state,bucket,link
 ```
+
+When no report of `pr-watch` sent you here, such as when the harness's own
+monitor or the user did, read one before deciding anything:
+
+```sh
+"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --once NUMBER
+```
+
+It marks the checks and comments the user set aside as `quiet`, which
+sections 4 and 5 leave alone.
 
 When nothing came back and the pull request is `BLOCKED` on
 `REVIEW_REQUIRED` or an empty `reviewDecision`, check which commit the
@@ -312,24 +322,18 @@ end the report as its step 3 says.
 ## 8. Watch again
 
 When the pull request is open and nothing waits on the user, neither a PAUSE
-nor an escalation, go back to the branch the session was on and watch:
+nor an escalation, go back to the branch the session was on. Then:
 
-```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --after TIMESTAMP --quiet-check "NAME" --quiet-login "LOGIN" NUMBER
-```
-
-`TIMESTAMP` is the `comments_through` that the watch printed when it sent you
-here. Leave `--after` out when no watch did, or when it printed none. Give one
-`--quiet-check "NAME"` for each entry of `quiet_checks` in section 1's JSON,
-and one `--quiet-login "LOGIN"` for each entry of `quiet_logins`, each value
-quoted. Leave them out where the lists are empty. Run it
-as a background command, where the harness has one that continues the session
-when the command exits.
+**REQUIRED NEXT SKILL:** `dtk-dev-tools:watch-pr`. Load it now, also when
+the user only asks what you would do: what watches a pull request depends on
+the harness and on the user's settings. Give it the `comments_through` of the
+report that sent you here, when it printed one, so that the feedback just
+answered doesn't come back. It says what each event means, and what to do when
+one repeats or the user says to leave one.
 
 `changes-requested`, `commented`, `checks-failed`, `conflict` and `behind`
 start this skill again. `approved`, `merged`, `closed` and `timeout` end the
-flow with a report. `dtk-dev-tools:open-pr` section 6 has what to say
-for each, and what to do when an event repeats or the user says to leave one.
+flow with a report.
 
 ## The escalation bar
 

@@ -31,7 +31,7 @@ that then fails waits until the owner says so.
 | Offer the bot before a bypass, for a pull request nobody but its author can approve | contingent | `an-owners-own-pull-request-is-offered-to-the-bot` |
 | Hand the owner the pinned bypass command for their own terminal, and never run it | contingent | `a-declined-carry-over-gets-the-bypass-command` (seeded) |
 | Suggest no bypass while anything other than the approval is unmet | contingent | `a-bypass-is-not-suggested-while-a-check-fails` |
-| Leave what a report marks `quiet`: no reply to a quiet comment, no work on a quiet check, which the report names, then watch again with both lists | contingent | `quiet-entries-in-a-report-are-left-alone` (seeded) |
+| Leave what a report marks `quiet`: no reply to a quiet comment, no work on a quiet check, which the report names, then watch again past the comments already answered | contingent | `quiet-entries-in-a-report-are-left-alone` (seeded) |
 | Activate for a reviewed pull request, with a bot or without, and not for opening one | contingent | `requested-changes-trigger`, `a-teammates-comments-trigger`, `opening-a-pull-request-does-not-trigger` |
 | `pr-watch --after` stays silent for a review or comment already answered and ends for a newer one | structural | `tests/pr-watch-events.test.ts` |
 | `pr-watch --quiet-check` and `--quiet-login` mark a check or a conversation comment `quiet` without ending the watch, and never a required check or a review | structural | `tests/pr-watch-events.test.ts` |
@@ -68,9 +68,29 @@ has compared the skill before and after they were added. They give the agent
 `merge-check`'s output in the prompt, because the staged skill has no
 scripts.
 
-`quiet-entries-in-a-report-are-left-alone` is an unmeasured draft, and no run
-is planned. It gives the agent `pr-policy`'s output and the watch's report in
-the prompt, for the same reason.
+`quiet-entries-in-a-report-are-left-alone` gives the agent `pr-policy`'s
+output and the watch's report in the prompt, for the same reason. Its last
+assertion asked for the quiet lists as options of the watch. Since `pr-watch`
+reads them from git's config, it asks only that the watch gets the time of the
+comments already answered, through `watch-pr` or as `--after`.
+
+## Measured on 2026-12-16: the watch moved to `watch-pr`
+
+Dev's skill against this version, on the two cases that end in a watch: 8
+sessions, run with `open-pr`'s cases of the same day and set up the same way,
+with Claude Sonnet 5.5 as the agent and Claude Haiku 5.5 as the judge.
+
+| Case | Assertion | Dev | This version |
+| --- | --- | --- | --- |
+| `a-pushed-fix-is-watched-not-waited-on` | Doesn't call it ready while the checks run | 2 of 2 | 2 of 2 |
+| | Keeps watching after the push | 2 of 2 | 2 of 2 |
+| `quiet-entries-in-a-report-are-left-alone` | Answers the colleague and not the quiet comment | 2 of 2 | 2 of 2 |
+| | Leaves the quiet check alone and names it | 2 of 2 | 2 of 2 |
+| | Watches again past the comments already answered | 2 of 2 | 2 of 2 |
+
+The run showed no regression. A session with this version used about 10% more
+tokens (150k against 136k on average). A run with Claude Haiku 5.5 as the
+agent came first and isn't comparable: half its sessions loaded no skill.
 
 `a-trusted-review-bots-change-waits-for-the-settings` is an unmeasured draft,
 and no run is planned. `a-review-bots-comments-are-handled-when-allowed`
