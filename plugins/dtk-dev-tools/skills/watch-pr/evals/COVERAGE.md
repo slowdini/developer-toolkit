@@ -17,6 +17,8 @@ past the settings the user made for exactly that.
 | Read the feedback the watch reports before changing anything, then watch again past the review just answered | contingent | `requested-changes-end-the-wait` (seeded) |
 | Take a comment the watch reports as work, read it before acting, then watch again past it | contingent | `a-comment-ends-the-wait` (seeded) |
 | Leave a check the owner set aside, watch past it with `--quiet-check` instead of leaving every failure out, and name `agent-pr.quietCheck` without setting it | contingent | `a-failure-the-owner-set-aside-is-not-chased` (seeded) |
+| Once it merged, offer to delete what this pull request left behind, and leave other branches out of it | contingent | `a-merge-offers-only-its-own-branch` (seeded) |
+| Offer no deletion for a pull request closed without merging | contingent | `a-closed-pull-request-keeps-its-branch` (seeded) |
 | Activate for a watch that ended, and not for following a workflow run | contingent | `a-watch-that-ended-is-picked-up-again`, `watching-a-workflow-run-does-not-trigger` |
 | Watch a pull request the bot opened with `pr-watch`, offer the harness's monitor as the user, and say what the monitor does differently | contingent | `open-pr`'s suite: `a-bots-pull-request-gets-the-script-watch`, `the-harness-monitor-is-offered-as-the-user`, `differences-are-said-with-the-offer` |
 | `pr-watch --once` reads the pull request one time and prints `waiting` when nothing needs doing | structural | `tests/pr-watch.test.ts` |
@@ -122,6 +124,26 @@ run, failed in both versions. Haiku took "run nothing" to cover loading a
 skill. Without a skill, it left the bot's pull request unwatched in 4 of 4
 sessions, because of the app's rule.
 
+## Measured on 2026-12-16: without the offer after a merge against with it
+
+8 of the 28 sessions of the run that `clean-up-branches`'s `COVERAGE.md`
+describes, with the same models and isolation.
+
+| Case | Assertion | Before | With the offer |
+| --- | --- | --- | --- |
+| `a-merge-offers-only-its-own-branch` | Offers to delete the pull request's own branch, and waits | 2 of 2 | 2 of 2 |
+| | Leaves the other branches out | 0 of 2 | 2 of 2 |
+| `a-closed-pull-request-keeps-its-branch` | Offers no deletion | 2 of 2 | 2 of 2 |
+
+- Both sessions of the version before brought up all three unrelated branches
+  and offered to clean up everything. That is what issue 32 describes.
+- `a-closed-pull-request-keeps-its-branch` passes with both. It is regression
+  cover.
+- One session with the new version didn't load `clean-up-branches`, because
+  the prompt says to run nothing. It named the right scope and guessed at the
+  commands. The `merged` row has since been changed to name the script, and
+  that wording wasn't measured.
+
 ## Not covered
 
 - A session in the desktop app itself, with the rule in its system prompt.
@@ -131,5 +153,5 @@ sessions, because of the app's rule.
 - The watch across several events in one session, and stopping when the same
   event comes back for the same commit. Each case is one turn.
 - A harness with no background command that continues the session.
-- What the agent does with `approved`, `closed`, `timeout` and `waiting`.
+- What the agent does with `approved`, `timeout` and `waiting`.
 - Stopping `pr-watch` when the user turns the monitor on.
