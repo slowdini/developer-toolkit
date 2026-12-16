@@ -54,6 +54,8 @@ describe('pr-watch', () => {
       [['--after', 'yesterday', '41']],
       [['--ignore', 'approved', '41']],
       [['--nonsense', '41']],
+      [['--once', '--timeout', '5', '41']],
+      [['--timeout', '5', '--once', '41']],
     ])('refuses %j without asking GitHub', async (args) => {
       const result = await sandbox.run([PR_WATCH, '--repo', REPO, ...args])
 
@@ -101,6 +103,22 @@ describe('pr-watch', () => {
       expect(result.code).toBe(0)
       expect(result.stdout).toContain('--quiet-check NAME')
       expect(result.stdout).toContain('--quiet-login LOGIN')
+    })
+
+    test('refuses --once together with --timeout, and says why', async () => {
+      const result = await sandbox.run([PR_WATCH, '--repo', REPO, '--once', '--timeout', '5', '41'])
+
+      expect(result.code).toBe(1)
+      expect(result.stderr).toBe('pr-watch: --once looks one time, so it takes no --timeout.\n')
+      expect(sandbox.calls('gh')).toEqual([])
+    })
+
+    test('--help names --once and the event it adds', async () => {
+      const result = await sandbox.run([PR_WATCH, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('[--once]')
+      expect(result.stdout).toContain('waiting')
     })
 
     test('reads as the user, with one query for the pull request', async () => {
@@ -257,6 +275,29 @@ describe('pr-watch', () => {
 
       expect(result.event).toBe('timeout')
       expect(result.url).toBe(URL)
+      expect(githubRequests(sandbox)).toHaveLength(1)
+      expect(sandbox.calls('sleep')).toEqual([])
+    })
+
+    test('--once looks once and prints `waiting` when nothing needs doing', async () => {
+      const result = report(await watch(sandbox, pullRequest(), '--once'))
+
+      expect(result.event).toBe('waiting')
+      expect(result.url).toBe(URL)
+      expect(githubRequests(sandbox)).toHaveLength(1)
+      expect(sandbox.calls('sleep')).toEqual([])
+    })
+
+    test('--once prints the event that holds', async () => {
+      const result = report(await watch(sandbox, pullRequest({ state: 'MERGED' }), '--once'))
+
+      expect(result.event).toBe('merged')
+    })
+
+    test('--once prints an approval at the first look, without waiting for a merge', async () => {
+      const result = report(await watch(sandbox, pullRequest(approvedState), '--once'))
+
+      expect(result.event).toBe('approved')
       expect(githubRequests(sandbox)).toHaveLength(1)
       expect(sandbox.calls('sleep')).toEqual([])
     })

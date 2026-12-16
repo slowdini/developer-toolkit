@@ -1,7 +1,7 @@
 #!/bin/bash
 # pr-watch: watches one pull request and says what happened to it. It only reads.
 #
-#   pr-watch [--repo owner/repo] [--interval SECONDS] [--timeout SECONDS]
+#   pr-watch [--repo owner/repo] [--interval SECONDS] [--timeout SECONDS] [--once]
 #            [--after TIMESTAMP] [--ignore EVENT]... [--quiet-check NAME]...
 #            [--quiet-login LOGIN]... NUMBER
 #
@@ -20,6 +20,10 @@
 #   approved            it is approved, no check that isn't quiet is still running, and it
 #                       hasn't merged
 #   timeout             none of these within --timeout seconds, two days unless told otherwise
+#
+# --once looks one time and prints the report at once, to read where a pull request
+# stands without watching it. Its `event` is the first of the events above that holds,
+# an approval included, or `waiting` when none does. It takes no --timeout.
 #
 # A review that comments or asks for changes, and a comment on the pull request, end the
 # watch when they come from anyone but the author. So does an approval that carries line
@@ -121,9 +125,13 @@ json_lines() {
 }
 
 # The quiet checks and logins are collected one to a line: a check's name can hold spaces.
-repo="" number="" interval=60 timeout=172800 after="" ignore="" quiet_checks="" quiet_logins=""
+repo="" number="" interval=60 timeout="" once="" after="" ignore="" quiet_checks="" quiet_logins=""
 while [ $# -gt 0 ]; do
   case $1 in
+    --once)
+      once=yes
+      shift
+      ;;
     --quiet-check)
       [ -n "${2:-}" ] || die "--quiet-check takes the name of a check. Got nothing."
       quiet_checks="$quiet_checks$2
@@ -173,6 +181,8 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+[ -z "$once" ] || [ -z "$timeout" ] || die "--once looks one time, so it takes no --timeout."
+[ -n "$timeout" ] || timeout=172800
 [[ $number =~ ^[1-9][0-9]*$ ]] \
   || die "give the number of the pull request to watch. Got: ${number:-nothing}"
 [ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
@@ -205,6 +215,10 @@ while :; do
   else
     failed=0
     last=$report
+    if [ -n "$once" ]; then
+      printf '%s' "$report" | jq '.event //= "waiting"'
+      exit 0
+    fi
     event=$(printf '%s' "$report" | jq -r '.event // empty')
     case $event in
       '') approved="" ;;
