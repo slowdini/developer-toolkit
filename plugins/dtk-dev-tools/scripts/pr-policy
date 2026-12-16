@@ -24,6 +24,10 @@
 #                  and post_replies say, until the bot approves or stops commenting
 #   draft          whether open-pr opens a pull request as a draft, which the user
 #                  then marks ready
+#   watch          what watches an open pull request until it merges: "harness" (the
+#                  harness's own pull request monitor where it has one that covers
+#                  the pull request, and pr-watch where it doesn't), "script" (always
+#                  pr-watch) or "off" (nothing)
 #   quiet_checks   the names of the checks that pr-watch reports without ending the
 #                  watch for them, unless a check is required
 #   quiet_logins   the logins whose conversation comments pr-watch reports without
@@ -41,6 +45,7 @@
 #   agent-pr.postReplies   true or false     you: false   bot: true
 #   agent-pr.reviewBots    never|trust|all   you: never   bot: all
 #   agent-pr.draft         true or false     you: false   bot: false
+#   agent-pr.watch         harness|script|off  you: harness  bot: harness
 #   agent-pr.quietCheck    a check's name    you: none    bot: none
 #   agent-pr.quietLogin    a GitHub login    you: none    bot: none
 #
@@ -112,21 +117,27 @@ boolean() {
   fi
 }
 
-# Sets value to never, fixes or all for the key $1, or to $2 when it is unset or
-# unreadable. $3 is the setting's name in the output.
-level() {
+# Sets value to one of the three words $4, $5 and $6 for the key $1, read without regard
+# to case, or to $2 when it is unset or unreadable. $3 is the setting's name in the output.
+choice() {
   value=$2
   lookup "$1"
   [ -n "$found" ] || return 0
   local raw
   raw=$(lower "${found#*	}")
   case $raw in
-    never | fixes | all)
+    "$4" | "$5" | "$6")
       value=$raw
       record "$3"
       ;;
-    *) warn "agent-pr.$1 is \"${found#*	}\", which is none of never, fixes and all. It stays $2." ;;
+    *) warn "agent-pr.$1 is \"${found#*	}\", which is none of $4, $5 and $6. It stays $2." ;;
   esac
+}
+
+# Sets value to never, fixes or all for the key $1, or to $2 when it is unset or
+# unreadable. $3 is the setting's name in the output.
+level() {
+  choice "$1" "$2" "$3" never fixes all
 }
 
 # Sets value to never, trust or all for the key $1, or to $2 when it is unset or
@@ -217,6 +228,8 @@ case $value in
 esac
 boolean draft "$default_draft" draft
 draft=$value
+choice watch harness watch harness script off
+watch=$value
 list quietCheck check quiet_checks
 quiet_checks=$values
 list quietLogin login quiet_logins
@@ -237,6 +250,7 @@ jq -n \
   --argjson review_bots "$review_bots" \
   --argjson review_bots_unasked "$review_bots_unasked" \
   --argjson draft "$draft" \
+  --arg watch "$watch" \
   --arg quiet_checks "$quiet_checks" \
   --arg quiet_logins "$quiet_logins" \
   --arg set_in "$set_in" \
@@ -251,6 +265,7 @@ jq -n \
     review_bots: $review_bots,
     review_bots_unasked: $review_bots_unasked,
     draft: $draft,
+    watch: $watch,
     quiet_checks: ($quiet_checks | split("\n") | map(select(. != ""))),
     quiet_logins: ($quiet_logins | split("\n") | map(select(. != ""))),
     set_in: ($set_in | split("\n") | map(select(. != "") | split("\t") | {key: .[0], value: .[1]})
