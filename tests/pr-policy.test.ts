@@ -18,6 +18,7 @@ interface Policy {
   review_bots: boolean
   review_bots_unasked: boolean
   draft: boolean
+  watch: 'harness' | 'script' | 'off'
   quiet_checks: string[]
   quiet_logins: string[]
   set_in: Record<string, string>
@@ -250,6 +251,68 @@ describe('pr-policy', () => {
       const result = await policy(repo)
       expect(result.post_replies).toBe(true)
       expect(result.draft).toBe(false)
+    })
+  })
+
+  describe('the watch', () => {
+    test('watch is `harness` until it is set, as you and as the bot', async () => {
+      const asYou = await initRepo(sandbox, REMOTE, { name: 'you/widgets' })
+      installBotCheck()
+      const asBot = await initRepo(sandbox, REMOTE, { name: 'bot/widgets', asBot: true })
+
+      for (const repo of [asYou, asBot]) {
+        const result = await policy(repo)
+        expect(result.watch).toBe('harness')
+        expect(result.set_in).not.toHaveProperty('watch')
+      }
+    })
+
+    test.each(['harness', 'script', 'off'] as const)(
+      'reads agent-pr.watch %s, and says where it is set',
+      async (value) => {
+        const repo = await initRepo(sandbox, REMOTE)
+        await git('-C', repo, 'config', 'agent-pr.watch', value)
+
+        const result = await policy(repo)
+        expect(result.watch).toBe(value)
+        expect(result.set_in.watch).toBe(`file:${join('.git', 'config')}`)
+        expect(result.warnings).toEqual([])
+      },
+    )
+
+    test('reads the value without regard to case', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.watch', 'Script')
+
+      expect((await policy(repo)).watch).toBe('script')
+    })
+
+    test("the repository's own value wins over the global one", async () => {
+      await git('config', '--global', 'agent-pr.watch', 'off')
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.watch', 'script')
+
+      expect((await policy(repo)).watch).toBe('script')
+    })
+
+    test('a watch value it cannot read stays `harness`, with a warning', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.watch', 'sometimes')
+
+      const result = await policy(repo)
+      expect(result.watch).toBe('harness')
+      expect(result.set_in).not.toHaveProperty('watch')
+      expect(result.warnings).toEqual([
+        'agent-pr.watch is "sometimes", which is none of harness, script and off. It stays harness.',
+      ])
+    })
+
+    test('--help names the setting and what it prints', async () => {
+      const result = await sandbox.run([PR_POLICY, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('agent-pr.watch')
+      expect(result.stdout).toContain('harness|script|off')
     })
   })
 

@@ -127,6 +127,7 @@ describe('antigravity session-start hook', () => {
     expect(bot).toContain('test-bot[bot]')
     expect(bot).toContain('`dtk-dev-tools:open-pr`')
     expect(bot).toContain('`dtk-dev-tools:address-pr-feedback`')
+    expect(bot).toContain('`dtk-dev-tools:watch-pr`')
     expect(bot).toContain(
       'run `git commit`, `git push` and `gh` unsandboxed unless `git config user.email` already ends in `[bot]@users.noreply.github.com`',
     )

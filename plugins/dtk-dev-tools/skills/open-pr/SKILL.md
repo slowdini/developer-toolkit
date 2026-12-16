@@ -64,8 +64,8 @@ Once per session (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to t
 ```
 
 It prints JSON. Its `mode` decides the rest of this skill, and
-`dtk-dev-tools:address-pr-feedback` reads the settings it carries.
-Its `quiet_checks` and `quiet_logins` go to the watch in section 6.
+`dtk-dev-tools:address-pr-feedback` and `dtk-dev-tools:watch-pr` read the
+settings it carries.
 If it fails, report its message and stop: the repository commits as a bot
 that isn't set up on this machine, so part of the work would go out as the
 user.
@@ -224,8 +224,8 @@ repository's settings. `dtk-maintainer-tools:set-up-repo` has them.
 
 Give the URL, then:
 
-- what happens next. A comment, a review that comments or requests changes,
-  a failing check or a conflict brings the agent back to it.
+- what happens next. Section 6 adds what watches the pull request, and so
+  what brings the agent back to it.
   - In `you` mode: the user merges it once it is approved.
   - In `bot` mode: approving merges it once the checks pass, or auto-merge is
     off, and why.
@@ -240,54 +240,19 @@ Give the URL, then:
 
 ## 6. Watch until it merges
 
-The report doesn't end the work. Before ending the turn, start the watch:
+The report doesn't end the work. A pull request that nothing watches sits
+with a failed check or an unanswered comment until the user notices.
 
-```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" NUMBER
-```
+**REQUIRED NEXT SKILL:** `dtk-dev-tools:watch-pr`, for the pull request this
+skill opened or updated. Load it now: before ending the turn, and before
+telling the user what happens next on the pull request, also when they only
+ask what you would do. What watches a pull request depends on the harness and
+on the user's settings, so don't describe the watch from memory. That skill
+chooses between the harness's own monitor and the `pr-watch` script, tells the
+user what the choice means for them, and handles what comes back. Section 1's
+JSON is the `pr-policy` output it asks for.
 
-Give it one `--quiet-check "NAME"` for each entry of `quiet_checks` in
-section 1's JSON, and one `--quiet-login "LOGIN"` for each entry of
-`quiet_logins`. Quote each value: a check's name can hold spaces.
-
-```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --quiet-check "Lighthouse report" --quiet-login "netlify[bot]" NUMBER
-```
-
-It prints one JSON object when something happens, which can take days. Run it
-as a background command, where the harness has one that continues the session
-when the command exits. Where it has none, run it with a `--timeout` the
-harness allows, and say when that ends that nobody is watching.
-
-| `event` | Then |
-|---|---|
-| `changes-requested`, `commented`, `checks-failed`, `conflict`, `behind` | **REQUIRED:** `dtk-dev-tools:address-pr-feedback`. Then watch again, with `--after` set to the `comments_through` this run printed, when it printed one. |
-| `approved` | It has its approval and didn't merge. In `you` mode, it is the user's to merge: say so. In `bot` mode, say why it didn't merge, from `auto_merge`, `merge_state` and `checks`. Push nothing and merge nothing. |
-| `merged`, `closed` | Report it. The flow is finished. |
-| `timeout` | Report that it still waits. The user asks for the watch again. |
-
-An entry of `checks.failed` or `comments` marked `"quiet": true` isn't work.
-The user set that check aside, or listed that account as one whose comments
-carry no feedback. Don't investigate, fix or rerun a quiet check, and name it
-in the report as failed and set aside.
-
-Don't watch again while something waits on the user, a PAUSE or an
-escalation. Their answer comes first.
-
-A draft is watched like any other pull request. When the watch ends with
-`approved` on a draft, say that it merges only once the user marks it ready,
-and don't mark it ready.
-
-An event that comes back with the same `head_oid`, after a pass that changed
-nothing, isn't worked on twice. Report it. When the user says to leave alone
-one check that nothing requires (`required` is `false`), watch again with
-`--quiet-check "NAME"`, not `--ignore checks-failed`, which would also hide a
-required check's failure. When they say to leave one account's conversation
-comments, use `--quiet-login "LOGIN"`. Say that
-`git config --add agent-pr.quietCheck "NAME"` or
-`git config --add agent-pr.quietLogin "LOGIN"` makes it lasting, and don't run
-it: the user's config is theirs to change. When the user wants a whole event
-left out, watch with `--ignore EVENT`.
+A draft is watched like any other pull request.
 
 ## Gotchas
 
@@ -300,8 +265,6 @@ left out, watch with `--ignore EVENT`.
   has reviewed. It is no proof that nobody approved: it can be empty or
   `REVIEW_REQUIRED` on a pull request that people approved, and a review
   bot's request for changes hides their approvals.
-- Each comment ends the watch as soon as it is posted. To leave several at
-  once, a reviewer starts a review and submits them together.
 - A stacked pull request costs a round trip. When the one below it merges,
   GitHub stops counting approvals on it until the branch is pushed again,
   which `dtk-dev-tools:address-pr-feedback` does. Branch from the

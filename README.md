@@ -66,6 +66,7 @@ At the start of each session, each plugin tells the agent what holds in the repo
 | Skill | Plugin | Use it to |
 |---|---|---|
 | `open-pr` | `dtk-dev-tools` | Open a pull request, watch it until it merges, and leave merging to its review |
+| `watch-pr` | `dtk-dev-tools` | Watch an open pull request, with the harness's own monitor or with `pr-watch`, and pick the watch up again after it ended |
 | `address-pr-feedback` | `dtk-dev-tools` | Answer review comments, fix failing checks and resolve conflicts on a pull request you or the bot opened |
 | `clean-up-branches` | `dtk-dev-tools` | Find and delete merged branches and leftover worktrees |
 | `set-up-repo` | `dtk-maintainer-tools` | Audit a repository's rules and settings, and bring them to the baseline |
@@ -101,13 +102,13 @@ The update takes effect in a new session. A release reaches a repository in four
 
 1. You ask for a change. The agent works on a branch from the default branch and runs the project's checks.
 2. `open-pr` pushes the branch and opens the pull request. It acts as you, or as the bot where the repository commits as one. As the bot, where the base branch requires an approval, it also sets auto-merge. It gives you the URL.
-3. The agent watches the pull request with [`pr-watch`](plugins/dtk-dev-tools/scripts/pr-watch). A failing check, a conflict with the base branch or a review comment sends it to `address-pr-feedback`, which fixes what it can verify and brings the rest to you as a question in the session.
+3. `watch-pr` gets the pull request watched, and tells you by what. Where the harness has its own pull request monitor that covers the pull request, as the Claude desktop app's Auto-fix covers one that you opened, the agent offers it. Everywhere else, and always for a pull request the bot opened, [`pr-watch`](plugins/dtk-dev-tools/scripts/pr-watch) watches. A failing check, a conflict with the base branch or a review comment sends the agent to `address-pr-feedback`, which fixes what it can verify and brings the rest to you as a question in the session.
 4. The pull request is reviewed on GitHub:
    - **An approval** ends the flow. As the bot, the pull request merges once its checks pass. As you, merging is yours.
    - **A comment or requested changes**: the agent reads the feedback, decides each comment, pushes once, answers each thread and watches again.
 5. `clean-up-branches` removes the branch and the worktree that the merge leaves behind.
 
-As you, the agent asks before it does more than fix failing checks and conflicts: it shows you the changes it made for comments, and the replies it drafted, before committing, pushing or posting them. A comment from someone without write access to the repository is a question for you before any change. Git config keys in an `agent-pr` section change those defaults, for one repository, for every repository under a folder, or for all of them. `pr-policy --help` lists them.
+As you, the agent asks before it does more than fix failing checks and conflicts: it shows you the changes it made for comments, and the replies it drafted, before committing, pushing or posting them. A comment from someone without write access to the repository is a question for you before any change. Git config keys in an `agent-pr` section change those defaults, for one repository, for every repository under a folder, or for all of them. `pr-policy --help` lists them. One of them is `agent-pr.watch`: `script` has `pr-watch` watch every pull request, also where the harness has a monitor, and `off` has nothing watch.
 
 In the bot flow, each part has one owner:
 
@@ -125,7 +126,8 @@ In the bot flow, each part has one owner:
 Three things to know about the flow:
 
 - **Each comment reaches the agent as soon as it is posted.** To leave several at once, start a review and submit them together.
-- **The watch lasts as long as the session, and two days at most.** After that, ask the agent to pick the pull request up again.
+- **The watch lasts as long as the session, and with `pr-watch` two days at most.** After that, ask the agent to watch the pull request again.
+- **A harness's monitor works by its own rules.** The desktop app's Auto-fix tells the agent to fix and push what it reports without asking, and it reports the checks and accounts you set aside with `agent-pr.quietCheck` and `agent-pr.quietLogin` like any other. The agent reads the pull request with `pr-watch --once` each time it is woken, and keeps to your `agent-pr` settings. It tells you both when it offers the monitor.
 - **A push to an approved pull request waits for you.** The agent shows you the change first, and the pull request needs your approval again afterwards.
 
 ## The release flow
@@ -157,14 +159,14 @@ A repository calls them at the major version tag:
 
 - **Without the bot, the agent acts as you.** Everything it pushes, opens and posts carries your name, with your rights on the repository. The skills never push to the default branch and never merge, but where you are an admin, GitHub's rules let your account bypass them.
 - **The bot is a guardrail, not a sandbox.** Your own `gh` login stays on the machine, and a command that runs without the bot's token acts as you, with your admin rights. The toolkit's scripts do that on purpose to read and change repository settings.
-- **Only the agent's shell acts as the bot.** A button in a desktop app that opens, merges or auto-merges a pull request acts as you. So does `gh` inside a script the agent runs: the bot's token goes with the `gh` commands the agent types, not with the ones a script makes.
+- **Only the agent's shell acts as the bot.** A button in a desktop app that opens, merges or auto-merges a pull request acts as you. The desktop app's Auto-fix doesn't let the agent turn it on for a pull request the bot opened, so `pr-watch` is that pull request's watch. So does `gh` inside a script the agent runs: the bot's token goes with the `gh` commands the agent types, not with the ones a script makes.
 - **Every pull request waits for an approval.** GitHub doesn't let you approve a pull request opened as you, and where nobody else with write access can approve it, it merges only past the rules. The agent then offers to carry the work over to the bot, so that you can approve it. Otherwise it checks with [`merge-check`](plugins/dtk-dev-tools/scripts/merge-check) that everything but the approval is met, and gives you the command for an admin merge, which skips every rule of the base branch, its required checks too. It never runs that command itself.
 - **The bot needs HTTPS remotes.** A repository cloned over SSH commits and pushes as you.
 - **The release workflow needs a token you create.** It is a fine-grained personal access token, stored as the `RELEASE_PR_TOKEN` secret of the `release-pr` environment. It expires, and the audit warns two weeks before.
 - **The approval rule stops merges, not workflows.** Nothing reaches the default branch without your approval, but a workflow file pushed to any other branch can run there, and the bot can push one, because its GitHub App may change workflow files. Such a workflow can read every repository secret. That is why the release token is a secret of an environment that only the default branch may deploy to, which `repo-audit` checks. Keep any other secret that only a release needs the same way, in an environment limited to the branch whose workflow reads it. A secret that pull requests need stays readable by anyone who can push. A private repository whose owner is on GitHub Free has no environments, so the release token stays a repository secret there: the audit reports it and names the ways out.
 - **The bot can't start or rerun a workflow.** `create-release-pr` starts the release workflow as you, and a rerun is yours to do.
 - **A stacked pull request costs a round trip.** When a pull request is built on another one's branch and that one merges, GitHub stops counting approvals on the later one until the bot pushes to it again. `address-pr-feedback` does that push. Don't use the Update branch button yourself: the approval has to come from someone other than the last person to push.
-- **Evaluation is partial.** `create-release-pr` was measured against the skill it replaces, and `upgrade-toolkit` against no skill. `open-pr` and two cases of `address-pr-feedback` were measured against their versions without the watch, and never against no skill. The other skills' eval suites are drafts. All `eval-magic` behavioral measurements run on Claude Code rather than Antigravity. Each skill's `evals/COVERAGE.md` says what was measured.
+- **Evaluation is partial.** `create-release-pr` was measured against the skill it replaces, and `upgrade-toolkit` against no skill. `open-pr` and two cases of `address-pr-feedback` were measured against their versions without the watch, and never against no skill. `watch-pr` was measured against no skill, with the desktop app's rule quoted in the prompt and not in a session of the app. The other skills' eval suites are drafts. All `eval-magic` behavioral measurements run on Claude Code rather than Antigravity. Each skill's `evals/COVERAGE.md` says what was measured.
 - **Antigravity differences.**
   - **Terminal Sandbox:** When Antigravity's Terminal Sandbox is enabled, Seatbelt blocks `~/.zshenv` and `~/.config/developer-toolkit`, so a sandboxed `git commit` falls back to your personal `~/.gitconfig` identity. Turn Sandbox Mode off for bot-managed projects, grant non-workspace read access to `~/.zshenv` and `~/.config/developer-toolkit`, or run `git commit`, `git push` and `gh` unsandboxed.
   - **Shell support:** Antigravity executes non-interactive shells, which `zsh` (macOS default) wires automatically through `~/.zshenv`. `bash` login shells require passing `--profile` to `bot-setup wire --harness antigravity` and configuring `BASH_ENV` manually.

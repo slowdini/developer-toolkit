@@ -100,6 +100,7 @@ describe('the bot plugin', () => {
     expect(context).toContain('`dtk-dev-tools:open-pr`')
     expect(context).toContain('`dtk-dev-tools:address-pr-feedback`')
     expect(context).toContain("desktop app's own pull request")
+    expect(context).toContain('`dtk-dev-tools:watch-pr`')
     // The skill decides when auto-merge is safe, so the hook doesn't hand out the command.
     expect(context).not.toContain('gh pr merge')
   })

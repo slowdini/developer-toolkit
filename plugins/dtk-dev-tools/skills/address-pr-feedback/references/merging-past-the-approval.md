@@ -49,8 +49,8 @@ carries over #NUMBER, which was opened as AUTHOR. Once it is open:
 gh pr close NUMBER --comment "Carried over to #NEW, which the bot opened so that it can be approved."
 ```
 
-Comments on the old pull request stay there. `open-pr` watches the new one,
-and this skill ends for the old one.
+Comments on the old pull request stay there. `open-pr` ends in the watch of
+the new one, and this skill ends for the old one.
 
 ## Step 2: the usual work
 
