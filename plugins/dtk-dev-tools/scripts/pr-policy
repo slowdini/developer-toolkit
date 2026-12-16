@@ -60,6 +60,8 @@ DTK_PROGRAM="pr-policy"
 . "$HERE/lib/common.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/login.sh
 . "$HERE/lib/login.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/agent-pr.sh
+. "$HERE/lib/agent-pr.sh"
 
 usage() {
   sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
@@ -155,47 +157,10 @@ trust_level() {
 }
 
 # Sets values to every value of the key $1, which can be set more than once, one to a
-# line. Git reads the global config before the repository's, so a repository's values
-# add to the global ones. Each value comes once, in git's order. $2 says what a value
-# is, check or login: one that isn't is left out with a warning. $3 is the setting's
-# name in the output, recorded with the files the values it keeps come from.
+# line, as agent_pr_list reads them. $2 says what a value is, check or login. $3 is the
+# setting's name in the output, recorded with the files the values it keeps come from.
 list() {
-  values=""
-  local all line origin value origins=""
-  all=$(git config --show-origin --get-all "agent-pr.$1" 2>/dev/null) || all=""
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    origin=${line%%	*}
-    value=${line#*	}
-    case $2 in
-      check)
-        if [ -z "$value" ]; then
-          warn "agent-pr.$1 has an empty value, which names no check. It is left out."
-          continue
-        fi
-        ;;
-      login)
-        if ! is_login "$value"; then
-          warn "agent-pr.$1 is \"$value\", which isn't a GitHub login. It is left out."
-          continue
-        fi
-        ;;
-    esac
-    case "
-$values" in
-      *"
-$value
-"*) continue ;;
-    esac
-    values="$values$value
-"
-    case ", $origins, " in
-      *", $origin, "*) ;;
-      *) origins="${origins:+$origins, }$origin" ;;
-    esac
-  done <<EOF
-$all
-EOF
+  agent_pr_list "$1" "$2"
   [ -z "$origins" ] || set_in="$set_in$3	$origins
 "
 }

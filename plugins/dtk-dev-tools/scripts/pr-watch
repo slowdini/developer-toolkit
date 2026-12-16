@@ -43,7 +43,12 @@
 #
 # --quiet-check NAME makes the check with that whole name quiet, and --quiet-login LOGIN
 # the conversation comments of that account, compared without case and with or without
-# [bot]. Each can be given more than once. Something quiet doesn't end the watch, and a
+# [bot]. Each can be given more than once. The values of agent-pr.quietCheck and
+# agent-pr.quietLogin in git's config, read where pr-watch runs, are quiet without an
+# option, and the options add to them. `pr-policy --help` says how they are set. A value
+# there that it can't use is left out, with a line on stderr.
+#
+# Something quiet doesn't end the watch, and a
 # quiet check that is still running doesn't hold back `approved`. A report still lists
 # it, with "quiet": true: a quiet check that failed in `checks.failed`, and a quiet
 # comment in `comments` when another comment ends the watch. A required check is never
@@ -62,6 +67,8 @@ DTK_PROGRAM="pr-watch"
 . "$HERE/lib/github-api.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/login.sh
 . "$HERE/lib/login.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/agent-pr.sh
+. "$HERE/lib/agent-pr.sh"
 
 # How many looks in a row may fail before it gives up. A laptop that wakes up, or
 # GitHub having a bad minute, fails a look or two.
@@ -187,8 +194,13 @@ done
   || die "give the number of the pull request to watch. Got: ${number:-nothing}"
 [ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
 valid_repo "$repo" || die "not a GitHub repository name: $repo"
-quiet_checks=$(json_lines "$quiet_checks")
-quiet_logins=$(json_lines "$quiet_logins")
+
+# What git's config sets aside comes first, and the options add to it.
+warn() { echo "$DTK_PROGRAM: $1" >&2; }
+agent_pr_list quietCheck check
+quiet_checks=$(json_lines "$values$quiet_checks")
+agent_pr_list quietLogin login
+quiet_logins=$(json_lines "$values$quiet_logins")
 
 started=$(date +%s)
 looks=0 failed=0 approved="" last=""

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { parse } from 'graphql'
+import { initRepo } from './helpers/bot.ts'
 import { type Answer, githubRequests, REPO, stubGitHub } from './helpers/github.ts'
 import { answerPaths, selectedPaths, sentQuery } from './helpers/graphql.ts'
 import {
@@ -29,6 +30,13 @@ import {
   URL,
 } from './helpers/pull-request.ts'
 import type { Sandbox } from './helpers/sandbox.ts'
+
+const REMOTE = 'https://github.com/acme/widgets.git'
+
+async function git(...args: string[]): Promise<void> {
+  const result = await sandbox.run(['git', ...args])
+  if (result.code !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`)
+}
 
 const UNREACHABLE: Answer = { status: 502 }
 
@@ -363,6 +371,73 @@ describe('pr-watch', () => {
       expect(
         await atOnce(sandbox, stuck, '--ignore', 'changes-requested', '--ignore', 'conflict'),
       ).toBe('timeout')
+    })
+  })
+
+  describe('the quiet checks and logins in git config', () => {
+    const failing = (...names: string[]) =>
+      pullRequest({
+        checks: [check('Checks', 'SUCCESS', true), ...names.map((name) => check(name, 'FAILURE'))],
+        rollup: 'FAILURE',
+      })
+    const quietFailure = (name: string) => ({
+      name,
+      conclusion: 'FAILURE',
+      required: false,
+      quiet: true,
+    })
+
+    test('a check named in agent-pr.quietCheck is quiet, with no option', async () => {
+      await git('config', '--global', '--add', 'agent-pr.quietCheck', 'e2e tests (chrome)')
+
+      const result = report(await watch(sandbox, failing('e2e tests (chrome)'), '--once'))
+
+      expect(result.event).toBe('waiting')
+      expect(result.checks.failed).toEqual([quietFailure('e2e tests (chrome)')])
+    })
+
+    test('a login named in agent-pr.quietLogin is quiet, with no option', async () => {
+      await git('config', '--global', '--add', 'agent-pr.quietLogin', 'vercel[bot]')
+      const commented = pullRequest({
+        comments: [{ createdAt: at(6), author: { login: 'vercel', __typename: 'Bot' } }],
+      })
+
+      expect(report(await watch(sandbox, commented, '--once')).event).toBe('waiting')
+    })
+
+    test('--quiet-check adds to what git config names', async () => {
+      await git('config', '--global', '--add', 'agent-pr.quietCheck', 'e2e')
+
+      const result = report(
+        await watch(sandbox, failing('e2e', 'lint'), '--once', '--quiet-check', 'lint'),
+      )
+
+      expect(result.event).toBe('waiting')
+      expect(result.checks.failed).toEqual([quietFailure('e2e'), quietFailure('lint')])
+    })
+
+    test('reads the config of the repository it runs in, on top of the global one', async () => {
+      await git('config', '--global', '--add', 'agent-pr.quietCheck', 'e2e')
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', '--add', 'agent-pr.quietCheck', 'Deploy preview')
+      stubGitHub(sandbox, { 'POST graphql': failing('e2e', 'Deploy preview') })
+
+      const result = report(await sandbox.run([PR_WATCH, '--once', String(NUMBER)], { cwd: repo }))
+
+      expect(result.event).toBe('waiting')
+      expect(result.checks.failed).toEqual([quietFailure('e2e'), quietFailure('Deploy preview')])
+    })
+
+    test("leaves out a quietLogin that isn't a login, says so, and still reads", async () => {
+      await git('config', '--global', '--add', 'agent-pr.quietLogin', 'not a login')
+
+      const result = await watch(sandbox, pullRequest(), '--once')
+
+      expect(result.code).toBe(0)
+      expect(result.stderr).toBe(
+        'pr-watch: agent-pr.quietLogin is "not a login", which isn\'t a GitHub login. It is left out.\n',
+      )
+      expect(JSON.parse(result.stdout).event).toBe('waiting')
     })
   })
 })
