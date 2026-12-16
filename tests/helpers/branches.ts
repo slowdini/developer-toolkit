@@ -61,6 +61,13 @@ export async function branch(
   return sha
 }
 
+/** Checks branch `name` out in a worktree of its own, outside the clone, and returns its path. */
+export async function worktree(sandbox: Sandbox, repo: ReleaseRepo, name: string): Promise<string> {
+  const path = join(sandbox.home, `wt-${name}`)
+  await gitIn(sandbox, repo.dir, 'worktree', 'add', '-q', path, name)
+  return path
+}
+
 /** Merges `name` into `dev` with a merge commit and pushes `dev`. */
 export async function mergeIntoDev(sandbox: Sandbox, repo: ReleaseRepo, name: string) {
   await gitIn(sandbox, repo.dir, 'merge', '-q', '--no-ff', '-m', `Merge ${name}`, name)
