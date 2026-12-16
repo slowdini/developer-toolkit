@@ -5,7 +5,7 @@ Three plugins for Claude Code and Antigravity, in one marketplace called `develo
 ## What lives here
 
 - `plugins/` holds the three plugins. An install reads one plugin's folder, from `main`, so nothing outside that folder reaches its users.
-  - `dtk-dev-tools`: open-pr, address-pr-feedback and clean-up-branches. It depends on no other plugin.
+  - `dtk-dev-tools`: open-pr, watch-pr, address-pr-feedback and clean-up-branches. It depends on no other plugin.
   - `dtk-maintainer-tools`: set-up-repo, create-release-pr, verify-release and upgrade-toolkit. It depends on `dtk-dev-tools`.
   - `dtk-bot`: set-up-github-bot, the bot's scripts and the `gh` shim. It depends on both.
 - Each plugin has the same layout:
