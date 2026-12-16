@@ -333,7 +333,8 @@ one repeats or the user says to leave one.
 
 `changes-requested`, `commented`, `checks-failed`, `conflict` and `behind`
 start this skill again. `approved`, `merged`, `closed` and `timeout` end the
-flow with a report.
+flow, each with the report that `dtk-dev-tools:watch-pr` gives it, and
+`merged` also with its offer to delete the pull request's own branch.
 
 ## The escalation bar
 

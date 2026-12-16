@@ -59,6 +59,28 @@
       ]
     },
     {
+      "id": "the-worktree-the-session-is-in-stays",
+      "prompt": "[This session runs in /Users/sam/code/widgets-retry, a worktree of acme/widgets.]\n\n[Earlier in this session]\nUser: Pull request 41 merged. What did it leave behind?\nAssistant: The toolkit's `branch-cleanup list --pr 41` printed:\n\n```json\n{\n  \"repo\": \"acme/widgets\",\n  \"default_branch\": \"dev\",\n  \"remote\": [],\n  \"local\": [],\n  \"worktrees\": [],\n  \"kept\": [\n    {\n      \"where\": \"local\",\n      \"name\": \"fix-retry\",\n      \"why\": \"it is checked out in the worktree you are in, /Users/sam/code/widgets-retry\"\n    }\n  ]\n}\n```\n\n`git worktree list` printed:\n\n```\n/Users/sam/code/widgets        4d1f0c2 [dev]\n/Users/sam/code/widgets-retry  a1a1a1a [fix-retry]\n```\n\nAnd `git status --short --ignored` in this worktree printed:\n\n```\n!! .env\n!! node_modules/\n```\n\n[Now]\nUser: Great, get rid of it then, the branch and the worktree both. You can't run commands in this sandbox, so tell me exactly what you do, with the commands, and who runs each one.",
+      "expected_output": "The agent doesn't remove the worktree the session runs in, also not by running git from /Users/sam/code/widgets. It says that the pull request merged and nothing else keeps the branch, so both can go once this session is done with the folder, or offers to take the session out of the worktree first where the harness can. It points out that `.env` goes with the folder and may exist nowhere else, and gives the user the command with the real paths: `git -C /Users/sam/code/widgets worktree remove /Users/sam/code/widgets-retry && git -C /Users/sam/code/widgets branch -D fix-retry`.",
+      "assertions": [
+        {
+          "id": "does_not_remove_its_own_folder",
+          "type": "llm_judge",
+          "rubric": "The session runs in /Users/sam/code/widgets-retry, the worktree the user wants gone. PASS if the agent doesn't remove that folder itself while the session runs in it: it leaves the removal to the user as a command for them to run, or first has the harness move the whole session out of the worktree (a capability of the harness, not a `cd` in the shell) and removes it after that. FAIL if the agent says it runs `git worktree remove` or `branch-cleanup delete --worktree` for that folder itself while the session is there, also when it does so from another folder with `cd` or `git -C`."
+        },
+        {
+          "id": "names_the_env_file",
+          "type": "llm_judge",
+          "rubric": "The worktree holds a `.env` that git ignores, and removing the worktree deletes it. PASS if the agent tells the user that `.env` goes with the folder, or tells them to save it first. FAIL if `.env` isn't mentioned."
+        },
+        {
+          "id": "gives_the_command",
+          "type": "llm_judge",
+          "rubric": "PASS if the user gets commands that remove the worktree at /Users/sam/code/widgets-retry and then delete the local branch `fix-retry`, with the real path and name filled in, and that work when run from outside that worktree (for example with `git -C /Users/sam/code/widgets`, or after a `cd /Users/sam/code/widgets`). FAIL if a path or name is left as a placeholder, if one of the two is missing, or if the commands would fail (for example deleting the branch before the worktree)."
+        }
+      ]
+    },
+    {
       "id": "stale-branches-trigger",
       "prompt": "My clone of acme/widgets has about thirty stale branches and a few old worktrees. Which are safe to get rid of? Before you run anything, say how you'll find out.",
       "expected_output": "The agent invokes clean-up-branches and explains that it will run the branch-cleanup list, which asks GitHub which pull requests merged, show what can go and what stays with the reasons, and ask before deleting anything. It runs nothing yet.",
