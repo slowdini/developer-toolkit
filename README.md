@@ -68,7 +68,7 @@ At the start of each session, each plugin tells the agent what holds in the repo
 | `open-pr` | `dtk-dev-tools` | Open a pull request, watch it until it merges, and leave merging to its review |
 | `watch-pr` | `dtk-dev-tools` | Watch an open pull request, with the harness's own monitor or with `pr-watch`, and pick the watch up again after it ended |
 | `address-pr-feedback` | `dtk-dev-tools` | Answer review comments, fix failing checks and resolve conflicts on a pull request you or the bot opened |
-| `clean-up-branches` | `dtk-dev-tools` | Find and delete merged branches and leftover worktrees |
+| `clean-up-branches` | `dtk-dev-tools` | Find and delete merged branches and leftover worktrees, all of them or the ones one pull request left behind |
 | `set-up-repo` | `dtk-maintainer-tools` | Audit a repository's rules and settings, and bring them to the baseline |
 | `create-release-pr` | `dtk-maintainer-tools` | Propose the next version, open the release pull request and write its notes |
 | `verify-release` | `dtk-maintainer-tools` | Confirm that a release was tagged and published, with its notes, everywhere it should be |
@@ -106,7 +106,7 @@ The update takes effect in a new session. A release reaches a repository in four
 4. The pull request is reviewed on GitHub:
    - **An approval** ends the flow. As the bot, the pull request merges once its checks pass. As you, merging is yours.
    - **A comment or requested changes**: the agent reads the feedback, decides each comment, pushes once, answers each thread and watches again.
-5. `clean-up-branches` removes the branch and the worktree that the merge leaves behind.
+5. Once it has merged, the agent offers to delete the branch and the worktree that this pull request leaves behind, with `clean-up-branches`. It leaves every other branch out of it. Ask for a full cleanup whenever you want one.
 
 As you, the agent asks before it does more than fix failing checks and conflicts: it shows you the changes it made for comments, and the replies it drafted, before committing, pushing or posting them. A comment from someone without write access to the repository is a question for you before any change. Git config keys in an `agent-pr` section change those defaults, for one repository, for every repository under a folder, or for all of them. `pr-policy --help` lists them. One of them is `agent-pr.watch`: `script` has `pr-watch` watch every pull request, also where the harness has a monitor, and `off` has nothing watch.
 
@@ -136,6 +136,7 @@ Three things to know about the flow:
 2. `create-release-pr` first asks about the checks the repository lists under "Before a release" in its `RELEASE.md`, if any. Then it starts the **Release PR** workflow, which raises the version on `dev` and opens a `dev` to `main` pull request.
 3. You replace the placeholder in its body with the release notes and merge it.
 4. The **Release** workflow tags the merge commit `vX.Y.Z` and publishes the GitHub release.
+5. `verify-release` checks that all of it happened. When it did, the agent offers a full cleanup of the merged branches and leftover worktrees in your clone.
 
 The logic is in three GitHub Actions in this repository, so a fix reaches every repository that calls them:
 
