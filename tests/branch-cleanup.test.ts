@@ -12,6 +12,7 @@ import {
   mergeIntoDev,
   names,
   onOrigin,
+  worktree,
 } from './helpers/branches.ts'
 import { githubRequests } from './helpers/github.ts'
 import { gitIn, type ReleaseRepo } from './helpers/release.ts'
@@ -151,6 +152,20 @@ describe('listing what can go', () => {
     expect(report.kept).toEqual([{ where: 'local', name: 'fix-a', why: 'it is checked out here' }])
   })
 
+  test('says what else keeps a branch that is checked out', async () => {
+    await branch(sandbox, repo, 'unfinished')
+    await gitIn(sandbox, repo.dir, 'switch', '-q', 'unfinished')
+
+    const report = await list(sandbox, repo)
+
+    // Switching away wouldn't make it one that can go, so that isn't the reason to give.
+    expect(report.kept).toContainEqual({
+      where: 'local',
+      name: 'unfinished',
+      why: 'its commits are in no merged pull request',
+    })
+  })
+
   test('reads as whoever gh is in the session, and changes nothing', async () => {
     const sha = await branch(sandbox, repo, 'fix-a')
 
@@ -177,15 +192,9 @@ describe('listing what can go', () => {
 })
 
 describe('worktrees', () => {
-  async function worktree(name: string): Promise<string> {
-    const path = join(sandbox.home, `wt-${name}`)
-    await gitIn(sandbox, repo.dir, 'worktree', 'add', '-q', path, name)
-    return path
-  }
-
   test('lists a clean worktree whose branch can go', async () => {
     const sha = await branch(sandbox, repo, 'fix-a')
-    const path = await worktree('fix-a')
+    const path = await worktree(sandbox, repo, 'fix-a')
 
     const report = await list(sandbox, repo, [{ number: 7, ref: 'fix-a', sha, state: 'merged' }])
 
@@ -197,7 +206,7 @@ describe('worktrees', () => {
 
   test('names the ignored files that would go with a worktree', async () => {
     const sha = await branch(sandbox, repo, 'fix-a')
-    const path = await worktree('fix-a')
+    const path = await worktree(sandbox, repo, 'fix-a')
     writeFileSync(join(repo.dir, '.git', 'info', 'exclude'), '.env\nbuild/\n')
     writeFileSync(join(path, '.env'), 'KEY=value\n')
     mkdirSync(join(path, 'build'))
@@ -213,7 +222,7 @@ describe('worktrees', () => {
 
   test('keeps a worktree with uncommitted changes, and its branch', async () => {
     const sha = await branch(sandbox, repo, 'fix-a')
-    const path = await worktree('fix-a')
+    const path = await worktree(sandbox, repo, 'fix-a')
     writeFileSync(join(path, 'notes.txt'), 'not committed\n')
 
     const report = await list(sandbox, repo, [{ number: 7, ref: 'fix-a', sha, state: 'merged' }])
@@ -229,7 +238,7 @@ describe('worktrees', () => {
 
   test('keeps a worktree whose state it cannot read', async () => {
     const sha = await branch(sandbox, repo, 'fix-a')
-    const path = await worktree('fix-a')
+    const path = await worktree(sandbox, repo, 'fix-a')
     writeFileSync(join(repo.dir, '.git', 'worktrees', 'wt-fix-a', 'index'), 'not an index\n')
 
     const report = await list(sandbox, repo, [{ number: 7, ref: 'fix-a', sha, state: 'merged' }])
@@ -246,7 +255,7 @@ describe('worktrees', () => {
 
   test('lists a worktree whose folder is gone', async () => {
     await branch(sandbox, repo, 'unfinished')
-    const path = await worktree('unfinished')
+    const path = await worktree(sandbox, repo, 'unfinished')
     rmSync(path, { recursive: true })
 
     const report = await list(sandbox, repo)

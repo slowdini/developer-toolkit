@@ -44,6 +44,7 @@ Copy these items into the task tracker before starting:
 - [ ] Tell the user what watches it, and what differs from their settings
 - [ ] When something comes back: read the pull request once, then act on the event
 - [ ] Watch again, unless the flow is finished or something waits on the user
+- [ ] Once it merged: offer to delete the branch and worktree it leaves behind, and no others
 
 ## 1. Settings
 
@@ -122,7 +123,8 @@ With the offer, say each line that applies, in a sentence the user can act on:
 ## 4. When something comes back
 
 Three things bring the agent back: `pr-watch` ends, the harness's monitor
-reports, or the user asks where the pull request stands.
+reports, or the user asks where the pull request stands or says that it
+merged.
 
 - `pr-watch` ended: what it printed is the report.
 - Anything else: read the pull request once, before acting on what was said
@@ -141,7 +143,8 @@ Then act on the report's `event`:
 |---|---|
 | `changes-requested`, `commented`, `checks-failed`, `conflict`, `behind` | **REQUIRED:** `dtk-dev-tools:address-pr-feedback`. Then section 2 again, with the `comments_through` this report printed, when it printed one. |
 | `approved` | It has its approval and didn't merge. In `you` mode, it is the user's to merge: say so. In `bot` mode, say why it didn't merge, from `auto_merge`, `merge_state` and `checks`. Push nothing and merge nothing. |
-| `merged`, `closed` | Report it. The flow is finished. |
+| `merged` | Report it. Then **REQUIRED:** `dtk-dev-tools:clean-up-branches`, for this pull request alone (`branch-cleanup list --pr NUMBER`). It offers to delete the branch and the worktree that this pull request leaves behind. Don't look for other merged branches, and don't mention any: that is for a release, or for when the user asks. That offer ends the flow. |
+| `closed` | Report it. The flow is finished. Offer no cleanup: the branch can be the only copy of the work. |
 | `timeout` | Report that it still waits and that nothing watches it now. The user asks for the watch again. |
 | `waiting` | Nothing needs doing. Say what it waits for, from `review_decision`, `merge_state` and `checks.pending`. Then section 2. |
 

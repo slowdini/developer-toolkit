@@ -3,7 +3,7 @@
 
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { REPO, type Routes, stubGitHub } from './github.ts'
+import { at, REPO, type Routes, stubGitHub } from './github.ts'
 import { DEV_SCRIPTS } from './plugins.ts'
 import { gitIn, type ReleaseRepo, releaseRepo } from './release.ts'
 import type { RunResult, Sandbox } from './sandbox.ts'
@@ -61,6 +61,13 @@ export async function branch(
   return sha
 }
 
+/** Checks branch `name` out in a worktree of its own, outside the clone, and returns its path. */
+export async function worktree(sandbox: Sandbox, repo: ReleaseRepo, name: string): Promise<string> {
+  const path = join(sandbox.home, `wt-${name}`)
+  await gitIn(sandbox, repo.dir, 'worktree', 'add', '-q', path, name)
+  return path
+}
+
 /** Merges `name` into `dev` with a merge commit and pushes `dev`. */
 export async function mergeIntoDev(sandbox: Sandbox, repo: ReleaseRepo, name: string) {
   await gitIn(sandbox, repo.dir, 'merge', '-q', '--no-ff', '-m', `Merge ${name}`, name)
@@ -79,6 +86,27 @@ function asGitHub(pull: PullRequest) {
 export const OPEN = `GET repos/${REPO}/pulls?state=open&per_page=100`
 export const CLOSED = `GET repos/${REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=100`
 
+/** The route that lists the open pull requests from branch `ref` of this repository. */
+export function openFrom(ref: string): string {
+  return at(`pulls?state=open&head=acme:${ref}&per_page=100`)
+}
+
+/**
+ * What GitHub answers about pull request `number` alone, and about the open ones from its
+ * branch. It answers for no list of pull requests, so a script that asks for one fails.
+ */
+export function onePull(number: number, pulls: PullRequest[]): Routes {
+  const pull = pulls.find((each) => each.number === number)
+  if (pull === undefined) throw new Error(`no pull request ${number} to answer about`)
+  return {
+    [at('')]: { body: { full_name: REPO, default_branch: 'dev' } },
+    [at(`pulls/${number}`)]: { body: asGitHub(pull) },
+    [openFrom(pull.ref)]: {
+      body: pulls.filter((each) => each.state === 'open' && each.ref === pull.ref).map(asGitHub),
+    },
+  }
+}
+
 /** What GitHub answers for a repository with these pull requests. */
 export function github(pulls: PullRequest[] = []): Routes {
   return {
@@ -93,10 +121,11 @@ export function cleanup(
   repo: ReleaseRepo,
   args: string[],
   routes: Routes,
+  cwd: string = repo.dir,
 ): Promise<RunResult> {
   stubGitHub(sandbox, routes)
   return sandbox.run([BRANCH_CLEANUP, ...args, '--repo', REPO], {
-    cwd: repo.dir,
+    cwd,
     env: { GH_TOKEN: 'ghs_bot' },
   })
 }
@@ -109,6 +138,20 @@ export async function list(
 ): Promise<Report> {
   const result = await cleanup(sandbox, repo, ['list'], github(pulls))
   if (result.code !== 0) throw new Error(`branch-cleanup list failed: ${result.stderr}`)
+  return JSON.parse(result.stdout)
+}
+
+/** Runs `branch-cleanup list --pr NUMBER` in `cwd`, the clone unless told otherwise. */
+export async function listOne(
+  sandbox: Sandbox,
+  repo: ReleaseRepo,
+  number: number,
+  pulls: PullRequest[],
+  cwd: string = repo.dir,
+): Promise<Report> {
+  const args = ['list', '--pr', String(number)]
+  const result = await cleanup(sandbox, repo, args, onePull(number, pulls), cwd)
+  if (result.code !== 0) throw new Error(`branch-cleanup list --pr failed: ${result.stderr}`)
   return JSON.parse(result.stdout)
 }
 

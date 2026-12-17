@@ -54,18 +54,22 @@ def report($repo; $default; $open; $closed; $remote; $local; $trees; $ignored):
       | (first($spare[] | select(.branch == $branch.name)) // null) as $tree
       | . + {
           worktree: ($tree.path // null),
+          # A branch that couldn't go anyway gets that reason, so "checked out" is said
+          # only of one that nothing else keeps.
           verdict: (
-            if $held != null then
-              {ok: false, why: (if $held.current then "it is checked out here"
-                                else "it is checked out at \($held.path)" end)}
-            else
-              verdict($open; $merged; $default) as $verdict
-              | if $verdict.ok and $tree != null and $tree.unread then
-                  {ok: false, why: "the state of its worktree at \($tree.path) couldn't be read"}
-                elif $verdict.ok and $tree != null and ($tree.prunable | not) and $tree.dirty then
-                  {ok: false, why: "its worktree at \($tree.path) has uncommitted changes"}
-                else $verdict end
-            end)
+            verdict($open; $merged; $default) as $verdict
+            | if ($verdict.ok | not) then $verdict
+              elif $held != null then
+                {ok: false, why: (
+                  if $held.current and $held.main then "it is checked out here"
+                  elif $held.current then
+                    "it is checked out in the worktree you are in, \($held.path)"
+                  else "it is checked out at \($held.path)" end)}
+              elif $tree != null and $tree.unread then
+                {ok: false, why: "the state of its worktree at \($tree.path) couldn't be read"}
+              elif $tree != null and ($tree.prunable | not) and $tree.dirty then
+                {ok: false, why: "its worktree at \($tree.path) has uncommitted changes"}
+              else $verdict end)
         }] as $locals
   | [$spare[] | . as $tree
       | . + {verdict: (

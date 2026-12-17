@@ -89,3 +89,18 @@ gh api "repos/$REPO/compare/TAG...main" --jq '.commits[].commit.message | split(
 
 When every finding holds or was not checked, say that the release went through
 and name what wasn't checked.
+
+## 4. Offer a full branch cleanup
+
+A finished release is the time to clear out what its pull requests left
+behind. Once the release went through, end the report with the offer, in one
+line: whether to look for merged branches and leftover worktrees to delete.
+On a yes, **REQUIRED:** `dtk-dev-tools:clean-up-branches`, for every branch. It
+shows what can go and asks before it deletes anything. On a no, leave it.
+
+- Offer it only in a clone of the repository that was checked.
+- While a finding is `false`, the release isn't finished, and its fix comes
+  first. Leave the offer out, and make it when a later check shows the fix.
+- `no-stray-drafts` doesn't hold the offer back, because a draft can be there
+  on purpose. Ask about the drafts first, and make the offer once the user has
+  answered.
