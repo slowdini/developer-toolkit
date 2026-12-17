@@ -12,6 +12,7 @@
 # 403 for the rulesets, says that something isn't there.
 
 include "workflows";
+include "rulesets";
 
 def failed: type == "object" and has("error");
 def missing: failed and .error == 404;
@@ -88,7 +89,12 @@ def listed: map("`\(.)`") | join(", ");
 | ($repo.allow_merge_commit == false) as $no_merge_commits
 | ($rd | of("required_status_checks") | any(.parameters.strict_required_status_checks_policy == true)) as $default_strict
 | ($rm | of("required_status_checks") | any(.parameters.strict_required_status_checks_policy == true)) as $main_strict
-| ($rm | bypasses) as $main_bypass
+  # The rule on who may update main has a bypass list that is meant to have entries, so it
+  # is judged apart from the rules nobody may skip.
+| ($rm | of("update")) as $updates
+| ($updates | bypasses) as $updates_bypass
+| ($rm - $updates) as $main_checked
+| ($main_checked | bypasses) as $main_bypass
 | ([$rd[] | select(.type == "pull_request" or .type == "required_status_checks")] | bypasses) as $default_bypass
 | ([$in.classic | to_entries[] | select(.value | failed | not) | .key]) as $classic
 | ([$in.classic[] | select(unread)] | length > 0) as $classic_hidden
@@ -258,13 +264,25 @@ def listed: map("`\(.)`") | join(", ");
         "`main` doesn't require branches to be up to date."; "`main` requires branches to be up to date. `dev` then has to merge `main` back after every release.";
         "repo-apply ruleset main"),
       finding("B"; "main-no-bypass";
-        (if $main_dark != null or ($rm | length) == 0 or $main_bypass == null then null else ($main_bypass | all(length == 0)) end);
+        (if $main_dark != null or ($main_checked | length) == 0 or $main_bypass == null then null else ($main_bypass | all(length == 0)) end);
         (if $main_dark != null then $main_dark
-         elif ($rm | length) == 0 then "Not checked: no ruleset covers `main`."
+         elif ($main_checked | length) == 0 then "Not checked: no ruleset with checks covers `main`."
          elif $main_bypass == null then "Not checked: the bypass list of `main`'s ruleset is visible to admins only."
-         elif ($main_bypass | all(length == 0)) then "Nobody can bypass the rules on `main`."
+         elif ($main_bypass | all(length == 0)) then "Nobody can skip the checks on `main`."
          else "Someone can bypass the rules on `main`, so a release can skip its checks." end);
         "repo-apply ruleset main"),
+      finding("B"; "main-merge-restricted";
+        (if $main_dark != null then null
+         elif ($updates | length) == 0 then false
+         elif $updates_bypass == null then null
+         else ($updates_bypass | all(length > 0 and (any(open_to_writers) | not))) end);
+        (if $main_dark != null then $main_dark
+         elif ($updates | length) == 0 then "Anyone with write access, a bot included, can merge a pull request of their own into `main`, and that merge is a release."
+         elif $updates_bypass == null then "Not checked: the list of who may merge into `main` is visible to admins only."
+         elif ($updates_bypass | any(length == 0)) then "Nobody may merge into `main`, so no release can either."
+         elif ($updates_bypass | any(any(open_to_writers))) then "Apps, deploy keys or everyone with write access may merge into `main`, next to the repository's admins."
+         else "Only the people the owner chose, such as repository admins, can merge into `main`." end);
+        "repo-apply ruleset main-updates"),
       finding("B"; "release-bump-can-push";
         (if $default_dark != null or $default_bypass == null then null else ($default_bypass | all(admin_always)) end);
         (if $default_dark != null then $default_dark

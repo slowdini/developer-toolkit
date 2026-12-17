@@ -12,8 +12,8 @@
     "covered_by": "none: refuses pull requests from forks, with the same inputs, and arrives with the moving major tag"
   },
   "plugins/dtk-maintainer-tools/baseline/RELEASE.md": {
-    "sha256": "82b20b1c2025d163c29e4f5a434cbb36b2399a96e8885662199a6df64e432951",
-    "covered_by": "upgrade:0005-hotfix-back-into-dev"
+    "sha256": "9f7568c88ae3e876b9235531bb8eb9b526382552597ba101410910b8e737b4cd",
+    "covered_by": "upgrade:0006-admins-merge-into-main"
   },
   "plugins/dtk-maintainer-tools/baseline/SECURITY.md": {
     "sha256": "c4ab2607777c97ed69790ff1cb7b5210ba7aa3b70dd0b9606dc46339861a5dfa",
@@ -26,6 +26,10 @@
   "plugins/dtk-maintainer-tools/baseline/rulesets/default-branch.json": {
     "sha256": "d13ccdb97fa083b0f1ab0e712889f197824b265f9149435f0cd452cf632c4d00",
     "covered_by": "none: as first locked at 0.2.0"
+  },
+  "plugins/dtk-maintainer-tools/baseline/rulesets/main-updates.json": {
+    "sha256": "059caf6dbff775c1f294bbaea032ef919c5fc2cd0eadb7df30a99d515a4b5317",
+    "covered_by": "finding:main-merge-restricted"
   },
   "plugins/dtk-maintainer-tools/baseline/rulesets/main.json": {
     "sha256": "45713c0526e3fbc4b1c746b42511e293bc8177fd37697299b7ae64407a610ba4",

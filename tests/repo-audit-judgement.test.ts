@@ -139,7 +139,9 @@ describe('rules on main that stop a release', () => {
     ruleset.rules.push({ type: 'required_linear_history' })
     const routes = baselineRepo()
     routes[at('rulesets/2')] = { body: ruleset }
-    routes[rulesAt('main')] = { body: rulesFor(ruleset) }
+    routes[rulesAt('main')] = {
+      body: [...rulesFor(ruleset), ...rulesFor(baselineRuleset('main-updates.json', 3))],
+    }
 
     const { report } = await audit(routes)
 
@@ -165,6 +167,18 @@ describe('rules on main that stop a release', () => {
     const { report } = await audit(routes)
 
     expect(finding(report, 'main-ruleset').ok).toBe(false)
+    expect(finding(report, 'main-merge-restricted').ok).toBe(false)
+    unknown(report, ['main-no-bypass'])
+  })
+
+  test('does not take the ruleset on who may update main for one that has checks', async () => {
+    const routes = baselineRepo()
+    routes[rulesAt('main')] = { body: rulesFor(baselineRuleset('main-updates.json', 3)) }
+
+    const { report } = await audit(routes)
+
+    expect(finding(report, 'main-merge-restricted').ok).toBe(true)
+    expect(finding(report, 'main-required-checks').ok).toBe(false)
     unknown(report, ['main-no-bypass'])
   })
 })

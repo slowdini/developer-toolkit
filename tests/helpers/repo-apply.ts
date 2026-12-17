@@ -20,6 +20,8 @@ import type { RunResult, Sandbox } from './sandbox.ts'
 export const REPO_APPLY = join(MAINTAINER_SCRIPTS, 'repo-apply')
 
 export const ADMIN = { actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }
+/** An admin the rules aren't applied to at all, where `always` makes them ask for a bypass. */
+export const EXEMPT_ADMIN = { ...ADMIN, bypass_mode: 'exempt' }
 
 export const REFUSED: Answer = {
   status: 403,
@@ -83,7 +85,7 @@ export function contexts(body: Record<string, unknown>): string[] {
 
 /**
  * A repository whose `branch` is covered by the given rulesets and by nothing else.
- * The other branch of the release flow keeps its baseline ruleset. `elsewhere` are
+ * The other branch of the release flow keeps its baseline rulesets. `elsewhere` are
  * rulesets the repository also has, which GitHub doesn't apply to `branch`.
  */
 export function covering(
@@ -93,12 +95,13 @@ export function covering(
 ): Routes {
   const routes = baselineRepo()
   const kept =
-    branch === 'dev' ? baselineRuleset('main.json', 2) : baselineRuleset('default-branch.json', 1)
-  delete routes[at('rulesets/1')]
-  delete routes[at('rulesets/2')]
-  routes[at(`rulesets/${kept.id}`)] = { body: kept }
+    branch === 'dev'
+      ? [baselineRuleset('main.json', 2), baselineRuleset('main-updates.json', 3)]
+      : [baselineRuleset('default-branch.json', 1)]
+  for (const id of [1, 2, 3]) delete routes[at(`rulesets/${id}`)]
+  for (const ruleset of kept) routes[at(`rulesets/${ruleset.id}`)] = { body: ruleset }
   routes[at('rulesets?includes_parents=false&per_page=100')] = {
-    body: [kept, ...rulesets, ...elsewhere].map(({ id, name, enforcement, target }) => ({
+    body: [...kept, ...rulesets, ...elsewhere].map(({ id, name, enforcement, target }) => ({
       id,
       name,
       target: target ?? 'branch',
