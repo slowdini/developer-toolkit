@@ -157,8 +157,8 @@ Run the agreed commands in this order. Each depends on the one before it.
 
 Stop at the first command that fails and report what it printed.
 
-Layer B's commands, `default-branch dev`, `ruleset main` and
-`release-environment`, are not part of this order.
+Layer B's commands, `default-branch dev`, `ruleset main`,
+`ruleset main-updates` and `release-environment`, are not part of this order.
 [Setting up the release flow](references/release-flow.md) says
 where each goes.
 

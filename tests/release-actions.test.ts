@@ -57,7 +57,13 @@ describe('release-guard', () => {
   ) {
     return sandbox.run([GUARD], {
       cwd: repo.dir,
-      env: { HEAD_REF: 'dev', VERSION_COMMAND: versionCommand, ...env },
+      env: {
+        HEAD_REF: 'dev',
+        HEAD_REPO: 'acme/widgets',
+        GITHUB_REPOSITORY: 'acme/widgets',
+        VERSION_COMMAND: versionCommand,
+        ...env,
+      },
     })
   }
 
@@ -117,6 +123,25 @@ describe('release-guard', () => {
     expect(feature.stdout).toContain('::error::')
     expect(feature.stdout).toContain('feature/login')
     expect(hotfix.code).toBe(0)
+  })
+
+  test('fails a pull request from a fork, also when its branch has the name of one releases come from', async () => {
+    const repo = await releaseRepo(sandbox, { version: '1.3.0', tags: ['v1.2.0'] })
+
+    // GitHub gives no repository for a fork that was deleted.
+    for (const HEAD_REPO of ['someone/widgets', '']) {
+      const result = await guard(repo, { HEAD_REPO })
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toContain('::error::')
+      expect(result.stdout).toContain('acme/widgets')
+    }
+  })
+
+  test('is given the repository a pull request comes from', () => {
+    const action = readFileSync(join(ACTIONS, 'release-guard', 'action.yml'), 'utf8')
+
+    expect(action).toMatch(/HEAD_REPO: .*github\.event\.pull_request\.head\.repo\.full_name/)
   })
 
   test('takes the branches releases come from as an input', async () => {

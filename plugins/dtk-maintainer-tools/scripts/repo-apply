@@ -8,6 +8,9 @@
 #                         with --approvals 0 none, where nobody approves them
 #   ruleset main [--ruleset ID]
 #                         main takes release pull requests only, as merge commits
+#   ruleset main-updates [--ruleset ID]
+#                         only repository admins merge into main, with the checks of
+#                         ruleset main still required
 #   flags [--approvals 1|0]
 #                         auto-merge and deleting merged branches; with --approvals 0,
 #                         deleting merged branches only
@@ -60,14 +63,14 @@ apply_ruleset() {
     default)
       branch=$default other=main file=default-branch.json
       ;;
-    main)
+    main | main-updates)
       [ "$default" != main ] \
         || die "main is the default branch here. The release flow works on dev and keeps main for releases: run repo-apply default-branch dev first."
-      [ "$(field "$repo_json" '.allow_merge_commit == false')" != true ] \
-        || die "$repo doesn't allow merge commits, and this ruleset lets \`main\` take nothing else. Allow them first, in your own terminal: gh api -X PATCH repos/$repo -F allow_merge_commit=true"
-      branch=main other=$default file=main.json
+      branch=main other=$default file=$which.json
       ;;
   esac
+  [ "$which" != main ] || [ "$(field "$repo_json" '.allow_merge_commit == false')" != true ] \
+    || die "$repo doesn't allow merge commits, and this ruleset lets \`main\` take nothing else. Allow them first, in your own terminal: gh api -X PATCH repos/$repo -F allow_merge_commit=true"
   baseline=$(cat "$BASELINE/rulesets/$file") || die "couldn't read the baseline ruleset"
   name=$(field "$baseline" .name)
 
@@ -94,11 +97,11 @@ apply_ruleset() {
     || die "couldn't read the rulesets of $repo"
 
   picked=$(printf '%s\n' "$list" "$here" "$elsewhere" "$details" | jq -s -L "$HERE/lib" \
-    --arg name "$name" --arg branch "$branch" --arg other_branch "$other" \
+    --arg name "$name" --arg which "$which" --arg branch "$branch" --arg other_branch "$other" \
     --arg default_branch "$default" --arg forced "$RULESET_ID" \
     'include "rulesets";
-     {list: .[0], here: .[1], other: .[2], details: .[3], name: $name, branch: $branch,
-      other_branch: $other_branch, default_branch: $default_branch,
+     {list: .[0], here: .[1], other: .[2], details: .[3], name: $name, which: $which,
+      branch: $branch, other_branch: $other_branch, default_branch: $default_branch,
       forced: (if $forced == "" then null else ($forced | tonumber) end)}
      | pick') || die "couldn't make sense of the rulesets of $repo"
   error=$(field "$picked" '.error // empty')
@@ -464,7 +467,7 @@ while [ $# -gt 0 ]; do
 done
 
 case "$piece $what" in
-  "ruleset default" | "ruleset main" | "flags " | "security " | "release-environment ") ;;
+  "ruleset default" | "ruleset main" | "ruleset main-updates" | "flags " | "security " | "release-environment ") ;;
   "default-branch "?*)
     [[ $what =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "not a branch name this takes: $what"
     ;;

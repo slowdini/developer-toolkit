@@ -51,6 +51,7 @@ Work lands on `dev`. Merging `dev` into `main` is the release.
 | `main-required-checks` | `Checks` runs the tests. `Release guard` fails a pull request whose version isn't newer than the last release. |
 | `main-not-strict` | Requiring `dev` to be up to date with `main` forces a merge back after every release. |
 | `main-no-bypass` | A release can't skip its checks. |
+| `main-merge-restricted` | A merge into `main` is a release, so only repository admins can make one. Without this, anyone with write access can merge a pull request of their own there, a bot included. |
 | `release-bump-can-push` | The release workflow pushes its version commit to `dev` as the owner. |
 | `release-workflows`, `shared-actions` | The release logic lives in the toolkit's actions, so a fix reaches every repository. `release-pr.yml` is known by its name, which `create-release-pr` starts it by. The workflow that publishes is the one that calls `publish-release`, under any file name. Where none does, `release.yml` counts as the repository's own. |
 | `check-names` | A required check that no job reports stays pending, and nothing merges. A check tied to another service isn't judged. |
@@ -61,6 +62,17 @@ Work lands on `dev`. Merging `dev` into `main` is the release.
 A release pull request needs no approval on `main`. The owner opens it, through
 the workflow, and can't approve their own pull request. Its content was
 approved when it merged into `dev`.
+
+What guards `main` instead is who may merge. The checks can't do it alone: they
+run from the pull request's own workflows, so a pull request can change what
+`Checks` and `Release guard` do. They catch mistakes, and the admin who merges
+decides.
+
+The rule is in a ruleset of its own because a bypass covers a whole ruleset.
+Admins are exempt from the one that says who may update `main`, and nobody may
+bypass the one that has the checks. The bypass mode is `exempt`, which leaves an
+admin the usual merge button. With `always`, every release asks the admin to
+merge past the rules. The audit accepts both.
 
 ## Layer C: security
 
