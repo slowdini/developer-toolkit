@@ -36,14 +36,6 @@ AGY_MARKER="# developer-toolkit-antigravity"
 CHANGED=""
 SCRATCH=""
 
-detect_harness() {
-  if [ -n "${ANTIGRAVITY_AGENT:-}" ] && [ -z "${CLAUDECODE:-}" ]; then
-    echo antigravity
-  else
-    echo claude
-  fi
-}
-
 # Makes a private folder for the files being built, and removes it when the script
 # ends, however it ends. The settings can hold the user's own secrets.
 use_scratch() {
@@ -62,6 +54,8 @@ replace_file() {
   fi
   if [ -f "$file" ]; then
     backup="$file.dtk-backup-$STAMP"
+    # Two harnesses can edit .zshenv within the same second.
+    while [ -e "$backup" ] || [ -L "$backup" ]; do backup=$backup.next; done
     cp -p "$file" "$backup" || die "couldn't back up $file, so it was left alone"
   fi
   mkdir -p "$(dirname "$file")" || die "couldn't make the folder for $file"
@@ -283,6 +277,10 @@ rewrite_profile() {
   APPEND_LINE=""
   : >"$new" || die "couldn't write in the temporary folder"
   if [ -f "$file" ]; then
+    if [ -n "$add_line" ] && [ "$#" -eq 1 ] && grep -qxF -- "$add_line" "$file" \
+      && [ "$(grep -cF -- "$1" "$file")" = 1 ]; then
+      return 0
+    fi
     cat "$file" >"$new" || die "couldn't read $file"
     for pattern in "$@"; do
       # A file without the pattern is left byte for byte as it is: grep would add a

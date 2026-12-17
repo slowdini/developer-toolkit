@@ -1,0 +1,26 @@
+{
+  "name": "dtk-bot",
+  "version": "0.6.0",
+  "description": "Lets an agent commit, push and open pull requests as a GitHub App bot, so that you review and approve its work like anyone else's.",
+  "author": {
+    "name": "slowdini"
+  },
+  "homepage": "https://github.com/slowdini/developer-toolkit",
+  "repository": "https://github.com/slowdini/developer-toolkit",
+  "license": "MIT",
+  "keywords": ["github", "github-app", "bot", "pull-requests"],
+  "hooks": "./hooks/codex.json",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "DTK bot",
+    "shortDescription": "Work as a GitHub App bot so the owner can approve changes",
+    "longDescription": "Lets an agent commit, push and open pull requests as a GitHub App bot, so that you review and approve its work like anyone else's. Install dtk-dev-tools and dtk-maintainer-tools first. Bot setup requires macOS, zsh, Keychain and openssl.",
+    "developerName": "slowdini",
+    "category": "Coding",
+    "capabilities": ["Read", "Write"],
+    "defaultPrompt": [
+      "Set up a GitHub App bot so I can review and approve your pull requests",
+      "Open a pull request as the bot and watch it until my review"
+    ]
+  }
+}

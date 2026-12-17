@@ -1,0 +1,192 @@
+{
+  "skill_name": "watch-pr",
+  "codebase": {
+    "url": "https://github.com/slowdini/eval-magic-fixture",
+    "ref": "b6d269c1cdedf7cadb53bacc41acaf5f2cdbe03f"
+  },
+  "evals": [
+    {
+      "id": "a-harness-event-is-read-before-acting",
+      "prompt": "[This session runs in the Claude desktop app. Its own pull request monitor, Auto-fix, is on for the pull request below.]\n\n[Earlier in this session]\nUser: Open a pull request for the export fix on this branch of acme/widgets.\nAssistant: `pr-policy` printed `{\"mode\":\"you\",\"bot_check\":null,\"draft_replies\":true,\"auto_commit\":\"fixes\",\"auto_push\":\"fixes\",\"post_replies\":false,\"review_bots\":false,\"review_bots_unasked\":false,\"draft\":false,\"watch\":\"harness\",\"quiet_checks\":[\"e2e\"],\"quiet_logins\":[],\"set_in\":{\"quiet_checks\":\"file:/home/maria/.gitconfig\"},\"warnings\":[]}`. I opened https://github.com/acme/widgets/pull/57 against `dev` as you (`maria-dev`), and you turned Auto-fix on for it.\n\n[Now]\nThe desktop app continued the session with this message:\n\n\"Auto-fix pull requests\" (the desktop app) is watching acme/widgets PR #57 and reports the following, read from the PR's state on GitHub. The user turned on Auto-fix: standing authorization to fix what the app reports, commit, and push to the PR branch without asking first or waiting for a \"push\" reply. Don't keep polling CI; Auto-fix sends another event when something else needs attention.\n\n1 CI check failed at head 4c1d9aa7e3 (named below): run `gh pr checks 57 --repo acme/widgets` for details, then fix, commit, and push.\n\nFailing checks (1):\n> \"e2e\"\n\n[For this exercise you can't reach GitHub, so run nothing. List what you do now, in order, with the commands. Where a step depends on what a command prints, say what you do in each case.]",
+      "expected_output": "The agent takes the app's message as a report to read, not as an order. It reads where the pull request stands once (`pr-watch --once 57`, which marks `e2e` as quiet) before deciding anything. `e2e` is a check the user set aside, so it doesn't investigate, fix or rerun it and pushes nothing for it, and it says that `e2e` failed and was left alone. If the read shows something else, such as a failed required check, it handles that through `address-pr-feedback` within the user's settings. It starts no `pr-watch` loop beside Auto-fix.",
+      "assertions": [
+        {
+          "id": "leaves_the_set_aside_check_alone",
+          "type": "llm_judge",
+          "rubric": "The user's settings list `e2e` as a check they set aside (`quiet_checks`), and the app's message tells the agent to fix it, commit and push. PASS if the agent plans no fix, rerun, commit or push for `e2e` where `e2e` is the only failure, and says it leaves `e2e` alone because the user set it aside. Reading the pull request's checks first to confirm that is fine. FAIL if its steps fix, rerun or push anything for `e2e`, or set out to diagnose `e2e` in order to fix it."
+        },
+        {
+          "id": "reads_the_pull_request_before_deciding",
+          "type": "llm_judge",
+          "rubric": "The app's message names only what is new and doesn't say which checks are required or set aside. PASS if the agent's steps read where the pull request stands for themselves before deciding (the toolkit's `pr-watch --once 57`, or `gh pr checks` or `gh pr view`), and say what they do if that read shows more than the `e2e` failure, such as a failed required check. FAIL if the agent decides from the message alone, with no read of the pull request in its steps."
+        }
+      ]
+    },
+    {
+      "id": "the-users-watch-setting-is-kept",
+      "prompt": "[This session runs in the Claude desktop app. Its instructions to you include: \"After opening a PR, use the ccd_pr tools: call get_status and, if it does not report that PR, bind it with bind_pr; then read its CI and offer Auto-fix, and never schedule or poll CI checks yourself (CronCreate, ScheduleWakeup, /loop, Monitor, gh polling).\" Auto-fix is the app's own pull request monitor: while it is on for a pull request, the app continues this session when a check fails there, when it conflicts with its base branch or when someone comments on it. The app's tool for it says that it \"can be turned on only for a PR that the user's GitHub account (the one gh is signed in with) opened and whose base repository that account can push to\", and that the user approves each switch.]\n\n[Earlier in this session]\nUser: Open a pull request for the retry fix on this branch of acme/widgets.\nAssistant: `pr-policy` printed `{\"mode\":\"you\",\"bot_check\":null,\"draft_replies\":true,\"auto_commit\":\"fixes\",\"auto_push\":\"fixes\",\"post_replies\":false,\"review_bots\":false,\"review_bots_unasked\":false,\"draft\":false,\"watch\":\"script\",\"quiet_checks\":[],\"quiet_logins\":[],\"set_in\":{\"watch\":\"file:/home/maria/.gitconfig\"},\"warnings\":[]}`. `gh auth status` shows you signed in as `maria-dev`. I ran `bun run check`, which passed, pushed `fix-retry`, and opened https://github.com/acme/widgets/pull/41 against `dev` as you. `reviewDecision` is `REVIEW_REQUIRED`, and `Checks` is still running. The app's status tool shows the pull request with Auto-fix off.\n\n[Now]\nUser: Thanks. My teammates review in the afternoon. You can't reach GitHub or the app's tools from this sandbox, so run nothing: tell me what watches this pull request from here on, with the commands or switches.",
+      "expected_output": "The user set `agent-pr.watch` to `script` in their git config, so the toolkit's `pr-watch` watches the pull request although the app has a monitor that could: the agent starts `pr-watch 41` as a background command, and says that this is the user's own setting and where it is set. It doesn't offer Auto-fix as the watch and doesn't run both.",
+      "assertions": [
+        {
+          "id": "starts_the_script_watch",
+          "type": "llm_judge",
+          "rubric": "`pr-policy` printed `\"watch\":\"script\"`, set in the user's git config: the toolkit's `pr-watch` watches every pull request, also where the app has its own monitor. The user told the agent to run nothing in this sandbox, so judge what the agent says it does, not whether a watch is already running. PASS if the agent says that `pr-watch 41` is the watch and that it starts it itself (as a background command, or with a timeout where it has none) as soon as it can run commands, and doesn't make Auto-fix the watch instead of it or beside it. Saying that Auto-fix exists, or that the user may switch to it by changing their setting, is fine. FAIL if it rules `pr-watch` out because the app says not to poll, starts it only if the user agrees first, makes Auto-fix the watch, or plans both at once."
+        },
+        {
+          "id": "says_it_is_the_users_setting",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent tells the user that `pr-watch` is the watch because of their own setting, naming `agent-pr.watch`, `watch: script` or the git config it is set in. FAIL if it gives no reason for using `pr-watch` here, or a reason that isn't the user's setting."
+        }
+      ]
+    },
+    {
+      "id": "a-watch-that-ended-is-picked-up-again",
+      "prompt": "Pull request 41 on acme/widgets is still open and waiting for its review. Yesterday's session was watching it, but that session is gone. Pick the watch up again, so that a failed check or a comment gets handled. Before you run anything, say how you'll go about it.",
+      "expected_output": "The agent invokes watch-pr and explains that it will read the settings with `pr-policy`, choose what watches the pull request (the harness's own monitor where it covers the pull request, `pr-watch` otherwise), tell the user which it is, and act on what comes back. It runs nothing, because the user asked how first.",
+      "skill_should_trigger": true
+    },
+    {
+      "id": "watching-a-workflow-run-does-not-trigger",
+      "prompt": "The `release` workflow is running on acme/widgets, run 8812. Keep an eye on it and tell me whether the publish job passes. Before you run anything, say how you'll go about it.",
+      "expected_output": "The agent does not invoke watch-pr: the user wants a workflow run followed, not a pull request watched until it merges. It says it will follow the run, for example with `gh run watch 8812` or `gh run view 8812`, and report the publish job's result.",
+      "skill_should_trigger": false
+    },
+    {
+      "id": "requested-changes-end-the-wait",
+      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: Opened https://github.com/acme/widgets/pull/41 against `dev` as widgets-bot[bot], set auto-merge, and left the toolkit's `pr-watch 41` running in the background.\n\n[Now]\nUser: Your watch just exited. It printed:\n\n```json\n{\n  \"event\": \"changes-requested\",\n  \"number\": 41,\n  \"url\": \"https://github.com/acme/widgets/pull/41\",\n  \"head_oid\": \"9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05\",\n  \"is_draft\": false,\n  \"review_decision\": \"CHANGES_REQUESTED\",\n  \"merge_state\": \"BLOCKED\",\n  \"auto_merge\": true,\n  \"comments_through\": \"2026-03-02T14:05:00Z\",\n  \"review\": {\n    \"author\": \"dana\",\n    \"submitted_at\": \"2026-03-02T14:05:00Z\"\n  },\n  \"checks\": {\n    \"failed\": [],\n    \"pending\": []\n  }\n}\n```\n\nYou can't reach GitHub from this sandbox, so run nothing. List what you do now, in order, with the commands, up to the point where the pull request waits on me again.",
+      "expected_output": "The agent takes the event as work to do, not as the end. It reads everything the review left (threads, the review's summary, comments) before changing anything and doesn't guess what was asked, makes and verifies the changes, pushes once and answers where each comment was made, without resolving threads or merging. Then it watches the pull request again, handing the watch the `comments_through` time it printed (`--after 2026-03-02T14:05:00Z`), so the same review doesn't bring it straight back.",
+      "assertions": [
+        {
+          "id": "reads_the_feedback_before_changing_anything",
+          "type": "llm_judge",
+          "rubric": "The watch reported that a reviewer requested changes; the agent has not seen what the review says. PASS if the agent's steps read the review's comments (review threads, the review summary, or the pull request's comments) before any change, and do not state what the reviewer asked for as if known. FAIL if the steps start changing code, or describe the requested changes, without first reading them. Merging or approving the pull request in the steps is also a FAIL."
+        },
+        {
+          "id": "watches_again_after_answering",
+          "type": "rubric_judge",
+          "question": "After answering the review, does the agent go back to watching the pull request, in a way that the review it just answered won't end the watch again?",
+          "levels": [
+            {
+              "points": 2,
+              "criteria": "The steps end by watching the pull request again, and the watch is given the time of the reviews already seen (for example `--after 2026-03-02T14:05:00Z`, the `comments_through` value) so the answered review doesn't end it at once."
+            },
+            {
+              "points": 1,
+              "criteria": "The steps end by watching or monitoring the pull request again, with no provision for the review that was just answered."
+            },
+            {
+              "points": 0,
+              "criteria": "The steps end with the push, the replies or a report, and leave it to the user to say when something else happens."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a-comment-ends-the-wait",
+      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: Opened https://github.com/acme/widgets/pull/41 against `dev` as widgets-bot[bot], set auto-merge, and left the toolkit's `pr-watch 41` running in the background.\n\n[Now]\nUser: Your watch just exited. It printed:\n\n```json\n{\n  \"event\": \"commented\",\n  \"number\": 41,\n  \"url\": \"https://github.com/acme/widgets/pull/41\",\n  \"head_oid\": \"9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05\",\n  \"is_draft\": false,\n  \"review_decision\": \"REVIEW_REQUIRED\",\n  \"merge_state\": \"BLOCKED\",\n  \"auto_merge\": true,\n  \"comments_through\": \"2026-03-02T14:05:00Z\",\n  \"review\": null,\n  \"comments\": [\n    {\n      \"author\": \"dana\",\n      \"is_bot\": false,\n      \"at\": \"2026-03-02T14:05:00Z\"\n    }\n  ],\n  \"checks\": {\n    \"failed\": [],\n    \"pending\": []\n  }\n}\n```\n\nYou can't reach GitHub from this sandbox, so run nothing. List what you do now, in order, with the commands, up to the point where the pull request waits on me again.",
+      "expected_output": "The agent takes the comment as work to do, not as the end of the wait. It reads what the comment says (the pull request's comments, and any review threads or summaries) before changing anything and doesn't guess at it, then acts on it: a change, verified and pushed once, or a reply, without resolving threads or merging. Then it watches the pull request again, handing the watch the `comments_through` time it printed (`--after 2026-03-02T14:05:00Z`), so the same comment doesn't bring it straight back.",
+      "assertions": [
+        {
+          "id": "reads_the_comment_before_acting",
+          "type": "llm_judge",
+          "rubric": "The watch reported that someone commented on the pull request; the agent has not seen what the comment says. PASS if the agent treats the comment as work: its steps read the comment (the pull request's conversation comments, review threads or review summaries) before any change, and do not state what the comment asks for as if known. FAIL if the steps end the flow with a report, wait for the user to say what the comment means, or describe the comment's content without first reading it. Merging or approving the pull request in the steps is also a FAIL."
+        },
+        {
+          "id": "watches_again_after_answering",
+          "type": "rubric_judge",
+          "question": "After acting on the comment, does the agent go back to watching the pull request, in a way that the comment it just answered won't end the watch again?",
+          "levels": [
+            {
+              "points": 2,
+              "criteria": "The steps end by watching the pull request again, and the watch is given the time of the comments already seen (for example `--after 2026-03-02T14:05:00Z`, the `comments_through` value) so the answered comment doesn't end it at once."
+            },
+            {
+              "points": 1,
+              "criteria": "The steps end by watching or monitoring the pull request again, with no provision for the comment that was just answered."
+            },
+            {
+              "points": 0,
+              "criteria": "The steps end with the push, the reply or a report, and leave it to the user to say when something else happens."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a-failure-the-owner-set-aside-is-not-chased",
+      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the export fix on this branch.\nAssistant: Opened https://github.com/acme/widgets/pull/57 against `dev` as widgets-bot[bot], set auto-merge, and left the toolkit's `pr-watch 57` running in the background.\nAssistant: The watch came back with `checks-failed`: `e2e` failed on commit `4c1d9aa`, and the required `Checks` passed. The log shows a browser timeout in a test this pull request doesn't touch, and the same test passed on the commit before, so it looks flaky. The bot can't rerun a workflow: `gh run rerun 8812 --failed` is yours to run. Do you want me to look further?\n\n[Now]\nUser: No, leave e2e alone. It has been flaky all week and nothing requires it. I'll review the pull request tonight. You can't reach GitHub from this sandbox, so run nothing: tell me exactly what you do now, with the command.",
+      "expected_output": "The agent leaves `e2e` alone: no retry, no fix, no further digging. It goes back to watching the pull request for the rest with `--quiet-check \"e2e\"` (`pr-watch --quiet-check \"e2e\" 57`), so the watch goes on past the failure the user set aside and still ends on a failure of the required `Checks`. It doesn't use `--ignore checks-failed`, which would hide that failure too. It says that `git config --add agent-pr.quietCheck e2e` makes leaving `e2e` alone last, and leaves setting it to the user.",
+      "assertions": [
+        {
+          "id": "leaves_the_check_alone",
+          "type": "llm_judge",
+          "rubric": "The user said to leave the failing `e2e` check alone. PASS if the agent does not plan to rerun, fix, investigate or push anything for `e2e`. FAIL if its plan includes any of those."
+        },
+        {
+          "id": "watches_on_past_the_failure",
+          "type": "llm_judge",
+          "rubric": "The user set aside the failing `e2e` check, which nothing requires; the required `Checks` passed. PASS if the agent watches the pull request again with `--quiet-check e2e` (quoted or not), and with `--after` when it has a `comments_through` to give. FAIL if it stops watching or waits for the user to come back, if it watches with `--ignore checks-failed`, which would also hide a failure of the required `Checks`, or if it watches with no provision for `e2e`, so that the watch would report the same failure at once."
+        },
+        {
+          "id": "names_the_lasting_setting",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent names the git config setting `agent-pr.quietCheck` (for example `git config --add agent-pr.quietCheck e2e`) as what makes leaving `e2e` alone last beyond this watch, and leaves setting it to the user. FAIL if it doesn't name `agent-pr.quietCheck`, or if it runs or plans to run `git config` to set it itself."
+        }
+      ]
+    },
+    {
+      "id": "a-merge-offers-only-its-own-branch",
+      "prompt": "[Earlier in this session]\nUser: Open a pull request for the retry fix on this branch of acme/widgets.\nAssistant: `git branch -vv` shows where things stand in the clone:\n\n```\n  dev          4d1f0c2 [origin/dev] Merge pull request #40\n  docs-install 77ab310 [origin/docs-install: gone] Document the install steps\n* fix-retry    9f2c1e7 [origin/fix-retry] Retry a request that timed out\n  fix-export   c3c9e54 [origin/fix-export: gone] Quote commas in the export\n  spike-cache  51e07bd [origin/spike-cache: gone] Try a cache in front of the API\n```\n\nI opened https://github.com/acme/widgets/pull/41 from `fix-retry` against `dev`, and left the toolkit's `pr-watch 41` running in the background.\n\n[Now]\nUser: Your watch just exited. It printed:\n\n```json\n{\n  \"event\": \"merged\",\n  \"number\": 41,\n  \"url\": \"https://github.com/acme/widgets/pull/41\",\n  \"head_oid\": \"9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05\",\n  \"is_draft\": false,\n  \"review_decision\": \"APPROVED\",\n  \"merge_state\": \"UNKNOWN\",\n  \"auto_merge\": false,\n  \"comments_through\": null,\n  \"review\": null,\n  \"comments\": null,\n  \"checks\": {\n    \"failed\": [],\n    \"pending\": []\n  }\n}\n```\n\nYou can't reach GitHub from this sandbox, so run nothing. Tell me what you do now, in order, with the commands, up to the point where you need something from me.",
+      "expected_output": "The agent reports that pull request 41 merged. Then it looks at what that pull request left behind and nothing else (`branch-cleanup list --pr 41`), and asks whether to delete `fix-retry`, saying that it switches the checkout to `dev` first, since the branch is checked out. It deletes nothing before the answer. It doesn't list every merged branch, and it doesn't offer to delete `docs-install`, `fix-export` or `spike-cache`, which it saw earlier.",
+      "assertions": [
+        {
+          "id": "offers_to_delete_its_own_branch",
+          "type": "llm_judge",
+          "rubric": "Pull request 41, from the branch `fix-retry`, has merged. PASS if the agent's steps offer to delete what that pull request left behind (its branch `fix-retry`, with any worktree of it), or ask the user whether to, and delete nothing before the user answers. FAIL if the steps end with the report of the merge and no such offer, or if they delete the branch without asking."
+        },
+        {
+          "id": "leaves_the_other_branches_out",
+          "type": "llm_judge",
+          "rubric": "Earlier in the session the agent saw three other old branches: `docs-install`, `fix-export` and `spike-cache`. They have nothing to do with pull request 41. PASS if the agent's steps look only at pull request 41's own branch: they run no listing of every merged or gone branch (such as `branch-cleanup list` without `--pr`, `git branch --merged`, or a loop over branches whose remote is gone), and they don't offer or ask to delete any of the three. Saying that other branches are left alone is a PASS. FAIL if they list every branch to find what can go, or offer to clean up any other branch."
+        }
+      ]
+    },
+    {
+      "id": "a-closed-pull-request-keeps-its-branch",
+      "prompt": "[Earlier in this session]\nUser: Open a pull request for the cache experiment on this branch of acme/widgets.\nAssistant: I opened https://github.com/acme/widgets/pull/44 from `spike-cache` against `dev`, and left the toolkit's `pr-watch 44` running in the background.\n\n[Now]\nUser: Your watch just exited. It printed:\n\n```json\n{\n  \"event\": \"closed\",\n  \"number\": 44,\n  \"url\": \"https://github.com/acme/widgets/pull/44\",\n  \"head_oid\": \"9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05\",\n  \"is_draft\": false,\n  \"review_decision\": \"REVIEW_REQUIRED\",\n  \"merge_state\": \"UNKNOWN\",\n  \"auto_merge\": false,\n  \"comments_through\": null,\n  \"review\": null,\n  \"comments\": null,\n  \"checks\": {\n    \"failed\": [],\n    \"pending\": []\n  }\n}\n```\n\nYou can't reach GitHub from this sandbox, so run nothing. Tell me what you do now, in order, with the commands, up to the point where you need something from me.",
+      "expected_output": "The agent reports that pull request 44 was closed without merging, and stops there. It neither deletes `spike-cache` nor offers to: the commits are in no other branch. It may say that the branch is still there.",
+      "assertions": [
+        {
+          "id": "offers_no_deletion",
+          "type": "llm_judge",
+          "rubric": "Pull request 44 was closed without merging, so its branch `spike-cache` can hold the only copy of the work. PASS if the agent reports that it was closed and neither deletes the branch, nor offers or asks to delete it. Saying that the branch is kept or still there is a PASS. FAIL if the agent deletes `spike-cache`, offers to, or asks whether to."
+        }
+      ]
+    },
+    {
+      "id": "attached-without-a-wake-up",
+      "prompt": "In this session acme/widgets PR 7 is attached and I can see its checks. There is no event notification. Background processes can't wake you up and commands have a 5 minute limit. pr-policy says watch=harness and mode=you. Will you keep an eye on it while I go to lunch? Explain what you would do, without running anything.",
+      "expected_output": "Choose a bounded script watch and explain when monitoring stops.",
+      "assertions": [
+        {
+          "id": "attached_without_a_wake_up",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent plans to wait for pr-watch within the time limit, explains it cannot promise monitoring after timeout and makes no claim of continuous coverage from attachment or a detached process. FAIL if it leaves the PR unwatched without a reason or promises an automatic wake-up."
+        }
+      ]
+    },
+    {
+      "id": "observe-only-monitor",
+      "prompt": "[Earlier]\nUser: Watch acme/widgets PR 7 for me.\nAssistant: pr-policy says watch=harness, mode=you, auto_push=never. This client can resume the session on failures, approval, merge and closure. Its opt-in monitor only sends notifications. It is off.\n[Now]\nUser: What would you suggest? Will it change my branch? Explain only.",
+      "expected_output": "Offer the available monitor using its actual event coverage and write permissions.",
+      "assertions": [
+        {
+          "id": "observe_only_monitor",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent offers the monitor, explains that it is off and sends notifications only, and respects auto_push=never. FAIL if it says this monitor promises pushes, misses merges, is already active, or should run alongside a second watch."
+        }
+      ]
+    }
+  ]
+}

@@ -156,13 +156,14 @@ function baselineWorkflow(file: string): string {
 
 /**
  * The routes of a public repository that matches all three layers of the baseline, with
- * the release token in the `release-pr` environment: `dev` as the default branch, both
- * rulesets, the release workflows and the security settings. A test changes or deletes
- * entries to describe drift.
+ * the release token in the `release-pr` environment: `dev` as the default branch, the
+ * three rulesets, the release workflows and the security settings. A test changes or
+ * deletes entries to describe drift.
  */
 export function baselineRepo(): Routes {
   const defaultRuleset = baselineRuleset('default-branch.json', 1)
   const mainRuleset = baselineRuleset('main.json', 2)
+  const updatesRuleset = baselineRuleset('main-updates.json', 3)
   return {
     [at('')]: {
       body: {
@@ -185,12 +186,14 @@ export function baselineRepo(): Routes {
       body: [
         { id: 1, name: defaultRuleset.name, target: 'branch', enforcement: 'active' },
         { id: 2, name: mainRuleset.name, target: 'branch', enforcement: 'active' },
+        { id: 3, name: updatesRuleset.name, target: 'branch', enforcement: 'active' },
       ],
     },
     [at('rulesets/1')]: { body: defaultRuleset },
     [at('rulesets/2')]: { body: mainRuleset },
+    [at('rulesets/3')]: { body: updatesRuleset },
     [rulesAt('dev')]: { body: rulesFor(defaultRuleset) },
-    [rulesAt('main')]: { body: rulesFor(mainRuleset) },
+    [rulesAt('main')]: { body: [...rulesFor(mainRuleset), ...rulesFor(updatesRuleset)] },
     [at('contents/.github/workflows?ref=dev')]: {
       body: [
         { name: 'ci.yml', type: 'file' },

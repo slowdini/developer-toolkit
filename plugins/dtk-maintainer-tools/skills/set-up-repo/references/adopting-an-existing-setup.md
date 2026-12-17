@@ -71,13 +71,17 @@ baseline has no opinion on: other rule types, other settings of the rules it
 touches and the checks that are already required. The dry run lists every
 change it would make, and that list is complete.
 
-The two pieces have opinions on different things:
+The pieces have opinions on different things:
 
 - `ruleset default` keeps a higher approval count and the other entries of the
   bypass list. It stops requiring branches to be up to date.
 - `ruleset main` sets the approval count to 0 and empties the bypass list. The
   owner opens a release pull request and can't approve their own, and a release
   must not skip its checks.
+- `ruleset main-updates` exempts repository admins and keeps the people, teams
+  and roles the user put on the bypass list. It takes off apps, deploy keys and
+  the write role, because each of them lets anyone with write access release.
+  The dry run names what it takes off.
 
 Three lines of a dry run say that a change reaches further than it looks. Read
 each one to the user:
@@ -97,6 +101,18 @@ updates, or a required code owner review. With an empty bypass list, no
 release pull request could merge. The user removes the rule under Settings,
 Rules, Rulesets, or decides that `main` keeps it and the release flow isn't
 for this repository.
+
+A rule that restricts updates isn't wrong on `main`. It belongs in a ruleset
+that has no other rule, so that the admins who may skip it still need the
+checks. Once the user has removed it from this one,
+`repo-apply ruleset main-updates` creates the other.
+
+## `ruleset main-updates` refuses a ruleset with other rules
+
+A ruleset named `main updates` has more rules than the one that restricts
+updates. Admins become exempt from everything in it, so `repo-apply` doesn't
+take it. The user renames it or moves its other rules to the ruleset on `main`,
+under Settings, Rules, Rulesets. Then run the piece again.
 
 ## The repository doesn't allow merge commits
 

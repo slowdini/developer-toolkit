@@ -89,3 +89,9 @@ Limits:
 - across both runs, 4 of 40 sessions that should have loaded the skill didn't
   (3 old, 1 new), and each still passed its check
 - the results are not promoted as a baseline
+
+## Cross-harness revision
+
+The path and command examples are unmeasured drafts. The layout test checks
+installed resource paths from another working directory. Earlier measurements
+apply to the versions described above.

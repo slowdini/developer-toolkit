@@ -19,10 +19,15 @@ DTK_PROGRAM="upgrade-check"
 . "$HERE/lib/github-api.sh"
 
 PLUGIN_ROOT="$(cd "$HERE/.." && pwd)"
-MANIFEST="$PLUGIN_ROOT/.claude-plugin/plugin.json"
-if { [ -n "${ANTIGRAVITY_AGENT:-}" ] && [ -f "$PLUGIN_ROOT/.antigravity-plugin/plugin.json" ]; } \
-  || [ ! -f "$MANIFEST" ]; then
-  MANIFEST="$PLUGIN_ROOT/.antigravity-plugin/plugin.json"
+harness=$(detect_harness)
+MANIFEST="$PLUGIN_ROOT/.$harness-plugin/plugin.json"
+if [ ! -f "$MANIFEST" ]; then
+  for candidate in "$PLUGIN_ROOT"/.{claude,antigravity,codex}-plugin/plugin.json; do
+    if [ -f "$candidate" ]; then
+      MANIFEST=$candidate
+      break
+    fi
+  done
 fi
 RECORD=.github/developer-toolkit.json
 # The branch the upgrade pull request comes from, so that a second run finds the first.
@@ -104,7 +109,9 @@ if toolkit=$(github_repo "$toolkit_url"); then
 fi
 
 # The toolkit's plugins are released together, so each one that is installed is updated.
-if [ -n "${ANTIGRAVITY_AGENT:-}" ]; then
+if [ "$harness" = codex ]; then
+  update_fix="manual: codex plugin marketplace upgrade developer-toolkit, then start a new session"
+elif [ "$harness" = antigravity ]; then
   update_fix="manual: agy plugin install https://github.com/${toolkit:-slowdini/developer-toolkit}/tree/main/plugins/dtk-dev-tools, then the same for plugins/dtk-maintainer-tools and, where it is installed, plugins/dtk-bot; then start a new session"
 else
   update_fix="manual: claude plugin update dtk-dev-tools@developer-toolkit, then the same for dtk-maintainer-tools and, where it is installed, dtk-bot; then start a new session"

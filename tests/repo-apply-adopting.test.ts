@@ -250,7 +250,7 @@ describe('ruleset main on an existing ruleset', () => {
       expect(result.code).toBe(1)
       expect(result.stderr).toContain('"protect main"')
       expect(result.stderr).toContain('required_linear_history')
-      expect(result.stderr).toContain('update')
+      expect(result.stderr).toContain('repo-apply ruleset main-updates')
       expect(result.stderr).toContain('require_code_owner_review')
     }
     expect(writes()).toEqual([])

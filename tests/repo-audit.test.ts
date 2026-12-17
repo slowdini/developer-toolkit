@@ -10,6 +10,7 @@ import {
   rulesAt,
   rulesFor,
 } from './helpers/github.ts'
+import { ADMIN, EXEMPT_ADMIN } from './helpers/repo-apply.ts'
 import { finding, notOk, runAudit } from './helpers/repo-audit.ts'
 import { createSandbox, type Sandbox } from './helpers/sandbox.ts'
 
@@ -40,7 +41,15 @@ function withRules(
   const ruleset = { ...baselineRuleset(file, id), ...extra }
   ruleset.rules = (change(ruleset.rules) ?? ruleset.rules) as typeof ruleset.rules
   routes[at(`rulesets/${id}`)] = { body: ruleset }
-  routes[rulesAt(branch)] = { body: rulesFor(ruleset) }
+  const others = which === 'main' ? rulesFor(baselineRuleset('main-updates.json', 3)) : []
+  routes[rulesAt(branch)] = { body: [...rulesFor(ruleset), ...others] }
+  return routes
+}
+
+/** The baseline repository with the bypass list of the ruleset on updates to main changed. */
+function withUpdatesBypass(bypass_actors: unknown[]): Routes {
+  const routes = baselineRepo()
+  routes[at('rulesets/3')] = { body: { ...baselineRuleset('main-updates.json', 3), bypass_actors } }
   return routes
 }
 
@@ -242,7 +251,7 @@ describe('the bot pull request flow', () => {
     expect(finding(report, 'rulesets-available').ok).toBe(false)
     expect(finding(report, 'default-approval').ok).toBeNull()
     expect(finding(report, 'main-ruleset').ok).toBeNull()
-    for (const id of ['main-no-bypass', 'release-bump-can-push']) {
+    for (const id of ['main-no-bypass', 'main-merge-restricted', 'release-bump-can-push']) {
       expect(finding(report, id).ok).toBeNull()
       expect(finding(report, id).summary).toContain("rulesets aren't available")
     }
@@ -322,6 +331,57 @@ describe('the release flow', () => {
 
     expect(notOk(first.report)).toEqual(['main-no-bypass'])
     expect(notOk(second.report)).toEqual(['release-bump-can-push'])
+  })
+
+  test('flags main taking a merge from anyone with write access', async () => {
+    const routes = baselineRepo()
+    routes[rulesAt('main')] = { body: rulesFor(baselineRuleset('main.json', 2)) }
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual(['main-merge-restricted'])
+    expect(finding(report, 'main-merge-restricted').summary).toContain('write access')
+    expect(finding(report, 'main-merge-restricted').fix).toBe('repo-apply ruleset main-updates')
+  })
+
+  test.each([
+    ['an app', { actor_id: 5984167, actor_type: 'Integration', bypass_mode: 'always' }],
+    ['a deploy key', { actor_id: null, actor_type: 'DeployKey', bypass_mode: 'always' }],
+    ['the write role', { actor_id: 4, actor_type: 'RepositoryRole', bypass_mode: 'pull_request' }],
+  ])('flags %s that may update main next to the admins', async (_, actor) => {
+    const { report } = await audit(withUpdatesBypass([EXEMPT_ADMIN, actor]))
+
+    expect(notOk(report)).toEqual(['main-merge-restricted'])
+    expect(finding(report, 'main-merge-restricted').fix).toBe('repo-apply ruleset main-updates')
+  })
+
+  test('flags main that nobody may update, where no release can merge', async () => {
+    const { report } = await audit(withUpdatesBypass([]))
+
+    expect(notOk(report)).toEqual(['main-merge-restricted'])
+    expect(finding(report, 'main-merge-restricted').summary).toContain('no release can')
+  })
+
+  test('passes admins who have to ask for the bypass, and a team beside them', async () => {
+    const team = { actor_id: 42, actor_type: 'Team', bypass_mode: 'pull_request' }
+
+    const { report } = await audit(withUpdatesBypass([ADMIN, team]))
+
+    expect(notOk(report)).toEqual([])
+    expect(finding(report, 'main-merge-restricted').ok).toBe(true)
+    expect(finding(report, 'main-no-bypass').ok).toBe(true)
+  })
+
+  test('does not say who may merge into main when the bypass list is hidden', async () => {
+    const routes = baselineRepo()
+    const { bypass_actors: _hidden, ...ruleset } = baselineRuleset('main-updates.json', 3)
+    routes[at('rulesets/3')] = { body: ruleset }
+
+    const { report } = await audit(routes)
+
+    expect(notOk(report)).toEqual([])
+    expect(finding(report, 'main-merge-restricted').ok).toBeNull()
+    expect(finding(report, 'main-no-bypass').ok).toBe(true)
   })
 
   test('flags missing release workflows', async () => {

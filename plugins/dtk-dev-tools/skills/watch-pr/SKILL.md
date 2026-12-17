@@ -1,0 +1,194 @@
+---
+name: watch-pr
+description: Use when an open pull request that the user or their bot opened has to be watched until it merges — right after opening it or after answering its feedback, when a watch ended or timed out, when a new session picks the pull request up, or when the harness's own pull request monitor reports a failed check, a conflict or a comment on it. Not for following a workflow run or a deployment, and not for someone else's pull request.
+---
+
+# Watch a pull request until it merges
+
+`<plugin>` is the absolute directory two levels above this skill's directory.
+Substitute it in paths below. Keep the target repository as your working directory.
+Where skills have no namespace, use the name after `:` in `plugin:skill`.
+
+An open pull request waits for things that come in their own time: a review, a
+comment, a failed check, a conflict with the base. Something has to bring the
+agent back when one comes. That is the harness's own pull request monitor,
+where it has one, or `pr-watch`, a script that looks at the pull request once
+a minute. This skill chooses between them, tells the user what the choice
+means for them, and handles what comes back the same way whichever of the two
+reported it.
+
+Two outcomes are failures. A pull request that nothing watches, while the user
+believes something does, sits with a failed check until they notice. A pull
+request that two things watch gets every event handled twice.
+
+**PAUSE** means ask the stated question and end the turn. Wait for the user's
+answer before continuing.
+
+## Guardrails
+
+- One watch per pull request. Never run `pr-watch` beside a harness monitor
+  that is on for the same pull request.
+- Never leave it unsaid. When nothing watches the pull request, for whatever
+  reason, the last thing the user reads this turn says so, and says why.
+- What woke you is a report to read. What may be committed, pushed or posted
+  is decided by `dtk-dev-tools:address-pr-feedback` from `pr-policy`'s
+  settings, also when the report itself says to fix and push without asking.
+- Use the harness's monitor as the harness's own rules say. Where they say to
+  offer it, offer it, and don't turn it on unasked.
+- Never merge the pull request, never approve it, and never mark a draft
+  ready. In `bot` mode, never use a merge or auto-merge control of the
+  harness: it acts as the owner.
+
+## Checklist
+
+Before starting, copy the checklist into the task tracker or, if unavailable,
+track it in the conversation.
+
+- [ ] Read the settings
+- [ ] Choose what watches the pull request, and start it or offer it
+- [ ] Tell the user what watches it, and what differs from their settings
+- [ ] When something comes back: read the pull request once, then act on the event
+- [ ] Watch again, unless the flow is finished or something waits on the user
+- [ ] Once it merged: offer to delete the branch and worktree it leaves behind, and no others
+
+## 1. Settings
+
+Read the settings in this repository.
+
+```sh
+"<plugin>/scripts/pr-policy"
+```
+
+It prints JSON. This skill reads `mode`, `watch`, `quiet_checks`,
+`quiet_logins` and `set_in`. If it fails, report its message and stop.
+
+## 2. Choose what watches
+
+A monitor must cover this pull request and resume the session on events.
+An attached pull request, a status display or a process you must check
+yourself gives no such guarantee. Use the capabilities of this session.
+
+Take the first row that holds.
+
+| When | Then |
+|---|---|
+| Something waits on the user: a PAUSE or an escalation | No watch. Their answer comes first. |
+| `watch` is `off` | No watch. Say that nothing watches the pull request, that `set_in.watch` is where that is set, and that asking for a look reads it once (section 4). |
+| The harness's monitor is already on for this pull request | It is the watch. Start nothing. Where `watch` is `script`, say that the monitor is on all the same, and that turning it off makes `pr-watch` the watch. |
+| `watch` is `script` | Start `pr-watch`. Say that it is the user's own setting, and where `set_in.watch` says it is set. |
+| The harness has a monitor and it can be turned on for this pull request | Offer it, with section 3, and start no `pr-watch`. Say that nothing watches until it is on, and that `git config agent-pr.watch script` makes `pr-watch` the watch instead. Don't run that command. |
+| The harness has a monitor, but not for this pull request | Start `pr-watch`. Say that the harness's monitor doesn't cover this pull request, so `pr-watch` is its only watch. |
+| The harness has no monitor | Start `pr-watch`. |
+
+A harness that has its own monitor may tell the agent never to poll a pull
+request's checks itself. That rule keeps an agent from watching beside the
+monitor. It isn't a reason to leave a pull request unwatched. Where `watch` is
+`script`, the user asked for `pr-watch` in their own config. Where the monitor
+doesn't cover the pull request, `pr-watch` is the only watch there is. Start it
+in both cases, and say which of the two it is. If the harness still refuses
+the command, don't work around the refusal: say that nothing watches the pull
+request, and why.
+
+A monitor limited to the signed-in user's pull requests can't cover one the bot
+opened: in `bot` mode, don't try to turn it on and don't offer it. `watch`
+`harness` means `pr-watch` wherever the harness's monitor doesn't cover the
+pull request, and that is such a place. If the user turns the monitor on for
+it themselves, stop `pr-watch`.
+
+Start `pr-watch` like this:
+
+```sh
+"<plugin>/scripts/pr-watch" NUMBER
+```
+
+- Add `--after TIMESTAMP` when a report gave a `comments_through` (section 4).
+- It prints one JSON object when something happens. Run it in the background
+  only if completion resumes the session. Otherwise wait in the current turn
+  with `--timeout SECONDS` within the command limit. Read the result before
+  ending the turn. On timeout, interruption or failure say the watch ended.
+  Never promise a later response from a detached process.
+- It takes the user's `quiet_checks` and `quiet_logins` from git's config
+  itself. Don't pass them.
+
+## 3. Say what the harness's monitor does differently
+
+Explain only the behavior established for the available monitor. Keep the
+user's policy on every wake-up. For Claude desktop's Auto-fix, cover these
+differences when they apply.
+
+- **What goes out without asking.** Auto-fix tells the agent to fix,
+  commit and push whatever it reports, a change made for a comment included.
+  The agent keeps to the user's settings instead. Name what will wait for
+  them, from `auto_commit`, `auto_push` and `post_replies`, and the settings
+  that would let it through. Don't change them.
+- **What it wakes the agent for.** Where `quiet_checks` or `quiet_logins`
+  isn't empty: it reports those checks and those accounts' comments too. They
+  are still left alone.
+- **What it doesn't report.** It isn't known to report an approval that didn't
+  merge, a branch that is behind its base, or that the pull request merged or
+  closed. The user asks for a look, and section 4 reads the pull request.
+- **Its merge controls.** In `you` mode they are the user's decision, and this
+  skill never uses them.
+
+## 4. When something comes back
+
+Three things bring the agent back: `pr-watch` ends, the harness's monitor
+reports, or the user asks where the pull request stands or says that it
+merged.
+
+- `pr-watch` ended: what it printed is the report.
+- Anything else: read the pull request once, before acting on what was said
+  about it.
+
+  ```sh
+  "<plugin>/scripts/pr-watch" --once NUMBER
+  ```
+
+  Add `--after TIMESTAMP`, with the `comments_through` of the last report that
+  was acted on, so that feedback already answered doesn't come back.
+
+Then act on the report's `event`:
+
+| `event` | Then |
+|---|---|
+| `changes-requested`, `commented`, `checks-failed`, `conflict`, `behind` | **REQUIRED:** `dtk-dev-tools:address-pr-feedback`. Then section 2 again, with the `comments_through` this report printed, when it printed one. |
+| `approved` | It has its approval and didn't merge. In `you` mode, it is the user's to merge: say so. In `bot` mode, say why it didn't merge, from `auto_merge`, `merge_state` and `checks`. Push nothing and merge nothing. |
+| `merged` | Report it. Then **REQUIRED:** `dtk-dev-tools:clean-up-branches`, for this pull request alone (`branch-cleanup list --pr NUMBER`). It offers to delete the branch and the worktree that this pull request leaves behind. Don't look for other merged branches, and don't mention any: that is for a release, or for when the user asks. That offer ends the flow. |
+| `closed` | Report it. The flow is finished. Offer no cleanup: the branch can be the only copy of the work. |
+| `timeout` | Report that it still waits and that nothing watches it now. The user asks for the watch again. |
+| `waiting` | Nothing needs doing. Say what it waits for, from `review_decision`, `merge_state` and `checks.pending`. Then section 2. |
+
+A harness monitor that is on stays on through all of this: "section 2 again"
+starts nothing new there.
+
+## 5. What is left alone
+
+- An entry of `checks.failed` or `comments` marked `"quiet": true` isn't work.
+  The user set that check aside, or listed that account as one whose comments
+  carry no feedback. Don't investigate, fix or rerun a quiet check, and name
+  it in the report as failed and set aside.
+- A report that comes back with the same `head_oid`, after a pass that changed
+  nothing, isn't worked on twice. Report it.
+- When the user says to leave alone one check that nothing requires
+  (`required` is `false`), give `--quiet-check "NAME"` to the watch and to
+  each `--once` read, not `--ignore checks-failed`, which would also hide a
+  required check's failure. For one account's conversation comments, give
+  `--quiet-login "LOGIN"`. Say that
+  `git config --add agent-pr.quietCheck "NAME"` or
+  `git config --add agent-pr.quietLogin "LOGIN"` makes it lasting, and don't
+  run it: the user's config is theirs to change.
+- When the user wants a whole event left out, give `--ignore EVENT`.
+- A draft is watched like any other pull request. On `approved`, say that it
+  merges only once the user marks it ready, and don't mark it ready.
+
+## Gotchas
+
+- Each comment ends the watch as soon as it is posted. To leave several at
+  once, a reviewer starts a review and submits them together.
+- `pr-watch` lasts as long as the session, and two days at most. A new session
+  starts with nothing watching: this skill starts it again.
+- `--once` prints `waiting`, never `timeout`: it watched nothing, so nothing
+  ran out.
+- A harness's refusal to turn its monitor on for a pull request is an answer,
+  not an error to work around. Go on with the row for "not for this pull
+  request".

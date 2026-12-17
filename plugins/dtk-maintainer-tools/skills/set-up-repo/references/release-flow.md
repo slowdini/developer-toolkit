@@ -28,7 +28,7 @@ command gets a dry run and a PAUSE first.
 | 2 | `repo-apply ruleset default`, if `release-bump-can-push` or a layer A finding is `false` | The release workflow pushes its version commit to `dev` as the owner, which the ruleset's admin bypass allows. |
 | 3 | A pull request into `dev` with the workflows and `RELEASE.md` | `ruleset main` refuses until a job on `dev` reports `Checks` and one reports `Release guard`. |
 | 4 | `repo-apply release-environment`, then the user creates the release token | The token is a secret of that environment, and the Release PR workflow can't push or open its pull request without it. |
-| 5 | `repo-apply ruleset main`, after the pull request of step 3 has merged | It requires the two checks. Before they exist, nothing could merge into `main`. |
+| 5 | `repo-apply ruleset main`, after the pull request of step 3 has merged, then `repo-apply ruleset main-updates` | The first requires the two checks. Before they exist, nothing could merge into `main`. The second lets only repository admins merge there. |
 | 6 | Audit again | Every layer B finding should hold or be explained. |
 
 Leave out a step whose findings already hold.
@@ -57,7 +57,7 @@ stays on `main`, and step 5 brings it to the baseline for `main`.
 
 ### 3. The files
 
-Templates are in `${CLAUDE_PLUGIN_ROOT}/baseline/`. Branch from `dev` and open
+Templates are in `<plugin>/baseline/`. Branch from `dev` and open
 the pull request against `dev`.
 
 | Template | Becomes | When |
@@ -211,7 +211,7 @@ the repository public, move to a paid plan, or take the Workflows permission
 from the bot's GitHub App. Without that permission the bot can't push changes
 to workflow files, upgrade steps included; the user pushes those.
 
-### 5. The ruleset on `main`
+### 5. The rulesets on `main`
 
 Run `repo-apply ruleset main --dry-run` once the pull request of step 3 has
 merged. Before that it refuses, because no job on `dev` reports the two checks.
@@ -224,7 +224,15 @@ From then until the first release reaches `main`, a `hotfix/*` branch cut from
 `main` can't merge into it: `main` still has the workflows from before, which
 report neither check. Say so in the report.
 
-Its other refusals are in
+Then run `repo-apply ruleset main-updates`, with its dry run first. The ruleset
+on `main` asks for no approval, so without this second one anyone with write
+access, a bot included, can release by merging a pull request of their own. At
+the PAUSE, tell the user who can merge into `main` afterwards: repository
+admins, and whoever the dry run leaves on the bypass list. A maintainer who
+merges releases today and isn't an admin can't any more, unless the user adds
+them to that list under Settings, Rules.
+
+The other refusals of `ruleset main` are in
 [adopting an existing setup](adopting-an-existing-setup.md): a ruleset that
 covers both branches, rules no release could pass, a repository that doesn't
 allow merge commits.

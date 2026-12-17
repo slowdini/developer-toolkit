@@ -5,6 +5,10 @@ description: Use when a pull request that the user or their bot opened has come 
 
 # Address feedback on a pull request
 
+`<plugin>` is the absolute directory two levels above this skill's directory.
+Substitute it in paths below. Keep the target repository as your working directory.
+Where skills have no namespace, use the name after `:` in `plugin:skill`.
+
 A pull request waits for an approval. Before that comes, things come back:
 reviewers' comments, comments from review bots and other people, failing
 checks, a conflict with the base. This skill takes the pull request back to a
@@ -36,7 +40,8 @@ This work produces two kinds of writing, and they are never the same text:
 - Never resolve a review thread, also after making the change it asked for.
   Resolving says the reviewer is satisfied, and only the reviewer can say so.
 - In `bot` mode everything goes out as the bot. When the check in section 1
-  shows it wouldn't, stop. Don't retry as the user.
+  shows it wouldn't, stop. Use only the verified shell for writes. Never
+  retry through a personal login, app control or GitHub connector.
 - PAUSE before pushing to an approved pull request (section 1), and show
   the diff. The push can need a new approval, and where it doesn't,
   auto-merge would merge code the reviewer never saw.
@@ -56,7 +61,8 @@ This work produces two kinds of writing, and they are never the same text:
 
 ## Checklist
 
-Copy these items into the task tracker before starting:
+Before starting, copy the checklist into the task tracker or, if unavailable,
+track it in the conversation.
 
 - [ ] Read the mode and settings, confirm the bot in `bot` mode, identify the pull request, and check for a clean working tree
 - [ ] Read everything that came back: checks, review threads, review summaries, comments
@@ -69,23 +75,24 @@ Copy these items into the task tracker before starting:
 
 ## 1. Preflight
 
-Once per session (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to this plugin's root folder, two folders above this `SKILL.md`, for every command in this skill):
+Run this in the target clone before writing and again if the shell changes.
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-policy"
+"<plugin>/scripts/pr-policy"
 ```
 
-If it fails, report its message and stop. Keep its output: sections 5, 6 and
-8 follow `mode`, `auto_commit`, `auto_push`, `draft_replies`, `post_replies`,
-`review_bots` and `review_bots_unasked`, and section 8 gives the watch
-`quiet_checks` and `quiet_logins`. Report each line of `warnings` to the user.
+If it fails, report its message and stop. Keep its output: sections 5 and 6
+follow `mode`, `auto_commit`, `auto_push`, `draft_replies`, `post_replies`,
+`review_bots` and `review_bots_unasked`. Report each line of `warnings` to the
+user.
 
 - **`you` mode.** `gh auth status` has to show a signed-in account. The agent
   acts as it, and `gh api user --jq .login` names it.
-- **`bot` mode.** Run the command in `bot_check`. `Commits:` has to name the
-  bot, `Token:` has to say `ok`, and `gh:` has to say `through the shim`. With
+- **`bot` mode.** Use `type gh` in the current shell to check for the
+  toolkit's function or shim. Stop on an alias or a personal executable.
+  Run the command in `bot_check`. `Commits:` has to name the bot, `Token:` has to say `ok`, and `gh:` has to say `through the shim`. With
   anything else, report the line and stop.
-  `dtk-bot:set-up-github-bot` has the fixes.
+  Where installed, `dtk-bot:set-up-github-bot` has the fixes.
 
 Then read the pull request:
 
@@ -98,7 +105,7 @@ gh pr view NUMBER --json number,url,author,isDraft,isCrossRepository,baseRefName
 - Find out who could approve it:
 
   ```sh
-  "${CLAUDE_PLUGIN_ROOT}/scripts/merge-check" NUMBER
+  "<plugin>/scripts/merge-check" NUMBER
   ```
 
   When `approval.required` is 1 or more and `other_approvers` is 0, nobody
@@ -152,6 +159,16 @@ commands. Read the checks too:
 gh pr checks NUMBER --json name,state,bucket,link
 ```
 
+When no report of `pr-watch` sent you here, such as when the harness's own
+monitor or the user did, read one before deciding anything:
+
+```sh
+"<plugin>/scripts/pr-watch" --once NUMBER
+```
+
+It marks the checks and comments the user set aside as `quiet`, which
+sections 4 and 5 leave alone.
+
 When nothing came back and the pull request is `BLOCKED` on
 `REVIEW_REQUIRED` or an empty `reviewDecision`, check which commit the
 approvals are on before calling it waiting. Each of section 1's review lines
@@ -173,11 +190,11 @@ request (section 1) PAUSE first.
 
 - `BEHIND`: `gh pr update-branch NUMBER` merges the base in on GitHub. Then
   `git pull --ff-only`.
-- `DIRTY`: merge here.
+- `DIRTY`: merge here. Substitute `baseRefName` for `BASE`.
 
   ```sh
   git fetch origin
-  git merge "origin/$BASE"
+  git merge "origin/BASE"
   ```
 
   Read [resolving conflicts](references/resolving-conflicts.md) before
@@ -312,24 +329,19 @@ end the report as its step 3 says.
 ## 8. Watch again
 
 When the pull request is open and nothing waits on the user, neither a PAUSE
-nor an escalation, go back to the branch the session was on and watch:
+nor an escalation, go back to the branch the session was on. Then:
 
-```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --after TIMESTAMP --quiet-check "NAME" --quiet-login "LOGIN" NUMBER
-```
-
-`TIMESTAMP` is the `comments_through` that the watch printed when it sent you
-here. Leave `--after` out when no watch did, or when it printed none. Give one
-`--quiet-check "NAME"` for each entry of `quiet_checks` in section 1's JSON,
-and one `--quiet-login "LOGIN"` for each entry of `quiet_logins`, each value
-quoted. Leave them out where the lists are empty. Run it
-as a background command, where the harness has one that continues the session
-when the command exits.
+**REQUIRED NEXT SKILL:** `dtk-dev-tools:watch-pr`. Load it now, also when
+the user only asks what you would do: what watches a pull request depends on
+the harness and on the user's settings. Give it the `comments_through` of the
+report that sent you here, when it printed one, so that the feedback just
+answered doesn't come back. It says what each event means, and what to do when
+one repeats or the user says to leave one.
 
 `changes-requested`, `commented`, `checks-failed`, `conflict` and `behind`
 start this skill again. `approved`, `merged`, `closed` and `timeout` end the
-flow with a report. `dtk-dev-tools:open-pr` section 6 has what to say
-for each, and what to do when an event repeats or the user says to leave one.
+flow: `dtk-dev-tools:watch-pr` says what to report for each, and what to
+offer after a merge.
 
 ## The escalation bar
 

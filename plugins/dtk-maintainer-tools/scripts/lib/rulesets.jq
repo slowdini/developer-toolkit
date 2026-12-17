@@ -1,9 +1,26 @@
-# How repo-apply brings a ruleset up to the baseline. repo-apply includes this file.
+# How repo-apply brings a ruleset up to the baseline, and which entries of a bypass list
+# it and repo-audit accept on the branch releases go to. Both include this file.
 #
 # A ruleset is changed, not replaced: rules and settings the baseline has no opinion on
 # stay as they are.
 
 def admin_role: .actor_type == "RepositoryRole" and .actor_id == 5;
+
+# Whether an entry of a bypass list is open to anyone who can push: the write role, a
+# deploy key, or an app, which is what a bot and GitHub Actions are.
+def open_to_writers:
+  .actor_type == "Integration" or .actor_type == "DeployKey"
+  or (.actor_type == "RepositoryRole" and .actor_id == 4);
+
+def actor_name:
+  if .actor_type == "Integration" then "app \(.actor_id)"
+  elif .actor_type == "DeployKey" then "deploy keys"
+  elif .actor_type == "RepositoryRole" and .actor_id == 4 then "the write role"
+  else "\(.actor_type) \(.actor_id)" end;
+
+# Whether a ruleset says who may update a branch and nothing else. Its bypass list is
+# then the list of who may, and the checks stay in a ruleset that nobody may bypass.
+def updates_only: ([.rules[]?.type] | unique) == ["update"];
 
 # The parts of a ruleset that GitHub takes back when it is created or updated.
 def body:
@@ -71,6 +88,17 @@ def to_main($baseline):
           ((.required_status_checks // []) | add_checks([$checks.required_status_checks[].context])))
   | .bypass_actors = $baseline.bypass_actors;
 
+# Who may update main: repository admins, and whoever else the owner put there that isn't
+# open to anyone with write access. An exempt admin merges as usual. One who is there as
+# "always" has to bypass the rules for each release.
+def to_main_updates($baseline):
+  .enforcement = "active"
+  | reduce $baseline.rules[] as $rule (.; ensure_rule($rule))
+  | .bypass_actors |= (
+      map(select(open_to_writers | not))
+      | if any(.[]; admin_role) then map(if admin_role then .bypass_mode = "exempt" else . end)
+        else . + $baseline.bypass_actors end);
+
 def contexts: [.rules[]? | select(.type == "required_status_checks") | .parameters.required_status_checks[]?.context];
 
 # What differs between ruleset $old and the input, one line per difference.
@@ -98,6 +126,12 @@ def differences($old):
           end),
       (if $old.bypass_actors == $new.bypass_actors then empty
        elif ($new.bypass_actors | length) == 0 then "bypass list: emptied, so nobody can skip the rules"
+       elif $new | updates_only then
+         ([$new.bypass_actors[] | select(admin_role | not) | actor_name] | join(", ")) as $kept
+         | ([$old.bypass_actors[]? | select(open_to_writers) | actor_name] | join(", ")) as $off
+         | "bypass list: repository admins are exempt, so "
+           + (if $kept == "" then "only they can merge." else "they can merge. Still on it: \($kept)." end)
+           + (if $off == "" then "" else " Taken off: \($off)." end)
        else "bypass list: repository admins may bypass the rules" end)
     ];
 
@@ -108,7 +142,7 @@ def release_blockers:
     (.rules[] | select(.type == "required_linear_history")
       | "required_linear_history, which rules out the merge commit a release is"),
     (.rules[] | select(.type == "update")
-      | "update, which lets only those who may bypass the rules change the branch"),
+      | "update, which lets only those who may bypass the rules change the branch, and which repo-apply ruleset main-updates puts in a ruleset of its own"),
     (.rules[] | select(.type == "pull_request" and .parameters.require_code_owner_review == true)
       | "require_code_owner_review, a review the owner can't give on a release pull request of their own")
   ];
@@ -128,11 +162,12 @@ def one_branch:
   | ($include | length) == 1
     and ($include[0] == "~DEFAULT_BRANCH" or ($include[0] | test("^refs/heads/[^*?\\[]+$")));
 
-# Picks the ruleset to change. Input: {list, details, here, other, name, branch,
+# Picks the ruleset to change. Input: {list, details, here, other, name, which, branch,
 # other_branch, default_branch, forced}. `list` is the repository's rulesets and
 # `details` each of them in full, by id; `here` and `other` are the rules GitHub lists
-# for the two branches. Output: {id, name}, with a null id when a ruleset has to be
-# created, or {error}.
+# for the two branches. `which` is the piece: main-updates takes only a ruleset that says
+# who may update the branch and nothing else, and the other pieces take only the rest.
+# Output: {id, name}, with a null id when a ruleset has to be created, or {error}.
 def pick:
   . as $in
   | [$in.list[] | select((.target // "branch") == "branch") | .id] as $ours
@@ -148,7 +183,12 @@ def pick:
       $in.details[$id | tostring] as $ruleset
       | if $ruleset.enforcement == "active" then (behind($rules) | index($id)) != null
         else ($ruleset // {}) | covers($branch; $in.default_branch) end;
-    behind($in.here) as $covering
+    def fits($id): ($in.details[$id | tostring] // {} | updates_only) == ($in.which == "main-updates");
+    def misfit($id):
+      if $in.which == "main-updates"
+      then "the ruleset \"\(named($id))\" has other rules than the one on who may update `\($in.branch)`, and repository admins would be exempt from those too."
+      else "the ruleset \"\(named($id))\" only says who may update `\($in.branch)`, and that list has to stay apart from the other rules." end;
+    (behind($in.here) | map(select(fits(.)))) as $covering
   | [$in.list[] | select(.name == $in.name and (.target // "branch") == "branch") | .id] as $by_name
   | (if $in.forced != null then
        if any($in.list[]; .id == $in.forced) | not then
@@ -157,12 +197,16 @@ def pick:
          {error: "ruleset \($in.forced), \"\(named($in.forced))\", is for tags, not branches"}
        elif applies($in.forced; $in.here; $in.branch) | not then
          {error: "ruleset \($in.forced), \"\(named($in.forced))\", doesn't cover `\($in.branch)`. --ruleset takes one that does."}
+       elif fits($in.forced) | not then
+         {error: "\(misfit($in.forced)) Name another one with --ruleset, or leave it out."}
        else {id: $in.forced} end
      elif ($covering | length) > 1 then
        {error: "more than one ruleset covers `\($in.branch)`: \($covering | map("\"\(named(.))\" (\(.))") | join(", ")). Name the one to bring up to the baseline with --ruleset ID."}
      elif ($covering | length) == 1 then {id: $covering[0]}
      elif ($by_name | length) == 0 then {id: null}
-     elif applies($by_name[0]; $in.here; $in.branch) then {id: $by_name[0]}
+     elif applies($by_name[0]; $in.here; $in.branch) then
+       if fits($by_name[0]) then {id: $by_name[0]}
+       else {error: "\(misfit($by_name[0])) Rename it under Settings, Rules, so that a new one can take the name, then run this again."} end
      else
        {error: "there already is a ruleset named \"\($in.name)\", and it doesn't cover `\($in.branch)`. Rename it under Settings, Rules, so that a new one can take the name, then run this again."}
      end) as $picked
@@ -177,7 +221,9 @@ def pick:
 def plan($baseline; $which; $checks; $approvals):
   (if . == null then null else body end) as $old
   | (($old // ($baseline | .rules = [] | body))
-      | if $which == "main" then to_main($baseline) else to_default($baseline; $checks; $approvals) end) as $new
+      | if $which == "main" then to_main($baseline)
+        elif $which == "main-updates" then to_main_updates($baseline)
+        else to_default($baseline; $checks; $approvals) end) as $new
   | {
       create: ($old == null),
       name: $new.name,

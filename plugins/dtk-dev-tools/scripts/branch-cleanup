@@ -2,10 +2,14 @@
 # branch-cleanup: finds the branches and worktrees left over after pull requests merged,
 # and deletes the ones it is told to.
 #
-#   branch-cleanup list [--repo owner/repo]
+#   branch-cleanup list [--repo owner/repo] [--pr NUMBER]
 #       print what can go, and what stays and why, as JSON
-#   branch-cleanup delete [--repo owner/repo] [--remote NAME]... [--local NAME]... [--worktree PATH]...
+#   branch-cleanup delete [--repo owner/repo] [--pr NUMBER]
+#                         [--remote NAME]... [--local NAME]... [--worktree PATH]...
 #       delete exactly what is named, and only if `list` would list it
+#
+# With --pr, both look only at the branch of that pull request, which has to have merged:
+# on origin, in the clone and in a worktree. Without it, they look at every branch.
 #
 # Run it inside a clone. A branch can go when a pull request from it merged and it hasn't
 # moved since, or when the default branch has all of its commits. The default branch,
@@ -48,10 +52,14 @@ on_default() {
   fi
 }
 
+# True when the branch $1 is one to look at: any of them, or with --pr only that one.
+in_scope() { [ -z "$only" ] || [ "$1" = "$only" ]; }
+
 # Writes one line for the worktree whose porcelain block was just read.
 tree_line() {
   local dirty=0 merged=0 current=0 main=0 status="" entry
   [ -n "$tree_path" ] || return 0
+  in_scope "$tree_branch" || return 0
   if [ "$tree_prunable" = 0 ]; then
     # 2 means git couldn't say, which is not the same as clean.
     status=$(git -C "$tree_path" status --porcelain --ignored 2>/dev/null) || dirty=2
@@ -74,6 +82,36 @@ STATUS
     "$tree_prunable" "$dirty" "$merged" "$current" "$main" >>"$SCRATCH/trees"
 }
 
+# Writes the pull requests that the query $2 finds to $SCRATCH/$1.
+read_pulls() {
+  local answer
+  answer=$(get_with gh "repos/$repo/pulls?$2")
+  # A list that couldn't be read is not an empty list: a branch might be in review.
+  ! is_error "$answer" \
+    || die "couldn't read the pull requests of $repo (HTTP $(error_status "$answer")). Nothing was deleted; try again."
+  printf '%s' "$answer" >"$SCRATCH/$1"
+}
+
+# Reads pull request $pr, makes its branch the only one in scope, and writes it as the
+# one closed pull request, next to the open ones from the same branch.
+read_one_pull() {
+  local answer from
+  answer=$(get_with gh "repos/$repo/pulls/$pr")
+  if is_error "$answer"; then
+    [ "$(error_status "$answer")" != 404 ] || die "$repo has no pull request #$pr"
+    die "couldn't read pull request #$pr of $repo (HTTP $(error_status "$answer")). Nothing was deleted; try again."
+  fi
+  printf '%s' "$answer" | jq -e '.merged_at != null' >/dev/null \
+    || die "pull request #$pr hasn't merged, so its branch stays. Nothing was deleted."
+  from=$(printf '%s' "$answer" | jq -r '.head.repo.full_name // empty')
+  [ "$(lower "$from")" = "$(lower "$repo")" ] \
+    || die "pull request #$pr's branch isn't in $repo${from:+ but in $from}. Nothing was deleted."
+  only=$(printf '%s' "$answer" | jq -r '.head.ref // empty')
+  branch_name "$only" || die "can't work with the name of pull request #$pr's branch: $only"
+  printf '%s' "$answer" | jq -c '[.]' >"$SCRATCH/closed"
+  read_pulls open "state=open&head=${repo%%/*}:$only&per_page=100"
+}
+
 # Reads the clone and the pull requests, and writes the report to $SCRATCH/report.
 survey() {
   local answer name sha track line gone
@@ -90,27 +128,22 @@ survey() {
   git rev-parse --verify --quiet "refs/remotes/origin/$default" >/dev/null \
     || die "origin has no \`$default\` branch. Is origin the repository $repo?"
 
-  for name in open closed; do
-    if [ "$name" = open ]; then
-      answer=$(get_with gh "repos/$repo/pulls?state=open&per_page=100")
-    else
-      answer=$(get_with gh "repos/$repo/pulls?state=closed&sort=updated&direction=desc&per_page=100")
-    fi
-    # A list that couldn't be read is not an empty list: a branch might be in review.
-    ! is_error "$answer" \
-      || die "couldn't read the pull requests of $repo (HTTP $(error_status "$answer")). Nothing was deleted; try again."
-    printf '%s' "$answer" >"$SCRATCH/$name"
-  done
+  if [ -n "$pr" ]; then
+    read_one_pull
+  else
+    read_pulls open "state=open&per_page=100"
+    read_pulls closed "state=closed&sort=updated&direction=desc&per_page=100"
+  fi
 
   : >"$SCRATCH/remote"
   while IFS=$'\t' read -r name sha; do
-    if [ "$name" = HEAD ] || ! branch_name "$name"; then continue; fi
+    if [ "$name" = HEAD ] || ! branch_name "$name" || ! in_scope "$name"; then continue; fi
     printf '%s\t%s\t%s\n' "$name" "$sha" "$(on_default "$sha")" >>"$SCRATCH/remote"
   done < <(git for-each-ref --format='%(refname:lstrip=3)%09%(objectname)' refs/remotes/origin)
 
   : >"$SCRATCH/local"
   while IFS=$'\t' read -r name sha track; do
-    branch_name "$name" || continue
+    if ! branch_name "$name" || ! in_scope "$name"; then continue; fi
     gone=0
     [ "$track" != "[gone]" ] || gone=1
     printf '%s\t%s\t%s\t%s\n' "$name" "$sha" "$(on_default "$sha")" "$gone" >>"$SCRATCH/local"
@@ -165,6 +198,18 @@ listed_field() {
     'first(.[$list][] | select(.name == $it) | .[$field]) // empty' "$SCRATCH/report"
 }
 
+# Prints why the branch $1 stays when the report doesn't mention it. $2 says that there
+# is no such branch.
+why_unlisted() {
+  if never_deleted "$1"; then
+    echo "it is never deleted"
+  elif ! in_scope "$1"; then
+    echo "it isn't the branch of pull request #$pr"
+  else
+    echo "$2"
+  fi
+}
+
 # Records why something that was named stays.
 stays() {
   PROBLEMS="$PROBLEMS$1"$'\n'
@@ -180,8 +225,9 @@ delete() {
     [ -n "$path" ] || continue
     if ! listed worktrees "$path"; then
       why=$(why_kept worktree "$path")
+      [ "$path" != "$here" ] || why="you are in it"
       # No apostrophe inside ${...}: bash 3.2 reads one there as the start of a quote.
-      stays "the worktree at $path stays: ${why:-it is not a worktree that can be removed}"
+      stays "the worktree at $path stays: ${why:-it is not a worktree ${pr:+of pull request #$pr }that can be removed}"
     fi
   done <<TREES
 $TREES
@@ -191,9 +237,7 @@ TREES
     [ -n "$name" ] || continue
     if ! listed local "$name"; then
       why=$(why_kept local "$name")
-      if [ -z "$why" ]; then
-        if never_deleted "$name"; then why="it is never deleted"; else why="there is no such local branch"; fi
-      fi
+      [ -n "$why" ] || why=$(why_unlisted "$name" "there is no such local branch")
       stays "the local branch \`$name\` stays: $why"
       continue
     fi
@@ -209,9 +253,7 @@ LOCALS
     [ -n "$name" ] || continue
     if ! listed remote "$name"; then
       why=$(why_kept remote "$name")
-      if [ -z "$why" ]; then
-        if never_deleted "$name"; then why="it is never deleted"; else why="origin has no such branch"; fi
-      fi
+      [ -n "$why" ] || why=$(why_unlisted "$name" "origin has no such branch")
       stays "\`$name\` on origin stays: $why"
     fi
   done <<REMOTES
@@ -257,12 +299,18 @@ REMOTES
 
 # --- Arguments ---
 
-repo="" command="" REMOTES="" LOCALS="" TREES=""
+repo="" pr="" command="" REMOTES="" LOCALS="" TREES=""
 while [ $# -gt 0 ]; do
   case $1 in
     --repo)
       need "$@"
       repo=$2
+      shift 2
+      ;;
+    --pr)
+      need "$@"
+      [[ $2 =~ ^[1-9][0-9]*$ ]] || die "--pr takes the number of a pull request. Got: $2"
+      pr=$2
       shift 2
       ;;
     --remote | --local)
@@ -301,13 +349,14 @@ case $command in
   *) die "unknown command: $command" ;;
 esac
 
+check_codex_wiring
 [ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
 valid_repo "$repo" || die "not a GitHub repository name: $repo"
 
 SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/dtk.XXXXXX") || die "couldn't make a temporary folder"
 trap 'rm -rf "$SCRATCH"' EXIT
 
-default="" here="" tree_count=0 tree_path="" tree_branch="" tree_head="" tree_prunable=0
+default="" here="" only="" tree_count=0 tree_path="" tree_branch="" tree_head="" tree_prunable=0
 survey
 if [ "$command" = list ]; then
   cat "$SCRATCH/report"

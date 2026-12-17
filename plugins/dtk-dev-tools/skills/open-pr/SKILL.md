@@ -5,6 +5,10 @@ description: Use when opening a pull request on GitHub, or when work on a branch
 
 # Open a pull request and watch it
 
+`<plugin>` is the absolute directory two levels above this skill's directory.
+Substitute it in paths below. Keep the target repository as your working directory.
+Where skills have no namespace, use the name after `:` in `plugin:skill`.
+
 The agent opens the pull request in one of two ways, and `pr-policy` says
 which one applies to the repository:
 
@@ -31,8 +35,8 @@ answer before continuing.
   credentials, and not with the user's.
 - In `bot` mode everything goes out as the bot. When section 1 shows it
   wouldn't, stop. Don't retry as the user: no `env -u GH_TOKEN`, no other
-  `gh`, no SSH remote. A pull request, merge or auto-merge control offered by
-  the app you run in acts as the owner too. Don't use one.
+  `gh`, no SSH remote. Use the verified shell for all writes. App controls
+  and GitHub connectors can act as the owner. Don't use them in bot mode.
 - Turn auto-merge on only in `bot` mode, and only when the pull request says
   an approval is required (section 4). Where none is required,
   `gh pr merge --auto` merges at once.
@@ -46,7 +50,8 @@ answer before continuing.
 
 ## Checklist
 
-Copy these items into the task tracker before starting:
+Before starting, copy the checklist into the task tracker or, if unavailable,
+track it in the conversation.
 
 - [ ] Read who the pull request comes from, and confirm the bot in `bot` mode
 - [ ] Look for a pull request the branch already has
@@ -57,24 +62,24 @@ Copy these items into the task tracker before starting:
 
 ## 1. Who the pull request comes from
 
-Once per session (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to this plugin's root folder, two folders above this `SKILL.md`, for every command in this skill):
+Run this in the target clone before writing and again if the shell changes.
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-policy"
+"<plugin>/scripts/pr-policy"
 ```
 
 It prints JSON. Its `mode` decides the rest of this skill, and
-`dtk-dev-tools:address-pr-feedback` reads the settings it carries.
-Its `quiet_checks` and `quiet_logins` go to the watch in section 6.
-If it fails, report its message and stop: the repository commits as a bot
-that isn't set up on this machine, so part of the work would go out as the
-user.
+`dtk-dev-tools:address-pr-feedback` and `dtk-dev-tools:watch-pr` read the
+settings it carries.
+If it fails, report its message and stop. The bot's identity is uncertain.
 
 **`you` mode.** Run `gh auth status`. If no account is signed in, report it and
 stop. Otherwise the pull request goes out as that account. Section 4 sets no
 auto-merge.
 
-**`bot` mode.** Run the command in `bot_check`:
+**`bot` mode.** Use `type gh` in the current shell to check for the
+toolkit's function or shim. Stop on an alias or a personal executable.
+Run the command in `bot_check`.
 
 | Line | Has to say |
 |---|---|
@@ -84,7 +89,7 @@ auto-merge.
 
 - A `Remote:` or `Wiring:` line, a `gh:` line that says calls go out as you,
   or an error: part of the work would go out as the user. Report the line and
-  stop. `dtk-bot:set-up-github-bot` has the fixes.
+  stop. Where installed, `dtk-bot:set-up-github-bot` has the fixes.
 - `Token: not used here` and no line that says why: the bot isn't set up for
   this repository's owner. PAUSE and ask whether to open the pull request as
   the user. Say with the question that the user can't approve a pull request
@@ -155,12 +160,13 @@ Use another base only when the user names it. If they name `main` and the
 default branch is a different one, PAUSE: say that `main` takes release pull
 requests there, and ask whether they mean the default branch.
 
+Substitute the chosen branch for `BASE` in each command.
 Read the whole range, since the pull request is all of it and not the last
 commit:
 
 ```sh
-git log --oneline "origin/$BASE..HEAD"
-git diff --stat "origin/$BASE...HEAD"
+git log --oneline "origin/BASE..HEAD"
+git diff --stat "origin/BASE...HEAD"
 ```
 
 If the range holds the commits of another open pull request, this one is
@@ -192,7 +198,7 @@ Closes #N
   `Refs #N` for one it only touches, and leave the line out when there is none.
 
 ```sh
-gh pr create --base "$BASE" --title "TITLE" --body-file FILE
+gh pr create --base "BASE" --title "TITLE" --body-file FILE
 ```
 
 When `draft` in section 1's JSON is `true`, add `--draft`. Where the harness
@@ -214,18 +220,18 @@ gh pr view NUMBER --json reviewDecision --jq .reviewDecision
 | It prints | Then |
 |---|---|
 | `REVIEW_REQUIRED` | `gh pr merge --auto --merge NUMBER` |
-| nothing | Don't run it. No rule on the base requires an approval, so the pull request would merge with no review. Say so. `dtk-maintainer-tools:set-up-repo` adds the rule. |
+| nothing | Don't run it. No rule on the base requires an approval, so the pull request would merge with no review. Say so. Where installed, `dtk-maintainer-tools:set-up-repo` adds the rule. |
 
 If `gh pr merge --auto` is refused, report the message and leave the pull
 request open: the owner merges it by hand after approving. Don't change the
-repository's settings. `dtk-maintainer-tools:set-up-repo` has them.
+repository's settings. Where installed, `dtk-maintainer-tools:set-up-repo` has them.
 
 ## 5. Report
 
 Give the URL, then:
 
-- what happens next. A comment, a review that comments or requests changes,
-  a failing check or a conflict brings the agent back to it.
+- what happens next. Section 6 adds what watches the pull request, and so
+  what brings the agent back to it.
   - In `you` mode: the user merges it once it is approved.
   - In `bot` mode: approving merges it once the checks pass, or auto-merge is
     off, and why.
@@ -240,54 +246,19 @@ Give the URL, then:
 
 ## 6. Watch until it merges
 
-The report doesn't end the work. Before ending the turn, start the watch:
+The report doesn't end the work. A pull request that nothing watches sits
+with a failed check or an unanswered comment until the user notices.
 
-```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" NUMBER
-```
+**REQUIRED NEXT SKILL:** `dtk-dev-tools:watch-pr`, for the pull request this
+skill opened or updated. Load it now: before ending the turn, and before
+telling the user what happens next on the pull request, also when they only
+ask what you would do. What watches a pull request depends on the harness and
+on the user's settings, so don't describe the watch from memory. That skill
+chooses between the harness's own monitor and the `pr-watch` script, tells the
+user what the choice means for them, and handles what comes back. Section 1's
+JSON is the `pr-policy` output it asks for.
 
-Give it one `--quiet-check "NAME"` for each entry of `quiet_checks` in
-section 1's JSON, and one `--quiet-login "LOGIN"` for each entry of
-`quiet_logins`. Quote each value: a check's name can hold spaces.
-
-```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --quiet-check "Lighthouse report" --quiet-login "netlify[bot]" NUMBER
-```
-
-It prints one JSON object when something happens, which can take days. Run it
-as a background command, where the harness has one that continues the session
-when the command exits. Where it has none, run it with a `--timeout` the
-harness allows, and say when that ends that nobody is watching.
-
-| `event` | Then |
-|---|---|
-| `changes-requested`, `commented`, `checks-failed`, `conflict`, `behind` | **REQUIRED:** `dtk-dev-tools:address-pr-feedback`. Then watch again, with `--after` set to the `comments_through` this run printed, when it printed one. |
-| `approved` | It has its approval and didn't merge. In `you` mode, it is the user's to merge: say so. In `bot` mode, say why it didn't merge, from `auto_merge`, `merge_state` and `checks`. Push nothing and merge nothing. |
-| `merged`, `closed` | Report it. The flow is finished. |
-| `timeout` | Report that it still waits. The user asks for the watch again. |
-
-An entry of `checks.failed` or `comments` marked `"quiet": true` isn't work.
-The user set that check aside, or listed that account as one whose comments
-carry no feedback. Don't investigate, fix or rerun a quiet check, and name it
-in the report as failed and set aside.
-
-Don't watch again while something waits on the user, a PAUSE or an
-escalation. Their answer comes first.
-
-A draft is watched like any other pull request. When the watch ends with
-`approved` on a draft, say that it merges only once the user marks it ready,
-and don't mark it ready.
-
-An event that comes back with the same `head_oid`, after a pass that changed
-nothing, isn't worked on twice. Report it. When the user says to leave alone
-one check that nothing requires (`required` is `false`), watch again with
-`--quiet-check "NAME"`, not `--ignore checks-failed`, which would also hide a
-required check's failure. When they say to leave one account's conversation
-comments, use `--quiet-login "LOGIN"`. Say that
-`git config --add agent-pr.quietCheck "NAME"` or
-`git config --add agent-pr.quietLogin "LOGIN"` makes it lasting, and don't run
-it: the user's config is theirs to change. When the user wants a whole event
-left out, watch with `--ignore EVENT`.
+A draft is watched like any other pull request.
 
 ## Gotchas
 
@@ -300,8 +271,6 @@ left out, watch with `--ignore EVENT`.
   has reviewed. It is no proof that nobody approved: it can be empty or
   `REVIEW_REQUIRED` on a pull request that people approved, and a review
   bot's request for changes hides their approvals.
-- Each comment ends the watch as soon as it is posted. To leave several at
-  once, a reviewer starts a review and submits them together.
 - A stacked pull request costs a round trip. When the one below it merges,
   GitHub stops counting approvals on it until the branch is pushed again,
   which `dtk-dev-tools:address-pr-feedback` does. Branch from the

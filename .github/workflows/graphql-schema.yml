@@ -1,0 +1,41 @@
+name: GraphQL schema
+
+# Checks the scripts' GraphQL queries against the schema GitHub publishes, because GitHub
+# can drop a field they ask for while nothing in this repository changes. It announces a
+# removal at least three months ahead, so a monthly run sees the field deprecated first.
+
+on:
+  schedule:
+    - cron: "23 7 2 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    name: Check the GraphQL queries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install dev tools
+        run: bun install --frozen-lockfile
+
+      - name: Check the queries against GitHub's schema
+        run: bun run check:graphql
+
+      # GitHub reports a failed scheduled run only to the account that last changed the
+      # schedule. Here that is the bot, whose notifications nobody reads.
+      - name: Open an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "The GraphQL schema check failed" \
+            --body "[The run's log]($RUN_URL) says which field of which query GitHub's schema deprecates or lacks, or why the check couldn't run. \`bun run check:graphql\` repeats it."

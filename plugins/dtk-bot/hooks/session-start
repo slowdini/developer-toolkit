@@ -45,7 +45,11 @@ silent_exit() {
 }
 
 input=$(cat 2>/dev/null)
-plugin_root=${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}
+if [ "$harness" = codex ]; then
+  plugin_root=${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-}}
+else
+  plugin_root=${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}
+fi
 
 # The session's directory comes in the hook input; the hook itself may run elsewhere.
 flat_input=$(printf '%s' "$input" | tr '\n' ' ')

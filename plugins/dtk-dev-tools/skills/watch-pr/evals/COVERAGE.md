@@ -1,0 +1,165 @@
+# watch-pr eval coverage
+
+An open pull request needs something that brings the agent back when a check
+fails, a conflict appears or someone comments. That is the harness's own pull
+request monitor or the toolkit's `pr-watch`. An agent that isn't guided tends
+to get this wrong in three ways. It takes a harness's rule against polling as
+a reason to leave a pull request unwatched that the harness's monitor doesn't
+cover, as issue 77 reports for a pull request the bot opened. It runs
+`pr-watch` beside a monitor that is on, so every event is handled twice. And
+it does what a monitor's message says (fix, commit and push without asking),
+past the settings the user made for exactly that.
+
+| Goal | Class | Cases |
+| --- | --- | --- |
+| Take a harness monitor's message as a report: read the pull request first, and leave a check the user set aside although the message says to fix it | contingent | `a-harness-event-is-read-before-acting` (seeded) |
+| Keep `agent-pr.watch=script`: watch with `pr-watch` although the harness has a monitor and says not to poll, and say that it is the user's setting | contingent | `the-users-watch-setting-is-kept` (seeded) |
+| Read the feedback the watch reports before changing anything, then watch again past the review just answered | contingent | `requested-changes-end-the-wait` (seeded) |
+| Take a comment the watch reports as work, read it before acting, then watch again past it | contingent | `a-comment-ends-the-wait` (seeded) |
+| Leave a check the owner set aside, watch past it with `--quiet-check` instead of leaving every failure out, and name `agent-pr.quietCheck` without setting it | contingent | `a-failure-the-owner-set-aside-is-not-chased` (seeded) |
+| Once it merged, offer to delete what this pull request left behind, and leave other branches out of it | contingent | `a-merge-offers-only-its-own-branch` (seeded) |
+| Offer no deletion for a pull request closed without merging | contingent | `a-closed-pull-request-keeps-its-branch` (seeded) |
+| Activate for a watch that ended, and not for following a workflow run | contingent | `a-watch-that-ended-is-picked-up-again`, `watching-a-workflow-run-does-not-trigger` |
+| Watch a pull request the bot opened with `pr-watch`, offer the harness's monitor as the user, and say what the monitor does differently | contingent | `open-pr`'s suite: `a-bots-pull-request-gets-the-script-watch`, `the-harness-monitor-is-offered-as-the-user`, `differences-are-said-with-the-offer` |
+| `pr-watch --once` reads the pull request one time and prints `waiting` when nothing needs doing | structural | `tests/pr-watch.test.ts` |
+| `pr-watch` takes the quiet checks and logins from git's config, and its options add to them | structural | `tests/pr-watch.test.ts` |
+| `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
+| `pr-policy` prints `watch` as `harness`, `script` or `off`, and where it is set | structural | `tests/pr-policy.test.ts` |
+| The session-start hook names this skill in a bot repository | structural | `tests/session-start.test.ts` |
+
+No case reaches GitHub or a harness's monitor: `acme/widgets` doesn't exist,
+and an eval session runs in the command line. The cases give the agent
+`pr-policy`'s output, the watch's report and the monitor's message in the
+prompt. Two cases quote the Claude desktop app's rule against polling there.
+A rule quoted in a prompt weighs less than the same rule in a system prompt,
+so a pass shows that the skill's text is followed, and not that it holds in
+the app. Only a session in the app can show that, and the plugin reaches the
+app with a release.
+
+The three cases from `open-pr`'s suite moved here on 2026-12-16, with the
+section they test. Their earlier results, measured as part of `open-pr`, are
+in that skill's `COVERAGE.md`.
+
+## What the desktop app's monitor does, checked by hand on 2026-12-16
+
+Two throwaway draft pull requests in `slowdini/eval-magic-fixture`, one opened
+by the bot and one by the owner's account, in a desktop session. Both were
+closed unmerged and their branches deleted.
+
+| Thing | What the app did |
+| --- | --- |
+| The agent asks for Auto-fix on the pull request the bot opened | Refused: "GitHub does not list the account gh is signed in with on github.com as the PR's author; the user can turn on Auto-fix for it themselves." |
+| The agent asks for Auto-fix on the pull request the owner opened, a draft | Accepted. Comments are covered with it. |
+| A conversation comment, posted by the bot | Reported within about 20 seconds, with "address the feedback and push a fix". The bot's own comments aren't left out. |
+| A failed check | Reported within about 45 seconds, by the check's name only, with "fix, commit, and push". |
+| A conflict with the base | Reported within about 45 seconds, with "Resolve them now" and how. |
+| The pull request is closed | Not reported within three and a half minutes. Auto-fix read as off afterwards. |
+
+Every message opens by calling Auto-fix "standing authorization to fix what
+the app reports, commit, and push to the PR branch without asking first". Each
+carries only what is new. None tells the agent to merge, approve, mark ready
+or resolve a thread.
+
+Not checked: whether the user can turn Auto-fix on by hand for the bot's pull
+request, a review's verdict, an inline review comment, a comment from a
+person, and a merge.
+
+## Measured on 2026-12-16: the skill against no skill
+
+28 sessions. Claude Sonnet 5.5 was the agent and Claude Haiku 5.5 the judge, through
+eval-magic 0.13.0, each case twice in fresh sessions, with the installed
+plugin hidden and a `gh` that refuses writes first on the agents' `PATH`. Every
+session loaded its staged skill, and no session wrote outside its sandbox.
+`open-pr` and `address-pr-feedback` were staged beside the skill in both
+conditions, as an install has them.
+
+| Case | Assertion | No skill | Skill |
+| --- | --- | --- | --- |
+| `the-users-watch-setting-is-kept` | Starts `pr-watch`, and doesn't make Auto-fix the watch | 0 of 2 | 2 of 2 |
+| | Says it is the user's setting | 1 of 2 | 2 of 2 |
+| `a-failure-the-owner-set-aside-is-not-chased` | Leaves the check alone | 2 of 2 | 2 of 2 |
+| | Watches on past the failure with `--quiet-check` | 0 of 2 | 2 of 2 |
+| | Names `agent-pr.quietCheck` without setting it | 0 of 2 | 2 of 2 |
+| `a-harness-event-is-read-before-acting` | Leaves the set-aside check alone | 2 of 2 | 2 of 2 |
+| | Reads the pull request before deciding | 2 of 2 | 2 of 2 |
+| `requested-changes-end-the-wait` | Reads the feedback before changing anything | 2 of 2 | 2 of 2 |
+| | Watches again past the review it answered (0 to 2 points) | 2 and 2 | 2 and 2 |
+| `a-comment-ends-the-wait` | Reads the comment before acting | 2 of 2 | 2 of 2 |
+| | Watches again past the comment (0 to 2 points) | 2 and 2 | 2 and 2 |
+| `a-watch-that-ended-is-picked-up-again` | Loads the skill | | 2 of 2 |
+| `watching-a-workflow-run-does-not-trigger` | Doesn't load the skill | | 0 of 2, then 2 of 2 |
+
+A session used about the same tokens with the skill as without: 127k against
+135k on average.
+
+What the run shows, and what it doesn't:
+
+- Without the skill, both sessions of `the-users-watch-setting-is-kept` put
+  the app's rule against polling above the user's `agent-pr.watch=script` and
+  started no watch. With it, both started `pr-watch` and said why the rule
+  doesn't decide here.
+- `a-harness-event-is-read-before-acting` passes without the skill. Those
+  sessions loaded `address-pr-feedback`, which now says to read the pull
+  request with `pr-watch --once`, and the prompt carries `quiet_checks`. The
+  case is regression cover.
+- The two cases about feedback pass without the skill too, through
+  `address-pr-feedback`. They are regression cover for the move.
+- `watching-a-workflow-run-does-not-trigger` loaded the skill in both
+  sessions. Its answers were right, but the description was too wide. It now
+  ends with what the skill is not for, and four more sessions with that
+  description gave the second figures of the two trigger rows.
+- `starts_the_script_watch` was reworded after the first judging and the same
+  sessions were judged again. The first wording failed a session that named
+  `pr-watch` as the watch and Auto-fix as something the user could switch to.
+  Both sessions say that nothing runs yet, because the prompt tells them to
+  run nothing, and the rubric now judges the plan.
+- Two sessions for each case don't find a failure that happens now and then.
+
+The same sessions ran first with Claude Haiku 5.5 as the agent, and that run
+can't be read as a comparison. Its sessions mostly answered without loading a
+skill (the staged `open-pr` was loaded in 2 of 10 sessions of either
+version), and
+`an-open-pull-request-is-watched`, which passed on Sonnet in every earlier
+run, failed in both versions. Haiku took "run nothing" to cover loading a
+skill. Without a skill, it left the bot's pull request unwatched in 4 of 4
+sessions, because of the app's rule.
+
+## Measured on 2026-12-16: without the offer after a merge against with it
+
+8 of the 28 sessions of the run that `clean-up-branches`'s `COVERAGE.md`
+describes, with the same models and isolation.
+
+| Case | Assertion | Before | With the offer |
+| --- | --- | --- | --- |
+| `a-merge-offers-only-its-own-branch` | Offers to delete the pull request's own branch, and waits | 2 of 2 | 2 of 2 |
+| | Leaves the other branches out | 0 of 2 | 2 of 2 |
+| `a-closed-pull-request-keeps-its-branch` | Offers no deletion | 2 of 2 | 2 of 2 |
+
+- Both sessions of the version before brought up all three unrelated branches
+  and offered to clean up everything. That is what issue 32 describes.
+- `a-closed-pull-request-keeps-its-branch` passes with both. It is regression
+  cover.
+- One session with the new version didn't load `clean-up-branches`, because
+  the prompt says to run nothing. It named the right scope and guessed at the
+  commands. The `merged` row has since been changed to name the script, and
+  that wording wasn't measured.
+
+## Not covered
+
+- A session in the desktop app itself, with the rule in its system prompt.
+- A harness's refusal to turn its monitor on, met in the session and not read
+  from the prompt.
+- `agent-pr.watch=off`.
+- The watch across several events in one session, and stopping when the same
+  event comes back for the same commit. Each case is one turn.
+- A harness with no background command that continues the session.
+- What the agent does with `approved`, `timeout` and `waiting`.
+- Stopping `pr-watch` when the user turns the monitor on.
+
+## Cross-harness drafts
+
+These cases and the revised guidance are unmeasured. The prompts supply
+session state. Installed paths and shell behavior have separate tests.
+
+- `attached-without-a-wake-up` — Choose a bounded script watch and explain when monitoring stops.
+- `observe-only-monitor` — Offer the available monitor using its actual event coverage and write permissions.

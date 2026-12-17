@@ -16,7 +16,7 @@ change applied again to the base's code. Taking one side whole is how a sync
 silently reverts someone's work.
 
 Know what the branch is for before resolving anything. The pull request's
-title and description and `git log "origin/$BASE..HEAD" --oneline` say it.
+title and description and `git log "origin/BASE..HEAD" --oneline` say it.
 
 During a merge, `--ours` is the pull request's branch and `--theirs` is the
 base being merged in. Prefer editing the file to using either. The conflicted

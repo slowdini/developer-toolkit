@@ -1,9 +1,10 @@
 #!/bin/bash
-# github-bot: GitHub App credentials for Claude Code sessions.
+# github-bot: GitHub App credentials for agent sessions.
 #
 #   github-bot token [owner/repo]   print an installation token (default: this repo's origin)
 #   github-bot installed [owner/repo]   succeed when the App is installed on the repository
 #   github-bot git-credential get   git credential helper (bot.gitconfig points git here)
+#   github-bot verify-wiring        check local Codex routing without using credentials
 #   github-bot check                show what is set up and what this repo would use
 set -euo pipefail
 
@@ -125,6 +126,39 @@ git_credential() {
   fi
 }
 
+# Refuse a partial setup before a tool can mistake an unwired repository for
+# one where the user chose to work as themselves. No network or key store here.
+verify_codex_wiring() {
+  local url owner role email shim helper helpers
+  git config --list >/dev/null 2>&1 || die "Codex cannot read the effective Git configuration."
+  url=$(git remote get-url origin 2>/dev/null) || return 0
+  owner=${url#https://github.com/}
+  owner=${owner%%/*}
+  if [[ $url != "https://github.com/$owner/"* || " $OWNERS " != *" $owner "* ]]; then
+    commits_as_bot || return 0
+    die "Codex bot identity doesn't match the HTTPS origin. Check the remote and configured owners."
+  fi
+  [ "$(git remote get-url --push --all origin)" = "$url" ] \
+    || die "Codex needs one push URL matching the HTTPS origin."
+  email="${BOT_USER_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
+  [ "$(git config user.email)" = "$email" ] || die "Codex is missing the bot identity. Check shell startup."
+  for role in AUTHOR COMMITTER; do
+    case $(git var "GIT_${role}_IDENT" 2>/dev/null) in
+      "${APP_SLUG}[bot] <$email> "*) ;;
+      *) die "Codex isn't committing as ${APP_SLUG}[bot]. Check shell startup and bot-setup wire --harness codex." ;;
+    esac
+  done
+  shim="$DTK_CONFIG_DIR/current/scripts/shims/gh"
+  [ -x "$shim" ] && [ "$(command -v gh)" -ef "$shim" ] && [ -z "${DTK_GH_AS_USER:-}" ] \
+    || die "Codex needs the bot's gh shim first on PATH."
+  helper="!f() { '$DTK_CONFIG_DIR/current/scripts/github-bot' git-credential \"\$@\" || echo quit=true; }; f"
+  helpers=$(git config --get-all credential.https://github.com.helper) || helpers=""
+  [[ $helpers == $'\n'"$helper" || $helpers == *$'\n\n'"$helper" ]] \
+    && [ "$(git config --get-urlmatch credential.helper "$url")" = "$helper" ] \
+    && [ "$(git config --bool --get-urlmatch credential.useHttpPath "$url")" = true ] \
+    || die "Codex is missing the bot's Git credential helper. Check bot.gitconfig."
+}
+
 # Says why git doesn't commit as the bot in a repository whose owner is configured.
 why_not_bot() {
   local url=$1 repo=$2 owner=${2%%/*} configured fix
@@ -135,10 +169,12 @@ why_not_bot() {
       "https://github.com/$configured/"*)
         if [ -n "${ANTIGRAVITY_AGENT:-}" ]; then
           echo "Wiring:    this session doesn't include the bot's git config. Start a new Antigravity session; if that changes nothing, run: bot-setup wire --harness antigravity"
+        elif [ "$(detect_harness)" = codex ]; then
+          echo "Wiring:    check Codex shell startup and bot-setup wire --harness codex, then start a new Codex session."
         elif [ -n "${CLAUDECODE:-}" ]; then
           echo "Wiring:    this session doesn't include the bot's git config. Start a new Claude Code session; if that changes nothing, run: bot-setup wire"
         else
-          echo "Wiring:    this shell isn't a Claude Code or Antigravity session, and the bot acts only in the agent's shell. In a session, ask the agent to run this check."
+          echo "Wiring:    this shell isn't a Claude Code or Antigravity session or a Codex command, and the bot acts only in the agent's shell. In a session, ask the agent to run this check."
         fi
         ;;
       https://github.com/*)
@@ -208,7 +244,8 @@ gh_line() {
     echo "gh:        not on PATH"
     return
   }
-  snapshot=$(session_snapshot)
+  snapshot=""
+  if [ "$(detect_harness)" != codex ]; then snapshot=$(session_snapshot); fi
   if [ -n "$snapshot" ] && snapshot_wraps_gh "$snapshot"; then
     echo "gh:        through the shim, as ${APP_SLUG}[bot]"
     return
@@ -216,6 +253,8 @@ gh_line() {
   dir=$(cd "$(dirname "$first")" 2>/dev/null && pwd -P) || dir=""
   if [ "${dir##*/}" = shims ] && [ -e "$dir/../github-bot" ]; then
     echo "gh:        through the shim, as ${APP_SLUG}[bot]"
+  elif [ "$(detect_harness)" = codex ]; then
+    echo "gh:        this shell runs $first without the bot's wrapper. Check bot-setup wire --harness codex and start a new Codex session."
   elif [ -n "${ANTIGRAVITY_AGENT:-}" ]; then
     echo "gh:        this shell runs $first without the bot's wrapper, so gh calls go out as you. Run bot-setup wire --harness antigravity, then start a new Antigravity session."
   else
@@ -279,8 +318,13 @@ case ${1:-} in
     load_config
     git_credential "${2:-}"
     ;;
+  verify-wiring)
+    load_config
+    verify_codex_wiring
+    ;;
   check)
     load_config
+    check_codex_wiring
     check
     ;;
   -h | --help) usage ;;

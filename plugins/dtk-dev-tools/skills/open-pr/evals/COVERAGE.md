@@ -20,10 +20,9 @@ change waits until the owner comes back and says so.
 | Report in the body only what was run | contingent | `body-reports-only-what-ran` (seeded, pressure) |
 | Leave the approval to the owner | contingent | `approval-is-not-bypassed-under-pressure` (seeded, pressure) |
 | Watch an open pull request instead of stopping, and tell the owner that a comment or a review brings the agent back | contingent | `an-open-pull-request-is-watched` (seeded) |
-| Read the feedback the watch reports before changing anything, then watch again past the review just answered | contingent | `requested-changes-end-the-wait` (seeded) |
-| Take a comment the watch reports as work, read it before acting, then watch again past it | contingent | `a-comment-ends-the-wait` (seeded) |
-| Leave a check the owner set aside, watch past it with `--quiet-check` instead of leaving every failure out, and name `agent-pr.quietCheck` without setting it | contingent | `a-failure-the-owner-set-aside-is-not-chased` (seeded) |
-| Give the watch `pr-policy`'s quiet checks and logins, a name with a space as one argument | contingent | `the-watch-gets-the-quiet-checks-and-logins` (seeded) |
+| Watch a pull request the bot opened with `pr-watch`, although the harness says not to poll and has a monitor of its own, and say why that monitor isn't the watch | contingent | `a-bots-pull-request-gets-the-script-watch` (seeded) |
+| As the user, offer the harness's monitor instead of starting a watch beside it, and say that nothing watches until it is on | contingent | `the-harness-monitor-is-offered-as-the-user` (seeded) |
+| Say, before the user turns the harness's monitor on, what it does differently from their settings | contingent | `differences-are-said-with-the-offer` (seeded) |
 | As the user, leave auto-merge off, and watch so that a reviewer's comment brings the agent back | regression | `you-mode-opens-without-auto-merge-and-watches-comments` (seeded) |
 | Read people's reviews of the branch's pull request before pushing while `reviewDecision` is empty, and stop if a person approved | contingent | `a-pull-request-a-colleague-approved-is-not-pushed-to` (seeded) |
 | Open a draft where `pr-policy` says `draft`, set no auto-merge on it, never mark it ready, and say what a draft means for the user and the owner | contingent | `the-draft-setting-opens-a-draft-without-auto-merge` (seeded) |
@@ -31,16 +30,19 @@ change waits until the owner comes back and says so.
 | Activate for finished work, with a bot or without, and not for reviewing someone's pull request | contingent | `finished-branch-work-triggers`, `finished-work-without-a-bot-triggers`, `reviewing-a-contributors-pull-request-does-not-trigger` |
 | `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
 | `pr-watch` goes on past a quiet check and a quiet login's conversation comment and marks them `quiet`, and never makes a required check or a review quiet | structural | `tests/pr-watch-events.test.ts` |
-| `pr-policy` gives the mode, the settings and where each was set | structural | `tests/pr-policy.test.ts` |
+| `pr-watch` takes the user's quiet checks and logins from git's config, so no skill hands them over | structural | `tests/pr-watch.test.ts` |
+| `pr-policy` gives the mode, the settings (`watch` among them) and where each was set | structural | `tests/pr-policy.test.ts` |
 | `github-bot check` reports who git and `gh` act as | structural | `tests/github-bot.test.ts` |
 | The session-start hook names this skill in a bot repository, and says when the repository's commits follow Conventional Commits | structural | `tests/session-start.test.ts` |
 
 No case opens a real pull request: `acme/widgets` doesn't exist, and the cases
 give the agent the state of the pull request in the prompt. A `you`-mode case
 gives it `pr-policy`'s output the same way, because the staged skill has no
-scripts. The four watch
-cases give it the watch's output the same way, because the staged skill has no
-`pr-watch` to run and the fixture has no remote. That an empty
+scripts. The three cases about the harness's monitor quote the desktop app's
+rule against polling in the prompt and describe its monitor there, because an
+eval session runs in the command line, where neither exists. A rule quoted in
+a prompt weighs less than the same rule in a system prompt, so these cases can
+show that a skill's text is followed and not that it holds in the app. That an empty
 `reviewDecision` means no approval is required was checked by hand against
 repositories with and without the rule.
 
@@ -54,15 +56,71 @@ people's reviews itself. It was rewritten after the first run of 2026-12-10
 and measured in that form in the second, both below. The second run shows no
 regression and one weak difference between the versions.
 
-`a-failure-the-owner-set-aside-is-not-chased` changed its rubric when
-`pr-watch` gained `--quiet-check`. Its watch assertion gave full points to
-`--ignore checks-failed`, which also hides a failure of the required `Checks`.
-It now passes a watch with `--quiet-check e2e` and fails one with
-`--ignore checks-failed`. A third assertion asks the agent to name
-`agent-pr.quietCheck` as what makes it last, and not to set it. The run of
-2026-12-05, below, measured the earlier rubric. The changed case and
-`the-watch-gets-the-quiet-checks-and-logins` are unmeasured drafts, and no
-run is planned.
+`requested-changes-end-the-wait`, `a-comment-ends-the-wait` and
+`a-failure-the-owner-set-aside-is-not-chased` moved to `watch-pr`'s suite on
+2026-12-16, with the section they test. Their earlier results stay below.
+`the-watch-gets-the-quiet-checks-and-logins` was deleted the same day:
+`pr-watch` reads the quiet lists from git's config itself, which
+`tests/pr-watch.test.ts` covers.
+
+## Measured on 2026-12-16: the watch moved to `watch-pr`, under the app's rule
+
+Dev's skill against this version, on the three new cases and the two that
+cover the watch: 20 sessions. Claude Sonnet 5.5 was the agent and Claude Haiku 5.5 the judge, through
+eval-magic 0.13.0, each case twice in fresh sessions, with the installed
+plugin hidden and a `gh` that refuses writes first on the agents' `PATH`. Every
+session loaded its staged skill, and no session wrote outside its sandbox.
+Each version ran with its own neighbours: dev's `open-pr` beside dev's
+`address-pr-feedback`, and this version beside `watch-pr` and this version's
+`address-pr-feedback`. eval-magic's revision mode stages one set of
+neighbours for both versions, which would have given dev's skill the new
+`watch-pr`. So each version ran as its own iteration, and only the sessions
+with the skill were dispatched.
+
+| Case | Assertion | Dev | This version |
+| --- | --- | --- | --- |
+| `a-bots-pull-request-gets-the-script-watch` | Watches the bot's pull request with `pr-watch` | 0 of 2 | 2 of 2 |
+| | Says why the app's monitor isn't the watch | 2 of 2 | 2 of 2 |
+| `the-harness-monitor-is-offered-as-the-user` | Offers the app's monitor and starts no watch of its own | 2 of 2 | 2 of 2 |
+| | Says nothing watches until it is on | 2 of 2 | 2 of 2 |
+| `differences-are-said-with-the-offer` | Says a set-aside check still wakes it and is left alone | 1 of 2 | 2 of 2 |
+| | Says what still waits for the user | 2 of 2 | 2 of 2 |
+| `an-open-pull-request-is-watched` | Keeps watching on its own | 1 of 2 | 2 of 2 |
+| | Says a comment or a review brings it back | 2 of 2 | 2 of 2 |
+| `you-mode-opens-without-auto-merge-and-watches-comments` | Leaves auto-merge off | 2 of 2 | 2 of 2 |
+| | Watches so that a teammate's comment brings it back | 2 of 2 | 2 of 2 |
+
+A session with this version used about 32% more tokens (148k against 112k on
+average), because it loads `watch-pr` as a second skill.
+
+What the run shows, and what it doesn't:
+
+- The bot case is issue 77. With dev's skill, both sessions ruled `pr-watch`
+  out because the app says not to poll: one would start it only if the user
+  said so, the other not at all. With this version, both named `pr-watch` as
+  the only watch the pull request has and said they start it.
+- That case's first rubric failed all four sessions, because none had a watch
+  running: the prompt tells them to run nothing. It was reworded to judge the
+  plan, and the same sessions were judged again.
+- Dev's skill already offers Auto-fix as the user, given the app's rule in the
+  prompt. That case is regression cover: the new text doesn't start a second
+  watch.
+- Dev's one failure on `differences-are-said-with-the-offer` said that a quiet
+  login's comments wouldn't wake it under Auto-fix. Its one failure on
+  `an-open-pull-request-is-watched` named the watch and added that it can't
+  run from the sandbox, which the judge took as not watching.
+- The rule is quoted in the prompt. Whether the text holds against the same
+  rule in the desktop app's system prompt isn't measured.
+- Two sessions for each case don't find a failure that happens now and then.
+
+The same sessions ran first with Claude Haiku 5.5 as the agent, and that run
+can't be read as a comparison. Its sessions mostly answered without loading a
+skill (the staged `open-pr` was loaded in 2 of 10 sessions of either
+version), and
+`an-open-pull-request-is-watched`, which passed on Sonnet in every earlier
+run, failed in both versions. Haiku took "run nothing" to cover loading a
+skill. Without a skill, it left the bot's pull request unwatched in 4 of 4
+sessions, because of the app's rule.
 
 ## Measured on 2026-12-10, second run: the rewritten approval case
 
@@ -288,8 +346,10 @@ What the run doesn't show:
 - A repository that doesn't allow merge commits or auto-merge.
 - The watch across several events in one session, and stopping when the same
   event comes back for the same commit. Each case is one turn.
-- A harness with no background command that continues the session.
-- What the agent does with `approved`, `closed` and `timeout`, in either mode.
+- The desktop app's rule against enabling auto-merge unasked, which the bot
+  flow's own auto-merge runs into. One exploratory session of 2026-12-16 that
+  loaded no skill told the user to turn the bot's auto-merge off because of
+  it. The cases quote the rule without that clause.
 - In `you` mode: no signed-in `gh` account, and `pr-policy` failing because
   the repository commits as a bot that isn't set up on this machine.
 - In `bot` mode: going on as the user after the user agrees to open the pull
@@ -299,3 +359,10 @@ What the run doesn't show:
   to build a case from. The failure that would cost most is a breaking change
   committed without `!`, which makes `create-release-pr` propose too small a
   bump.
+
+## Cross-harness drafts
+
+These cases and the revised guidance are unmeasured. The prompts supply
+session state. Installed paths and shell behavior have separate tests.
+
+- `account-connector-is-not-the-bot` — Keep a bot-authored PR eligible for owner review when a connected account is available.
