@@ -91,3 +91,5 @@ A release reaches the people who already use the toolkit in one of four ways. De
 ## Before handing work back
 
 Run `bun run check`. It runs biome, the typecheck, shellcheck, actionlint, the tests, `claude plugin validate` on the marketplace and each plugin (plus `agy plugin validate --strict` on each plugin when `agy` is on `PATH`) and the eval suite validation.
+
+After a change to a GraphQL query in a script, also run `bun run check:graphql`. It checks the queries that `pr-watch` and `merge-check` send against the schema GitHub publishes, and fails on a field that GitHub doesn't have or has deprecated. It fetches the schema, so it stays out of `bun run check`. The `GraphQL schema` workflow runs it every month and opens an issue when it fails. A script that sends a query of its own gets a test in `tests/graphql-schema.check.ts`.
