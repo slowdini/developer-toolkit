@@ -22,3 +22,11 @@ stubbed GitHub instead.
 
 This suite has not been measured. The cases are drafts until a run compares
 the skill with no skill.
+
+## Cross-harness drafts
+
+These cases and the revised guidance are unmeasured. The prompts supply
+session state. Installed paths and shell behavior have separate tests.
+
+- `codex-opt-in-on-an-existing-machine` — Explain the Codex-only wiring and wait for approval before editing either startup file.
+- `codex-login-shell-missed-the-shim` — Treat personal gh routing as a failed verification even with working bot commits and a token.

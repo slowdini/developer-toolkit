@@ -1,10 +1,11 @@
-// The repository ships three plugins, for Claude Code and for Antigravity, from one
+// The repository ships three plugins, for three harnesses, from one
 // marketplace. Each plugin is installed from its own folder and gets nothing outside it.
 
 import { describe, expect, test } from 'bun:test'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { cpSync, existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { PLUGIN_NAMES, type PluginName, pluginDir, ROOT } from './helpers/plugins.ts'
+import { createSandbox } from './helpers/sandbox.ts'
 
 const ALLOWED_MANIFEST_FIELDS = new Set([
   'name',
@@ -20,12 +21,16 @@ const ALLOWED_MANIFEST_FIELDS = new Set([
 ])
 
 type Manifest = Record<string, unknown> & {
+  displayName?: string
   name?: string
   version?: string
   dependencies?: string[]
 }
 
-function manifest(plugin: PluginName, harness: '.claude-plugin' | '.antigravity-plugin'): Manifest {
+function manifest(
+  plugin: PluginName,
+  harness: '.claude-plugin' | '.antigravity-plugin' | '.codex-plugin',
+): Manifest {
   return JSON.parse(readFileSync(join(pluginDir(plugin), harness, 'plugin.json'), 'utf8'))
 }
 
@@ -53,7 +58,37 @@ describe.each(PLUGIN_NAMES)('%s', (plugin) => {
     expect(agy.repository).toBe(claude.repository)
   })
 
-  test('runs the session-start hook in both harnesses', () => {
+  test('exposes the same skills and prerequisites in Codex', () => {
+    const claude = manifest(plugin, '.claude-plugin')
+    const codex = manifest(plugin, '.codex-plugin')
+    expect(codex.name).toBe(plugin)
+    for (const key of ['version', 'description', 'repository', 'homepage', 'license']) {
+      expect(codex[key]).toBe(claude[key])
+    }
+    expect(codex.skills).toBe('./skills/')
+    expect(codex.dependencies).toBeUndefined()
+    const display = codex.interface as { displayName: string; longDescription: string }
+    expect(manifest(plugin, '.antigravity-plugin').displayName).toBe(display.displayName)
+    for (const dependency of claude.dependencies ?? [])
+      expect(display.longDescription).toContain(dependency)
+  })
+
+  test('runs one session-start hook in each harness', () => {
+    expect(manifest(plugin, '.codex-plugin').hooks).toBe('./hooks/codex.json')
+    const codex = JSON.parse(readFileSync(join(dir, 'hooks', 'codex.json'), 'utf8'))
+    expect(codex.hooks.SessionStart).toEqual([
+      {
+        matcher: 'startup|resume|clear|compact|fork',
+        hooks: [
+          {
+            type: 'command',
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: Codex hook command
+            command: '"${PLUGIN_ROOT}/hooks/session-start" --harness codex',
+          },
+        ],
+      },
+    ])
+
     expect(existsSync(join(dir, 'hooks', 'hooks.json'))).toBe(false)
     const hooks = JSON.parse(readFileSync(join(dir, 'hooks.json'), 'utf8'))
     expect(hooks[plugin]?.SessionStart).toEqual([
@@ -108,23 +143,55 @@ describe.each(PLUGIN_NAMES)('%s', (plugin) => {
     expect(missing).toEqual([])
   })
 
-  test('has every script its skills name', () => {
-    const missing: string[] = []
-    for (const skill of skillsOf(plugin)) {
-      const text = readFileSync(join(dir, 'skills', skill, 'SKILL.md'), 'utf8')
-      for (const [, script] of text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/([a-z-]+)/g)) {
-        if (!existsSync(join(dir, 'scripts', script ?? ''))) missing.push(`${skill}: ${script}`)
+  test('resolves skill and companion paths in an isolated install from another cwd', async () => {
+    const sandbox = createSandbox()
+    try {
+      const root = join(sandbox.root, 'installed plugins', plugin)
+      cpSync(dir, root, { recursive: true })
+      const scripts = new Set<string>()
+      for (const name of skillsOf(plugin)) {
+        const folder = join(root, 'skills', name)
+        const skill = join(folder, 'SKILL.md')
+        const body = readFileSync(skill, 'utf8')
+        expect(body).toContain('two levels above')
+        expect(body).toContain('<plugin>/scripts/')
+        for (const file of readdirSync(folder, { recursive: true, encoding: 'utf8' })) {
+          if (file.startsWith('evals/') || !file.endsWith('.md')) continue
+          const page = join(folder, file)
+          const text = readFileSync(page, 'utf8')
+          expect(text).not.toContain('CLAUDE_PLUGIN_ROOT')
+          for (const [, path] of text.matchAll(/<plugin>\/([\w./-]+)/g)) {
+            const target = resolve(folder, '../..', path ?? '')
+            expect(target.startsWith(`${root}/`)).toBe(true)
+            expect(existsSync(target)).toBe(true)
+            if (path?.match(/^scripts\/[\w-]+$/)) scripts.add(target)
+          }
+          for (const [, link] of text.matchAll(/\]\(([^)#]+)(?:#[^)]*)?\)/g)) {
+            if (!link || link.includes('://')) continue
+            const target = resolve(dirname(page), link)
+            expect(target.startsWith(`${root}/`)).toBe(true)
+            expect(existsSync(target)).toBe(true)
+          }
+        }
       }
+      expect(scripts.size).toBeGreaterThan(0)
+      for (const script of scripts) {
+        const result = await sandbox.run([script, '--help'])
+        expect(result.code).toBe(0)
+        expect(result.stderr).toBe('')
+      }
+    } finally {
+      sandbox.cleanup()
     }
-    expect(missing).toEqual([])
   })
 })
 
 describe('the plugins together', () => {
-  test('carry one version in all six manifests', () => {
+  test('carry one version in all nine manifests', () => {
     const versions = PLUGIN_NAMES.flatMap((plugin) => [
       manifest(plugin, '.claude-plugin').version,
       manifest(plugin, '.antigravity-plugin').version,
+      manifest(plugin, '.codex-plugin').version,
     ])
     expect(new Set(versions).size).toBe(1)
   })
@@ -172,6 +239,7 @@ describe('the plugins together', () => {
     const workflow = readFileSync(join(ROOT, '.github', 'workflows', 'release-pr.yml'), 'utf8')
     for (const plugin of PLUGIN_NAMES) {
       expect(workflow).toContain(`plugins/${plugin}/.claude-plugin/plugin.json`)
+      expect(workflow).toContain(`plugins/${plugin}/.codex-plugin/plugin.json`)
       expect(workflow).toContain(`plugins/${plugin}/.antigravity-plugin/plugin.json`)
     }
   })

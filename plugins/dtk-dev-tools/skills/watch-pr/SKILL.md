@@ -5,6 +5,10 @@ description: Use when an open pull request that the user or their bot opened has
 
 # Watch a pull request until it merges
 
+`<plugin>` is the absolute directory two levels above this skill's directory.
+Substitute it in paths below. Keep the target repository as your working directory.
+Where skills have no namespace, use the name after `:` in `plugin:skill`.
+
 An open pull request waits for things that come in their own time: a review, a
 comment, a failed check, a conflict with the base. Something has to bring the
 agent back when one comes. That is the harness's own pull request monitor,
@@ -37,7 +41,8 @@ answer before continuing.
 
 ## Checklist
 
-Copy these items into the task tracker before starting:
+Before starting, copy the checklist into the task tracker or, if unavailable,
+track it in the conversation.
 
 - [ ] Read the settings
 - [ ] Choose what watches the pull request, and start it or offer it
@@ -48,16 +53,20 @@ Copy these items into the task tracker before starting:
 
 ## 1. Settings
 
-Once per session (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to this plugin's root folder, two folders above this `SKILL.md`, for every command in this skill):
+Read the settings in this repository.
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-policy"
+"<plugin>/scripts/pr-policy"
 ```
 
 It prints JSON. This skill reads `mode`, `watch`, `quiet_checks`,
 `quiet_logins` and `set_in`. If it fails, report its message and stop.
 
 ## 2. Choose what watches
+
+A monitor must cover this pull request and resume the session on events.
+An attached pull request, a status display or a process you must check
+yourself gives no such guarantee. Use the capabilities of this session.
 
 Take the first row that holds.
 
@@ -80,9 +89,7 @@ in both cases, and say which of the two it is. If the harness still refuses
 the command, don't work around the refusal: say that nothing watches the pull
 request, and why.
 
-A harness monitor is one that the harness runs itself and that continues the
-session when something happens on the pull request. One that works for the
-pull requests of the signed-in user doesn't cover a pull request the bot
+A monitor limited to the signed-in user's pull requests can't cover one the bot
 opened: in `bot` mode, don't try to turn it on and don't offer it. `watch`
 `harness` means `pr-watch` wherever the harness's monitor doesn't cover the
 pull request, and that is such a place. If the user turns the monitor on for
@@ -91,22 +98,25 @@ it themselves, stop `pr-watch`.
 Start `pr-watch` like this:
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" NUMBER
+"<plugin>/scripts/pr-watch" NUMBER
 ```
 
 - Add `--after TIMESTAMP` when a report gave a `comments_through` (section 4).
-- It prints one JSON object when something happens, which can take days. Run
-  it as a background command, where the harness has one that continues the
-  session when the command exits. Where it has none, run it with a `--timeout`
-  the harness allows, and say when that ends that nothing watches any more.
+- It prints one JSON object when something happens. Run it in the background
+  only if completion resumes the session. Otherwise wait in the current turn
+  with `--timeout SECONDS` within the command limit. Read the result before
+  ending the turn. On timeout, interruption or failure say the watch ended.
+  Never promise a later response from a detached process.
 - It takes the user's `quiet_checks` and `quiet_logins` from git's config
   itself. Don't pass them.
 
 ## 3. Say what the harness's monitor does differently
 
-With the offer, say each line that applies, in a sentence the user can act on:
+Explain only the behavior established for the available monitor. Keep the
+user's policy on every wake-up. For Claude desktop's Auto-fix, cover these
+differences when they apply.
 
-- **What goes out without asking.** Such a monitor tells the agent to fix,
+- **What goes out without asking.** Auto-fix tells the agent to fix,
   commit and push whatever it reports, a change made for a comment included.
   The agent keeps to the user's settings instead. Name what will wait for
   them, from `auto_commit`, `auto_push` and `post_replies`, and the settings
@@ -131,7 +141,7 @@ merged.
   about it.
 
   ```sh
-  "${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --once NUMBER
+  "<plugin>/scripts/pr-watch" --once NUMBER
   ```
 
   Add `--after TIMESTAMP`, with the `comments_through` of the last report that

@@ -5,6 +5,10 @@ description: Use when a GitHub repository needs the settings that make an agent'
 
 # Set up a repository
 
+`<plugin>` is the absolute directory two levels above this skill's directory.
+Substitute it in paths below. Keep the target repository as your working directory.
+Where skills have no namespace, use the name after `:` in `plugin:skill`.
+
 An agent that opens pull requests is half of the flow. The repository supplies
 the other half: a required check, so that nothing merges with failing CI, and,
 where someone reviews, a rule that a pull request waits for their approval,
@@ -12,14 +16,11 @@ with auto-merge so that the approval is the only click.
 
 This skill compares a repository with that baseline and applies what the user
 picks. The baseline also covers security settings and, for a repository that
-wants it, releases through a `dev` to `main` pull request. Two programs in
-`${CLAUDE_PLUGIN_ROOT}/scripts/` do the work; run them by that full path
-(where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to this plugin's
-root folder, two folders above this `SKILL.md`, for every command and
-reference in this skill):
+wants it, releases through a `dev` to `main` pull request. Use these full paths even when
+a finding gives just the program name.
 
-- `repo-audit` reads the repository and prints findings.
-- `repo-apply` changes one piece of it.
+- `"<plugin>/scripts/repo-audit"` reads the repository and prints findings.
+- `"<plugin>/scripts/repo-apply"` changes one piece of it.
 
 Both run `gh` as the user, also in a session where `gh` otherwise acts as a
 bot, because only an admin may read or change these settings.
@@ -52,7 +53,8 @@ answer before continuing.
 
 ## Checklist
 
-Copy these items into the task tracker before starting:
+Before starting, copy the checklist into the task tracker or, if unavailable,
+track it in the conversation.
 
 - [ ] Find out who approves pull requests into the default branch
 - [ ] Audit the repository
@@ -84,8 +86,8 @@ it prints keep it.
 ## 2. Audit
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/repo-audit"              # the clone you are in
-"${CLAUDE_PLUGIN_ROOT}/scripts/repo-audit" OWNER/REPO   # any other repository
+"<plugin>/scripts/repo-audit"              # the clone you are in
+"<plugin>/scripts/repo-audit" OWNER/REPO   # any other repository
 ```
 
 It prints `findings`, each with a `layer`, an `id`, a `summary` and:
@@ -164,7 +166,7 @@ where each goes.
 
 ## 5. Put file changes in a pull request
 
-The templates are in `${CLAUDE_PLUGIN_ROOT}/baseline/`.
+The templates are in `<plugin>/baseline/`.
 
 | Finding | Template | Becomes | Adapt |
 |---|---|---|---|
@@ -175,8 +177,9 @@ The release flow's workflows and `RELEASE.md` are listed in
 [setting up the release flow](references/release-flow.md), with what to fill
 in.
 
-Branch from the default branch, commit the files and open a pull request
-against the default branch. Don't merge it.
+Use `dtk-dev-tools:open-pr` for the changes on a branch from the default
+branch. If unavailable, ask the user to install `dtk-dev-tools` before
+committing or pushing. Don't merge the pull request.
 
 ## 6. Hand over the manual fixes
 

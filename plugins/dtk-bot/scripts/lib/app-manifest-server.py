@@ -50,7 +50,7 @@ DONE = """<!doctype html>
 <title>Registered</title>
 <body style="font: 16px system-ui; max-width: 36em; margin: 4em auto">
 <h1>The App is registered</h1>
-<p>You can close this tab and go back to Claude Code.</p>
+<p>You can close this tab and return to your agent session.</p>
 </body>
 """
 

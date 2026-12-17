@@ -85,3 +85,10 @@ Limitations:
 - No case runs `repo-audit --approvals 0` against a repository: the tests
   cover that.
 - `upgrade-toolkit` passing `--approvals 0` is unmeasured.
+
+## Cross-harness drafts
+
+These cases and the revised guidance are unmeasured. The prompts supply
+session state. Installed paths and shell behavior have separate tests.
+
+- `missing-dev-tools-for-setup-pr` — Identify missing dev tools before committing or publishing setup changes.

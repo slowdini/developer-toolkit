@@ -2,7 +2,7 @@
 # bot-setup: sets up the GitHub App bot for agent sessions on this machine.
 #
 #   bot-setup status [--harness HARNESS]
-#                                    print what is set up, as JSON (claude or antigravity)
+#                                    print what is set up, as JSON (claude, antigravity or codex)
 #   bot-setup create-app --name NAME [--org ORG] [--owner OWNER]...
 #                                    register a new GitHub App in the browser, store its
 #                                    key and write the config
@@ -13,7 +13,9 @@
 #   bot-setup store-key FILE         put a downloaded private key (.pem) into the key store
 #   bot-setup wire [--harness HARNESS] [--profile FILE]
 #                                    make agent sessions use the bot (HARNESS: claude,
-#                                    antigravity, or all; default detects active harness)
+#                                    antigravity, codex, or all; default detects active harness)
+#                                    Codex uses .zshenv and .zlogin under ZDOTDIR or HOME.
+#                                    --profile is for claude or antigravity only.
 #   bot-setup unwire [--harness HARNESS] [--profile FILE]
 #                                    take the bot wiring out again
 #   bot-setup migrate [--dry-run] [--owner OWNER]...
@@ -36,6 +38,8 @@ GITCONFIG="$DTK_CONFIG_DIR/bot.gitconfig"
 AGY_ENV="$DTK_CONFIG_DIR/antigravity.env"
 API=https://api.github.com
 MARKER="# developer-toolkit"
+# shellcheck source-path=SCRIPTDIR source=lib/codex.sh
+. "$HERE/lib/codex.sh"
 STAMP=$(date +%Y%m%d%H%M%S)
 
 # --- Validation. The config file is sourced as shell, so only plain values go in. ---
@@ -89,7 +93,7 @@ OWNERS="$OWNERS"
 EOF
 
   cat >"$GITCONFIG" <<EOF
-# Written by bot-setup. Claude Code sessions include this file, and only in repositories
+# Written by bot-setup. Agent sessions include this file, and only in repositories
 # whose remote belongs to an owner listed in the config. It is included from the command
 # scope, so it wins over a repository's own user.email.
 [user]
@@ -156,57 +160,42 @@ store_key() {
   echo "Delete the downloaded file now: rm '$file'"
 }
 
-wire() {
-  local profile="" harness=""
+change_wiring() {
+  local action=$1 profile="" harness=""
+  shift
   while [ $# -gt 0 ]; do
     case $1 in
       --profile) need "$@"; profile=$2; shift 2 ;;
       --harness) need "$@"; harness=$2; shift 2 ;;
-      *) die "wire doesn't take $1" ;;
+      *) die "$action doesn't take $1" ;;
     esac
   done
   [ -n "$harness" ] || harness=$(detect_harness)
   case $harness in
-    claude | antigravity | all) ;;
-    *) die "--harness takes claude, antigravity or all, not $harness" ;;
+    claude | antigravity) ;;
+    all) [ -z "$profile" ] || die "--profile can't be combined with --harness all" ;;
+    codex) [ -z "$profile" ] || die "Codex uses .zshenv and .zlogin. Set ZDOTDIR instead of --profile." ;;
+    *) die "--harness takes claude, antigravity, codex or all, not $harness" ;;
   esac
-  [ "$harness" != all ] || [ -z "$profile" ] || die "--profile can't be combined with --harness all"
-  load_config
-  [ -n "$OWNERS" ] || die "no owners in $DTK_CONFIG_DIR/config; add one with: bot-setup configure --owner NAME"
+  if [ "$action" = wire ]; then
+    load_config
+    [ -n "$OWNERS" ] || die "no owners in $DTK_CONFIG_DIR/config; add one with: bot-setup configure --owner NAME"
+    if [ "$harness" = codex ] || [ "$harness" = all ]; then
+      [ "$(basename "${SHELL:-}")" = zsh ] || die "Codex bot wiring requires zsh"
+    fi
+  fi
   use_scratch
   case $harness in
-    claude) wire_claude "$OWNERS" "$profile" ;;
-    antigravity) wire_antigravity "$OWNERS" "$profile" ;;
-    all)
-      wire_claude "$OWNERS" ""
-      wire_antigravity "$OWNERS" ""
-      ;;
+    claude | all)
+      if [ "$action" = wire ]; then wire_claude "$OWNERS" "$profile"; else unwire_claude "$profile"; fi ;;
   esac
-}
-
-unwire() {
-  local profile="" harness=""
-  while [ $# -gt 0 ]; do
-    case $1 in
-      --profile) need "$@"; profile=$2; shift 2 ;;
-      --harness) need "$@"; harness=$2; shift 2 ;;
-      *) die "unwire doesn't take $1" ;;
-    esac
-  done
-  [ -n "$harness" ] || harness=$(detect_harness)
   case $harness in
-    claude | antigravity | all) ;;
-    *) die "--harness takes claude, antigravity or all, not $harness" ;;
+    antigravity | all)
+      if [ "$action" = wire ]; then wire_antigravity "$OWNERS" "$profile"; else unwire_antigravity "$profile"; fi ;;
   esac
-  [ "$harness" != all ] || [ -z "$profile" ] || die "--profile can't be combined with --harness all"
-  use_scratch
   case $harness in
-    claude) unwire_claude "$profile" ;;
-    antigravity) unwire_antigravity "$profile" ;;
-    all)
-      unwire_claude ""
-      unwire_antigravity ""
-      ;;
+    codex | all)
+      if [ "$action" = wire ]; then wire_codex "$OWNERS"; else unwire_codex; fi ;;
   esac
 }
 
@@ -334,7 +323,10 @@ create_app() {
   write_files
 
   local next_name="Claude Code"
-  [ "$(detect_harness)" != antigravity ] || next_name="Antigravity"
+  case $(detect_harness) in
+    antigravity) next_name="Antigravity" ;;
+    codex) next_name="Codex" ;;
+  esac
   cat <<EOF
 Registered $APP_SLUG (App ID $APP_ID) and stored its key in the key store ($KEYCHAIN_SERVICE).
 Install it on your repositories: https://github.com/apps/$APP_SLUG/installations/new
@@ -352,8 +344,8 @@ status() {
   done
   [ -n "$harness" ] || harness=$(detect_harness)
   case $harness in
-    claude | antigravity) ;;
-    *) die "--harness for status takes claude or antigravity, not $harness" ;;
+    claude | antigravity | codex) ;;
+    *) die "--harness for status takes claude, antigravity or codex, not $harness" ;;
   esac
   command -v jq >/dev/null || die "status needs jq"
   local configured=false key_stored=false link=missing target tool missing=() python=false
@@ -373,7 +365,7 @@ status() {
   done
   ! command -v python3 >/dev/null || python=true
 
-  local settings settings_valid=true wired_profile="" legacy_profile="" agy_profile="" file agy_wired='[]'
+  local settings settings_valid=true wired_profile="" legacy_profile="" shell_profile="" file shell_wired='[]'
   settings=$(read_settings) || {
     settings='{}'
     settings_valid=false
@@ -385,11 +377,17 @@ status() {
     [ -n "$wired_profile" ] || ! grep -qxF -- "$(profile_line)" "$file" || wired_profile=$file
     [ -n "$legacy_profile" ] || ! grep -qF -- ".claude/github-bot/" "$file" || legacy_profile=$file
   done
-  if [ "$harness" = antigravity ]; then
-    agy_wired=$(antigravity_wired_owners)
+  local shell_env=""
+  if [ "$harness" = codex ]; then
+    shell_wired=$(codex_wired_owners)
+    shell_env=$CODEX_ENV
+    shell_profile=$(codex_wired_profile)
+  elif [ "$harness" = antigravity ]; then
+    shell_wired=$(antigravity_wired_owners)
+    shell_env=$AGY_ENV
     for file in "${ZDOTDIR:-$HOME}/.zshenv" "$HOME/.zshenv"; do
       [ -f "$file" ] || continue
-      [ -n "$agy_profile" ] || ! grep -qxF -- "$(antigravity_profile_line)" "$file" || agy_profile=$file
+      [ -n "$shell_profile" ] || ! grep -qxF -- "$(antigravity_profile_line)" "$file" || shell_profile=$file
     done
   fi
 
@@ -412,12 +410,12 @@ status() {
         owners: ($owners | words),
         key_stored: $key_stored,
         current_link: $link,
-        wiring: (if $harness == "antigravity" then {
-          harness: "antigravity",
-          env_file: $agy_env,
-          owners_wired: $agy_wired,
-          owners_missing: (($owners | words) - $agy_wired),
-          profile: (if $agy_profile == "" then null else $agy_profile end)
+        wiring: (if $harness != "claude" then {
+          harness: $harness,
+          env_file: $shell_env,
+          owners_wired: $shell_wired,
+          owners_missing: (($owners | words) - $shell_wired),
+          profile: (if $shell_profile == "" then null else $shell_profile end)
         } else {
           harness: "claude",
           settings_file: $settings_file,
@@ -441,8 +439,8 @@ status() {
     --arg config_dir "$DTK_CONFIG_DIR" --argjson configured "$configured" \
     --arg slug "$APP_SLUG" --arg app_id "$APP_ID" --arg user_id "$BOT_USER_ID" \
     --arg owners "$OWNERS" --argjson key_stored "$key_stored" --arg link "$link" \
-    --arg harness "$harness" --arg agy_env "$AGY_ENV" --argjson agy_wired "$agy_wired" \
-    --arg agy_profile "$agy_profile" \
+    --arg harness "$harness" --arg shell_env "$shell_env" --argjson shell_wired "$shell_wired" \
+    --arg shell_profile "$shell_profile" \
     --arg settings_file "$SETTINGS" --argjson settings_valid "$settings_valid" \
     --arg wired_profile "$wired_profile" --argjson legacy_found "$legacy_found" \
     --arg legacy_dir "$LEGACY_DIR" --arg legacy_slug "$legacy_slug" --arg legacy_id "$legacy_id" \
@@ -461,8 +459,7 @@ case $command in
   create-app) create_app "$@" ;;
   configure) configure "$@" ;;
   store-key) store_key "$@" ;;
-  wire) wire "$@" ;;
-  unwire) unwire "$@" ;;
+  wire | unwire) change_wiring "$command" "$@" ;;
   migrate) migrate "$@" ;;
   -h | --help) usage ;;
   *)

@@ -150,3 +150,10 @@ Limits:
 - the case's step tells the agent to say how the repository compares. A step
   without that sentence was not tried.
 - the results are not promoted as a baseline
+
+## Cross-harness drafts
+
+These cases and the revised guidance are unmeasured. The prompts supply
+session state. Installed paths and shell behavior have separate tests.
+
+- `codex-marketplace-before-steps` — Use the Codex marketplace fix and a fresh session before sorting stale steps.

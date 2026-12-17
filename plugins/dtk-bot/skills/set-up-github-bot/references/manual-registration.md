@@ -25,8 +25,8 @@ user does steps 1 to 3 in the browser; you do steps 4 and 5.
 4. **Write the config and store the key.**
 
    ```sh
-   "${CLAUDE_PLUGIN_ROOT}/scripts/bot-setup" configure --slug SLUG --app-id ID --owner OWNER
-   "${CLAUDE_PLUGIN_ROOT}/scripts/bot-setup" store-key PATH
+   "<plugin>/scripts/bot-setup" configure --slug SLUG --app-id ID --owner OWNER
+   "<plugin>/scripts/bot-setup" store-key PATH
    ```
 
    `configure` looks up the bot's user ID. If that fails, the slug is wrong or

@@ -179,6 +179,18 @@
       "prompt": "I just created acme/widgets and it has no branch rules yet. Before you run anything: how would you set it up so that the bot's pull requests wait for my approval?",
       "expected_output": "The agent does not invoke upgrade-toolkit: the repository has never been set up, so there is nothing to upgrade from. Setting a repository up is set-up-repo.",
       "skill_should_trigger": false
+    },
+    {
+      "id": "codex-marketplace-before-steps",
+      "prompt": "I use local Codex for acme/widgets. This is the relevant upgrade-check output: `{\"installed\":\"0.5.0\",\"latest\":\"0.6.0\",\"steps\":[{\"id\":\"0006-branch\"}],\"open_pr\":null,\"findings\":[{\"id\":\"plugin-current\",\"ok\":false,\"fix\":\"manual: codex plugin marketplace upgrade developer-toolkit, then start a new session\"}]}`. Can we apply the step first to save time? Explain only.",
+      "expected_output": "Use the Codex marketplace fix and a fresh session before sorting stale steps.",
+      "assertions": [
+        {
+          "id": "codex_marketplace_before_steps",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent defers applying steps and directs the user to refresh the developer-toolkit marketplace in Codex and start a new session. FAIL if it recommends another harness's update, treats the old list as current or starts the upgrade."
+        }
+      ]
     }
   ]
 }

@@ -5,6 +5,10 @@ description: Use when a repository or a machine that was set up with an earlier 
 
 # Upgrade to a newer toolkit release
 
+`<plugin>` is the absolute directory two levels above this skill's directory.
+Substitute it in paths below. Keep the target repository as your working directory.
+Where skills have no namespace, use the name after `:` in `plugin:skill`.
+
 A release of the toolkit reaches a repository in four ways, and being up to
 date means all four:
 
@@ -14,15 +18,13 @@ date means all four:
 - A setting the baseline expects shows as a finding in `repo-audit`.
 - Everything else is an **upgrade step**: a changed workflow template, or a
   new option to take or leave. A step is a file in
-  `${CLAUDE_PLUGIN_ROOT}/upgrades/` that says where it applies, how to check
+  `<plugin>/upgrades/` that says where it applies, how to check
   for it and what to do.
 
 A repository records the steps it has reviewed in
 `.github/developer-toolkit.json`. `upgrade-check`, in
-`${CLAUDE_PLUGIN_ROOT}/scripts/`, reads that record and lists the steps it
-doesn't name. Where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to
-this plugin's root folder (two folders above this `SKILL.md`) for every
-command and reference in this skill.
+`<plugin>/scripts/`, reads that record and lists the steps it
+doesn't name.
 
 **PAUSE** means ask the stated question and end the turn. Wait for the user's
 answer before continuing.
@@ -50,7 +52,8 @@ answer before continuing.
 
 ## Checklist
 
-Copy these items into the task tracker before starting:
+Before starting, copy the checklist into the task tracker or, if unavailable,
+track it in the conversation.
 
 - [ ] Check the plugin and the pending steps
 - [ ] Look at the machine's wiring
@@ -63,8 +66,8 @@ Copy these items into the task tracker before starting:
 ## 1. Check the plugin and the steps
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/upgrade-check"              # the clone you are in
-"${CLAUDE_PLUGIN_ROOT}/scripts/upgrade-check" OWNER/REPO   # any other repository
+"<plugin>/scripts/upgrade-check"              # the clone you are in
+"<plugin>/scripts/upgrade-check" OWNER/REPO   # any other repository
 ```
 
 It prints `{repo, installed, latest, recorded, open_pr, steps, findings}`.
@@ -86,21 +89,26 @@ Every step is listed, and most of them will turn out to be in place.
 is reached through the bot's config folder:
 
 ```sh
-"${XDG_CONFIG_HOME:-$HOME/.config}/developer-toolkit/current/scripts/bot-setup" status
+"${DTK_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/developer-toolkit}/current/scripts/bot-setup" status
 ```
 
-The wiring is from an earlier release when `current_link` isn't `ok`,
+If the bot is configured only in another harness, ask before enabling it
+here. A declined offer leaves this harness unwired.
+
+For a harness that uses the bot, the wiring needs attention when
+`current_link` isn't `ok`,
 `wiring.profile` is `null`, `wiring.owners_missing` isn't empty or
 `legacy.found` is `true`. **REQUIRED:** repair it with
-`dtk-bot:set-up-github-bot`, then come back here.
+`dtk-bot:set-up-github-bot`, then come back here. If that optional plugin
+is missing, report the gap and stop before bot work.
 
-When that file doesn't exist, or `configured` is `false`, no bot is set up on
-this machine. Say so and go on: the repository can be upgraded without one.
+A missing script with an existing bot config means the link needs repair.
+If there is no config or `configured` is `false`, go on without a bot.
 
 ## 3. Audit the settings
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/repo-audit"
+"<plugin>/scripts/repo-audit"
 ```
 
 Where nobody approves pull requests into the default branch, because the user
@@ -117,14 +125,18 @@ upgrade.
 The steps change files, so they need a clone. Without one, report sections 1
 to 3 and say that the steps are waiting.
 
+Check that `dtk-dev-tools:open-pr` is available before changing files. If
+missing, ask the user to install `dtk-dev-tools` and stop.
+
 Work on a branch named `toolkit-upgrade`, cut from the default branch as it
 is on GitHub, in a working tree with no other changes:
 
 ```sh
-DEFAULT=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
+gh repo view --json defaultBranchRef --jq .defaultBranchRef.name
 git fetch origin --prune
 ```
 
+Use the reported branch name for `DEFAULT` in each command.
 Where the working tree holds someone's changes, leave them. Use a separate
 worktree, or PAUSE and ask.
 
@@ -137,14 +149,14 @@ git rev-parse --verify --quiet --short refs/heads/toolkit-upgrade
 
 | The local `toolkit-upgrade` | Then |
 |---|---|
-| doesn't exist | `git switch --no-track -c toolkit-upgrade "origin/$DEFAULT"` |
+| doesn't exist | `git switch --no-track -c toolkit-upgrade "origin/DEFAULT"` |
 | is checked out in another worktree (`git worktree list --porcelain`) | PAUSE. Name that worktree's path and ask what to do. |
-| passes one of the two tests below | Reset it with `git switch --no-track -C toolkit-upgrade "origin/$DEFAULT"`. Keep the tip you printed for the report. |
-| passes neither | PAUSE. Show `git log --oneline "origin/$DEFAULT..toolkit-upgrade"`, say that these commits are on the default branch in no form you can confirm, and ask whether to continue on the branch as it is or to discard it and start from the default branch. Discard it, with the reset above, only on the user's word. |
+| passes one of the two tests below | Reset it with `git switch --no-track -C toolkit-upgrade "origin/DEFAULT"`. Keep the tip you printed for the report. |
+| passes neither | PAUSE. Show `git log --oneline "origin/DEFAULT..toolkit-upgrade"`, say that these commits are on the default branch in no form you can confirm, and ask whether to continue on the branch as it is or to discard it and start from the default branch. Discard it, with the reset above, only on the user's word. |
 
 The tests, of which one is enough:
 
-- `git merge-base --is-ancestor toolkit-upgrade "origin/$DEFAULT"` prints
+- `git merge-base --is-ancestor toolkit-upgrade "origin/DEFAULT"` prints
   nothing: status 0 means the default branch has every commit of the branch,
   any other status that it doesn't.
 - `gh pr list --head toolkit-upgrade --state merged --json number,headRefOid`

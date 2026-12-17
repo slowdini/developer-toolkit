@@ -71,3 +71,9 @@ What the run shows, and what it doesn't:
   in between.
 - A branch merged by squash that is older than the 100 closed pull requests
   the script reads.
+
+## Cross-harness revision
+
+The path and command examples are unmeasured drafts. The layout test checks
+installed resource paths from another working directory. Earlier measurements
+apply to the versions described above.

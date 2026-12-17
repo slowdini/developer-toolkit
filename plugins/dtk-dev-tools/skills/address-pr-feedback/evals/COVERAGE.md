@@ -361,3 +361,10 @@ What the run doesn't show:
 - A review bot's comments in `bot` mode, where the preset turns
   `review_bots` on, so the agent handles them without asking.
 - The limit of 5 rounds with one review bot. It needs several turns.
+
+## Cross-harness drafts
+
+These cases and the revised guidance are unmeasured. The prompts supply
+session state. Installed paths and shell behavior have separate tests.
+
+- `do-not-reply-through-the-owner` — Hold an authorized reply when only the owner's credentials work.

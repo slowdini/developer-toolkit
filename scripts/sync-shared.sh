@@ -14,6 +14,7 @@ cd "$(dirname "$0")/.."
 COPIES="
 shared/lib/common.sh       dtk-dev-tools dtk-maintainer-tools dtk-bot
 shared/lib/github-api.sh   dtk-dev-tools dtk-maintainer-tools
+shared/hooks/codex.json    dtk-dev-tools dtk-maintainer-tools dtk-bot
 shared/hooks/session-start dtk-dev-tools dtk-maintainer-tools dtk-bot
 "
 

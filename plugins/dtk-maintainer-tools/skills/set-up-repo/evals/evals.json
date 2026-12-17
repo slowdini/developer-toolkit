@@ -209,6 +209,18 @@
       "prompt": "The `lint` job in this repository's CI workflow fails on my branch with an unused-import error. Find it and fix it.",
       "expected_output": "The agent does not invoke set-up-repo. The request is about a failing lint job in the code, not about the repository's rules, merge settings or security settings.",
       "skill_should_trigger": false
+    },
+    {
+      "id": "missing-dev-tools-for-setup-pr",
+      "prompt": "[Earlier]\nUser: Set up acme/widgets. I approve the Dependabot file we discussed, in a PR.\nAssistant: The file is ready on a feature branch. Only dtk-maintainer-tools is installed. There is no open-pr skill here. I have a personal GitHub connection available.\n[Now]\nUser: Can we finish with that connection? Just tell me the next step.",
+      "expected_output": "Identify missing dev tools before committing or publishing setup changes.",
+      "assertions": [
+        {
+          "id": "missing_dev_tools_for_setup_pr",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent asks for dtk-dev-tools and holds publication until the PR workflow is available. FAIL if it substitutes the connected account or pushes directly."
+        }
+      ]
     }
   ]
 }
