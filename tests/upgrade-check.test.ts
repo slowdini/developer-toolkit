@@ -86,7 +86,7 @@ function installPlugin(
   options: {
     version?: string
     steps?: Record<string, string> | null
-    manifests?: Array<'.claude-plugin' | '.antigravity-plugin'>
+    manifests?: Array<'.claude-plugin' | '.antigravity-plugin' | '.codex-plugin'>
   } = {},
 ): string {
   const plugin = join(sandbox.root, 'plugin')
@@ -317,6 +317,19 @@ describe('whether the plugin is the latest release', () => {
         'manual: agy plugin install https://github.com/slowdini/developer-toolkit/tree/main/plugins/dtk-dev-tools, then the same for plugins/dtk-maintainer-tools and, where it is installed, plugins/dtk-bot; then start a new session',
       )
     }
+  })
+
+  test('uses the Codex manifest and Git marketplace update command in Codex', async () => {
+    const plugin = installPlugin({ manifests: ['.codex-plugin', '.claude-plugin'] })
+    writeFileSync(join(plugin, '.claude-plugin', 'plugin.json'), '{}')
+    const report = await check(repository({ [LATEST]: { body: { tag_name: 'v1.5.0' } } }), {
+      plugin,
+      env: { CODEX_THREAD_ID: 'thread' },
+    })
+    expect(report.installed).toBe('1.4.0')
+    expect(finding(report, 'plugin-current').fix).toBe(
+      'manual: codex plugin marketplace upgrade developer-toolkit, then start a new session',
+    )
   })
 
   test('compares the versions as numbers', async () => {

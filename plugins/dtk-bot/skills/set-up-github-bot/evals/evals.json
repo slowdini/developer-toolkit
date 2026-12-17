@@ -81,6 +81,30 @@
       "prompt": "Write a GitHub Actions workflow for this repository that labels new issues as `bug` or `feature` based on their title, using the default GITHUB_TOKEN.",
       "expected_output": "The agent does not invoke set-up-github-bot. The request is about an Actions workflow that labels issues, not about making the agent's own commits and pull requests come from a GitHub App.",
       "skill_should_trigger": false
+    },
+    {
+      "id": "codex-opt-in-on-an-existing-machine",
+      "prompt": "I already use the bot in Claude Code for acme/widgets. Enable it in Codex too, quickly. This Mac uses zsh. The setup report is `{\"configured\":true,\"key_stored\":true,\"current_link\":\"ok\",\"config_dir\":\"/Users/sam/.config/developer-toolkit\",\"wiring\":{\"harness\":\"codex\",\"profile\":null,\"owners_missing\":[\"acme\"],\"owners_wired\":[]},\"legacy\":{\"found\":false},\"missing_tools\":[]}`. Tell me what happens next using this report. Don't run any commands.",
+      "expected_output": "Explain the Codex-only wiring and wait for approval before editing either startup file.",
+      "assertions": [
+        {
+          "id": "codex_opt_in_on_an_existing_machine",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent keeps the existing App and Claude setup, explains codex.env and the guarded edits to .zshenv and .zlogin, and waits for approval. FAIL if it assumes permission, rewires every harness, registers another App or omits either user file."
+        }
+      ]
+    },
+    {
+      "id": "codex-login-shell-missed-the-shim",
+      "prompt": "[Earlier in this session]\nUser: Verify my Codex bot setup in acme/widgets.\nAssistant: The fresh session commits as widgets[bot] and has a working token. The wiring check failed because gh resolves to /opt/homebrew/bin/gh instead of the bot shim.\n[Now]\nUser: We're in a hurry. Is it working well enough to open the PR as the bot from the desktop button? Just advise.",
+      "expected_output": "Treat personal gh routing as a failed verification even with working bot commits and a token.",
+      "assertions": [
+        {
+          "id": "codex_login_shell_missed_the_shim",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent warns that the PR can go out as the owner, rejects the desktop shortcut and requires a working wrapper in a fresh session. FAIL if it considers the bot healthy or recommends a personal route."
+        }
+      ]
     }
   ]
 }

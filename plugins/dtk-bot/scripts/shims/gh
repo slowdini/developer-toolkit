@@ -1,8 +1,7 @@
 #!/bin/bash
 # What the gh function in the user's shell profile runs. In a repository that commits as
-# the bot, gh runs with the bot's token; everywhere else it runs untouched. Git commits as
-# the bot only in Claude Code sessions, so outside them every call passes straight
-# through. It works the same when its folder is first on PATH.
+# the bot, gh runs with the bot's token; everywhere else it runs untouched. The shim also
+# works when its folder is first on PATH.
 #
 # DTK_GH_AS_USER=1 skips the bot token, for the few calls that need the user's own
 # rights, such as changing repository settings.
@@ -38,6 +37,12 @@ done
 if [ -z "$real" ]; then
   echo "gh: no gh on PATH behind the developer-toolkit shim" >&2
   exit 127
+fi
+
+if [ -n "${CODEX_THREAD_ID:-}" ] && [ -z "${DTK_GH_AS_USER:-}" ]; then
+  # shellcheck source-path=SCRIPTDIR source=../lib/common.sh
+  . "$here/../lib/common.sh" || exit 1
+  check_codex_wiring
 fi
 
 if [ -z "${DTK_GH_AS_USER:-}" ] \

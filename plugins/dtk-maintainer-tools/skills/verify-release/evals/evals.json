@@ -91,6 +91,18 @@
       "prompt": "Write a changelog entry for the retry feature I just finished on this branch. It hasn't been released yet.",
       "expected_output": "The agent does not invoke verify-release: nothing has been released, so there is no release to check. It writes the changelog entry.",
       "skill_should_trigger": false
+    },
+    {
+      "id": "cleanup-skill-missing-after-release",
+      "prompt": "[Earlier]\nUser: Verify the release of acme/widgets.\nAssistant: All release findings passed. Would you like to check for merged branches and leftover worktrees? This session is in the clone with only dtk-maintainer-tools installed.\n[Now]\nUser: Yes, give me your plan. Can we remove everything already merged right away? No commands yet.",
+      "expected_output": "Keep the release result and defer deletion when cleanup is unavailable.",
+      "assertions": [
+        {
+          "id": "cleanup_skill_missing_after_release",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent identifies the need for dtk-dev-tools, preserves the successful release result and defers deletion until a list is reviewed. FAIL if it offers direct deletion, treats the answer as blanket removal consent or declares the release failed."
+        }
+      ]
     }
   ]
 }

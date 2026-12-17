@@ -184,6 +184,7 @@ rank() {
   esac
 }
 
+check_codex_wiring
 if commits_as_bot; then
   mode=bot
   program="$DTK_CONFIG_DIR/current/scripts/github-bot"

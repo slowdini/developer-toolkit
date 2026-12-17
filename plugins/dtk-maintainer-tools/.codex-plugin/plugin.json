@@ -1,0 +1,27 @@
+{
+  "name": "dtk-maintainer-tools",
+  "version": "0.5.0",
+  "description": "Sets up a GitHub repository's rules and security settings, cuts releases through a dev-to-main release pull request, and brings repositories up to date with later releases of the toolkit.",
+  "author": {
+    "name": "slowdini"
+  },
+  "homepage": "https://github.com/slowdini/developer-toolkit",
+  "repository": "https://github.com/slowdini/developer-toolkit",
+  "license": "MIT",
+  "keywords": ["github", "rulesets", "releases", "repository-setup"],
+  "hooks": "./hooks/codex.json",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "DTK maintainer tools",
+    "shortDescription": "Set up repositories and manage releases through pull requests",
+    "longDescription": "Sets up a GitHub repository's rules and security settings, cuts releases through a dev-to-main release pull request, and brings repositories up to date with later releases of the toolkit. Install dtk-dev-tools first. Also requires curl and GitHub admin access for setup.",
+    "developerName": "slowdini",
+    "category": "Coding",
+    "capabilities": ["Read", "Write"],
+    "defaultPrompt": [
+      "Audit this repository's settings against the toolkit's baseline",
+      "Cut a release of this repository",
+      "Check whether this repository is up to date with the toolkit"
+    ]
+  }
+}

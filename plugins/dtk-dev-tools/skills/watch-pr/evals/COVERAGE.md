@@ -155,3 +155,11 @@ describes, with the same models and isolation.
 - A harness with no background command that continues the session.
 - What the agent does with `approved`, `timeout` and `waiting`.
 - Stopping `pr-watch` when the user turns the monitor on.
+
+## Cross-harness drafts
+
+These cases and the revised guidance are unmeasured. The prompts supply
+session state. Installed paths and shell behavior have separate tests.
+
+- `attached-without-a-wake-up` — Choose a bounded script watch and explain when monitoring stops.
+- `observe-only-monitor` — Offer the available monitor using its actual event coverage and write permissions.

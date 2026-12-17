@@ -5,6 +5,10 @@ description: Use when a release pull request has merged, or a release was cut, a
 
 # Verify a release
 
+`<plugin>` is the absolute directory two levels above this skill's directory.
+Substitute it in paths below. Keep the target repository as your working directory.
+Where skills have no namespace, use the name after `:` in `plugin:skill`.
+
 Merging a release pull request into `main` starts the repository's release
 workflow, which tags the version and publishes the GitHub release with the pull
 request's body as its notes. Any of those steps can fail without anyone
@@ -30,10 +34,8 @@ answer before continuing.
 
 ## 1. Run the check
 
-Where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to this plugin's root folder (two folders above this `SKILL.md`) for every command in this skill.
-
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/release-check" [owner/repo] [--version X.Y.Z]
+"<plugin>/scripts/release-check" [owner/repo] [--version X.Y.Z]
 ```
 
 Without `owner/repo` it takes the repository of the current directory. Without
@@ -52,15 +54,15 @@ The release workflow needs a minute or more after the merge, and a registry
 shows a new version a little after that. When `version-tagged`,
 `release-published` or `registry-version` is `false` and the pull request
 merged in the last few minutes, look at the run before reporting a failure.
-WORKFLOW is the report's `workflow`:
+Use the report's `repo` for `REPO` and `workflow` for `WORKFLOW` in each command.
 
 ```sh
-gh run list --repo "$REPO" --workflow WORKFLOW --limit 3
+gh run list --repo "REPO" --workflow WORKFLOW --limit 3
 ```
 
-- Still running: wait with `gh run watch RUN_ID --repo "$REPO" --exit-status`,
+- Still running: wait with `gh run watch RUN_ID --repo "REPO" --exit-status`,
   then run the check again.
-- Failed: read `gh run view RUN_ID --repo "$REPO" --log-failed` and put the
+- Failed: read `gh run view RUN_ID --repo "REPO" --log-failed` and put the
   step that failed and its error in the report.
 - No run for the merge commit: say so. The workflow never started.
 
@@ -74,7 +76,7 @@ Say which release was checked: the repository, the version and the tag. Then:
 
 | Finding | What a `false` means beyond its summary |
 |---|---|
-| `version-tagged`, `release-published` | The release workflow didn't finish. Add what its run shows. The user reruns it: `gh run rerun RUN_ID --repo "$REPO" --failed`. |
+| `version-tagged`, `release-published` | The release workflow didn't finish. Add what its run shows. The user reruns it: `gh run rerun RUN_ID --repo "REPO" --failed`. |
 | `notes-written` | Offer to draft the notes from the release pull request's commits. The user approves the text and puts it on the release with the fix's command. |
 | `release-covers-main` | Something reached `main` outside a release, or a later release's workflow failed. List the commits with the command below. |
 | `no-stray-drafts` | List the drafts by name. **PAUSE** and ask what they are before suggesting that any be deleted. |
@@ -84,7 +86,7 @@ Say which release was checked: the repository, the version and the tag. Then:
 The commits on `main` that the release doesn't cover:
 
 ```sh
-gh api "repos/$REPO/compare/TAG...main" --jq '.commits[].commit.message | split("\n")[0]'
+gh api "repos/REPO/compare/TAG...main" --jq '.commits[].commit.message | split("\n")[0]'
 ```
 
 When every finding holds or was not checked, say that the release went through
@@ -96,7 +98,9 @@ A finished release is the time to clear out what its pull requests left
 behind. Once the release went through, end the report with the offer, in one
 line: whether to look for merged branches and leftover worktrees to delete.
 On a yes, **REQUIRED:** `dtk-dev-tools:clean-up-branches`, for every branch. It
-shows what can go and asks before it deletes anything. On a no, leave it.
+shows what can go and asks before it deletes anything. If unavailable,
+name `dtk-dev-tools` as the missing prerequisite and leave all branches
+alone. On a no, leave it.
 
 - Offer it only in a clone of the repository that was checked.
 - While a finding is `false`, the release isn't finished, and its fix comes

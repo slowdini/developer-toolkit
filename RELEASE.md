@@ -4,7 +4,7 @@ Work merges into `dev`, the default branch. It reaches users when a release merg
 
 ## How it works
 
-- **The version lives in six manifests:** `.claude-plugin/plugin.json` and `.antigravity-plugin/plugin.json` in each of the three plugins under `plugins/`. The plugins are released together, so every release raises all six to one version, and a test fails while they differ. The **Release guard** check fails a pull request into `main` whose version isn't newer than the latest `v*` tag.
+- **The version lives in nine manifests.** Each plugin carries `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and `.antigravity-plugin/plugin.json`. The plugins are released together, so every release raises all nine to one version, and a test fails while they differ. The **Release guard** check fails a pull request into `main` whose version isn't newer than the latest `v*` tag.
 - **A merge into `main` is the release.** `.github/workflows/release.yml` tags the merge commit `vX.Y.Z` and publishes a GitHub release.
 - **The major version tag moves with each release.** Other repositories call the actions as `slowdini/developer-toolkit/actions/NAME@v0`, so a release reaches them at once.
 
@@ -18,7 +18,7 @@ A change to `plugins/dtk-maintainer-tools/baseline/` breaks nobody, since reposi
 
 ## Cutting a release
 
-In a Claude Code or Antigravity session with `dtk-maintainer-tools`, ask for a release: the `create-release-pr` skill does steps 1 and 2 and stops for you at each decision. By hand:
+In a Claude Code, Codex or Antigravity session with `dtk-maintainer-tools`, ask for a release: the `create-release-pr` skill does steps 1 and 2 and stops for you at each decision. By hand:
 
 1. Run the **Release PR** workflow with the new version, either from the Actions tab or from a shell:
 
@@ -43,7 +43,7 @@ Afterwards, `plugins/dtk-maintainer-tools/scripts/release-check` reports whether
 To ship a fix without releasing everything on `dev`:
 
 1. Branch `hotfix/<name>` from `main`.
-2. Make the fix and raise the version in all six manifests in the same branch.
+2. Make the fix and raise the version in all nine manifests in the same branch.
 3. Open a pull request into `main`. A repository admin reads it and merges it. No rule asks for an approval here, and a pull request can change the workflows its own checks run from, so this is the only review the fix gets. The release is tagged as usual.
 4. Bring the fix and the new version back into `dev`: branch from `main`, open a pull request from that branch into `dev`, and merge it with a merge commit, so the next release pull request doesn't conflict. The ruleset on `dev` wants an approval from someone other than whoever pushed the branch. Where an agent works as a GitHub App bot, have the bot push the branch and open the pull request, and approve it yourself. Where nobody else can approve it, merge it past the rules yourself: `gh pr merge <number> --merge --admin`.
 

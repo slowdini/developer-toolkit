@@ -57,7 +57,7 @@ stays on `main`, and step 5 brings it to the baseline for `main`.
 
 ### 3. The files
 
-Templates are in `${CLAUDE_PLUGIN_ROOT}/baseline/`. Branch from `dev` and open
+Templates are in `<plugin>/baseline/`. Branch from `dev` and open
 the pull request against `dev`.
 
 | Template | Becomes | When |

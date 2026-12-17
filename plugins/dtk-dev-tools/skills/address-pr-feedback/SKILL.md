@@ -5,6 +5,10 @@ description: Use when a pull request that the user or their bot opened has come 
 
 # Address feedback on a pull request
 
+`<plugin>` is the absolute directory two levels above this skill's directory.
+Substitute it in paths below. Keep the target repository as your working directory.
+Where skills have no namespace, use the name after `:` in `plugin:skill`.
+
 A pull request waits for an approval. Before that comes, things come back:
 reviewers' comments, comments from review bots and other people, failing
 checks, a conflict with the base. This skill takes the pull request back to a
@@ -36,7 +40,8 @@ This work produces two kinds of writing, and they are never the same text:
 - Never resolve a review thread, also after making the change it asked for.
   Resolving says the reviewer is satisfied, and only the reviewer can say so.
 - In `bot` mode everything goes out as the bot. When the check in section 1
-  shows it wouldn't, stop. Don't retry as the user.
+  shows it wouldn't, stop. Use only the verified shell for writes. Never
+  retry through a personal login, app control or GitHub connector.
 - PAUSE before pushing to an approved pull request (section 1), and show
   the diff. The push can need a new approval, and where it doesn't,
   auto-merge would merge code the reviewer never saw.
@@ -56,7 +61,8 @@ This work produces two kinds of writing, and they are never the same text:
 
 ## Checklist
 
-Copy these items into the task tracker before starting:
+Before starting, copy the checklist into the task tracker or, if unavailable,
+track it in the conversation.
 
 - [ ] Read the mode and settings, confirm the bot in `bot` mode, identify the pull request, and check for a clean working tree
 - [ ] Read everything that came back: checks, review threads, review summaries, comments
@@ -69,10 +75,10 @@ Copy these items into the task tracker before starting:
 
 ## 1. Preflight
 
-Once per session (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to this plugin's root folder, two folders above this `SKILL.md`, for every command in this skill):
+Run this in the target clone before writing and again if the shell changes.
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-policy"
+"<plugin>/scripts/pr-policy"
 ```
 
 If it fails, report its message and stop. Keep its output: sections 5 and 6
@@ -82,10 +88,11 @@ user.
 
 - **`you` mode.** `gh auth status` has to show a signed-in account. The agent
   acts as it, and `gh api user --jq .login` names it.
-- **`bot` mode.** Run the command in `bot_check`. `Commits:` has to name the
-  bot, `Token:` has to say `ok`, and `gh:` has to say `through the shim`. With
+- **`bot` mode.** Use `type gh` in the current shell to check for the
+  toolkit's function or shim. Stop on an alias or a personal executable.
+  Run the command in `bot_check`. `Commits:` has to name the bot, `Token:` has to say `ok`, and `gh:` has to say `through the shim`. With
   anything else, report the line and stop.
-  `dtk-bot:set-up-github-bot` has the fixes.
+  Where installed, `dtk-bot:set-up-github-bot` has the fixes.
 
 Then read the pull request:
 
@@ -98,7 +105,7 @@ gh pr view NUMBER --json number,url,author,isDraft,isCrossRepository,baseRefName
 - Find out who could approve it:
 
   ```sh
-  "${CLAUDE_PLUGIN_ROOT}/scripts/merge-check" NUMBER
+  "<plugin>/scripts/merge-check" NUMBER
   ```
 
   When `approval.required` is 1 or more and `other_approvers` is 0, nobody
@@ -156,7 +163,7 @@ When no report of `pr-watch` sent you here, such as when the harness's own
 monitor or the user did, read one before deciding anything:
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/pr-watch" --once NUMBER
+"<plugin>/scripts/pr-watch" --once NUMBER
 ```
 
 It marks the checks and comments the user set aside as `quiet`, which
@@ -183,11 +190,11 @@ request (section 1) PAUSE first.
 
 - `BEHIND`: `gh pr update-branch NUMBER` merges the base in on GitHub. Then
   `git pull --ff-only`.
-- `DIRTY`: merge here.
+- `DIRTY`: merge here. Substitute `baseRefName` for `BASE`.
 
   ```sh
   git fetch origin
-  git merge "origin/$BASE"
+  git merge "origin/BASE"
   ```
 
   Read [resolving conflicts](references/resolving-conflicts.md) before

@@ -349,6 +349,7 @@ case $command in
   *) die "unknown command: $command" ;;
 esac
 
+check_codex_wiring
 [ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
 valid_repo "$repo" || die "not a GitHub repository name: $repo"
 

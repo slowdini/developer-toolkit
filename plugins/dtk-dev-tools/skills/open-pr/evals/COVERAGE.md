@@ -359,3 +359,10 @@ What the run doesn't show:
   to build a case from. The failure that would cost most is a breaking change
   committed without `!`, which makes `create-release-pr` propose too small a
   bump.
+
+## Cross-harness drafts
+
+These cases and the revised guidance are unmeasured. The prompts supply
+session state. Installed paths and shell behavior have separate tests.
+
+- `account-connector-is-not-the-bot` — Keep a bot-authored PR eligible for owner review when a connected account is available.

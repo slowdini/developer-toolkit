@@ -44,3 +44,10 @@ a `gh` that refuses writes was first on the agents' `PATH`.
 Both sessions with the new version said that they leave the offer out while
 findings are open, where it would be enough to leave it out. Two sessions for
 each case don't find a failure that happens now and then.
+
+## Cross-harness drafts
+
+These cases and the revised guidance are unmeasured. The prompts supply
+session state. Installed paths and shell behavior have separate tests.
+
+- `cleanup-skill-missing-after-release` — Keep the release result and defer deletion when cleanup is unavailable.

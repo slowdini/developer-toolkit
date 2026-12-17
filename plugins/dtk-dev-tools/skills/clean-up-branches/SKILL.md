@@ -5,6 +5,10 @@ description: Use when merged branches, local branches whose remote branch is gon
 
 # Clean up branches
 
+`<plugin>` is the absolute directory two levels above this skill's directory.
+Substitute it in paths below. Keep the target repository as your working directory.
+Where skills have no namespace, use the name after `:` in `plugin:skill`.
+
 A merged pull request leaves its branch behind: on origin, in the clone, and
 sometimes in a worktree. `branch-cleanup` works out which of them hold nothing
 that isn't merged, and deletes exactly the ones it is told to. It looks at every
@@ -52,11 +56,11 @@ under way, and its branches are for whoever is doing it.
 
 ## 2. List
 
-Inside the clone (where `CLAUDE_PLUGIN_ROOT` isn't set in the shell, set it to this plugin's root folder, two folders above this `SKILL.md`, for every command in this skill), one of the two:
+Inside the clone, run the command for the chosen scope.
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/branch-cleanup" list
-"${CLAUDE_PLUGIN_ROOT}/scripts/branch-cleanup" list --pr NUMBER
+"<plugin>/scripts/branch-cleanup" list
+"<plugin>/scripts/branch-cleanup" list --pr NUMBER
 ```
 
 Either prints one JSON object. With `--pr`, it holds only what that pull
@@ -104,10 +108,10 @@ What a `why` under `kept` calls for:
 | `its branch NAME stays: …` | The worktree stays because its branch does. The branch's reason is the one to act on. |
 
 ```sh
-git log --oneline "origin/$DEFAULT..$NAME"
+git log --oneline "origin/DEFAULT..NAME"
 ```
 
-Use `origin/$NAME` for a branch on origin.
+Substitute the default branch and branch name. Use `origin/NAME` on origin.
 
 ### The worktree the session runs in
 
@@ -129,7 +133,7 @@ git -C CLONE worktree remove PATH && git -C CLONE branch -D NAME
 One command, with every name the user picked:
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/branch-cleanup" delete --remote NAME --local NAME --worktree PATH
+"<plugin>/scripts/branch-cleanup" delete --remote NAME --local NAME --worktree PATH
 ```
 
 - Repeat an option for each name.
