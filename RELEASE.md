@@ -8,6 +8,13 @@ Work merges into `dev`, the default branch. It reaches users when a release merg
 - **A merge into `main` is the release.** `.github/workflows/release.yml` tags the merge commit `vX.Y.Z` and publishes a GitHub release.
 - **The major version tag moves with each release.** Other repositories call the actions as `slowdini/developer-toolkit/actions/NAME@v0`, so a release reaches them at once.
 
+## Before a release
+
+List what has to be checked by hand before a release, one item per line. `create-release-pr` reads this list and asks about each item before it proposes a version. With no list, it asks nothing.
+
+- `bun run check:codex` passes, with the Codex CLI on `PATH`. CI doesn't run it.
+- `agy plugin validate --strict` passes on each plugin. `bun run check` runs it when `agy` is on `PATH`, and CI doesn't have `agy`.
+
 ## Choosing the version
 
 The actions in `actions/` are an interface that other repositories call. A change that removes or renames an input or an output, or changes what one means, needs a new major version, and with it a new major tag that callers move to when they choose.
