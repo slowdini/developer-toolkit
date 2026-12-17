@@ -8,8 +8,8 @@
     "covered_by": "none: as first locked at 0.2.0"
   },
   "actions/release-guard/action.yml": {
-    "sha256": "d15c58c8882b9b5344dc120cdcadb5395929d3c52a59183c0556aed8052ee6d6",
-    "covered_by": "none: as first locked at 0.2.0"
+    "sha256": "762ec1bb34ae3fd67c8c56c7d8332e0ad4403b67dc44675f683e68a9622b64bb",
+    "covered_by": "none: refuses pull requests from forks, with the same inputs, and arrives with the moving major tag"
   },
   "plugins/dtk-maintainer-tools/baseline/RELEASE.md": {
     "sha256": "82b20b1c2025d163c29e4f5a434cbb36b2399a96e8885662199a6df64e432951",

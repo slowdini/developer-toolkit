@@ -142,7 +142,7 @@ The logic is in three GitHub Actions in this repository, so a fix reaches every 
 
 | Action | What it does |
 |---|---|
-| [`release-guard`](actions/release-guard/action.yml) | Fails a pull request into `main` that doesn't come from `dev` or `hotfix/*`, or doesn't raise the version |
+| [`release-guard`](actions/release-guard/action.yml) | Fails a pull request into `main` that doesn't come from the repository's own `dev` or `hotfix/*` branches, or doesn't raise the version |
 | [`open-release-pr`](actions/open-release-pr/action.yml) | Raises the version and opens the release pull request |
 | [`publish-release`](actions/publish-release/action.yml) | Tags the version and publishes the release with the pull request's body as its notes |
 
