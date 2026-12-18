@@ -17,6 +17,8 @@
 #   conflict            it conflicts with its base branch
 #   behind              GitHub says it is behind its base, it lacks commits of that base, and
 #                       agent-pr.syncBehind doesn't hold it back
+#   base-failed         checks-failed holds, and a check on the commit its base branch is at
+#                       failed in a run that a push started
 #   checks-failed       a check that isn't quiet failed, and none that isn't quiet is still
 #                       running or a required one failed
 #   commented           someone other than its author commented, not only quietly, and the
@@ -65,12 +67,21 @@
 # from draft to ready, counts by its latest run alone. Runs of one workflow, started by
 # one kind of event, are runs of one check.
 #
+# `base` in every report lists the checks on the commit the base branch is at that failed
+# or are still running, each with the id of its workflow run, counting only the runs that
+# a push started. A run that a schedule or a pull request started there is left out.
+# `base-failed` takes the place of `checks-failed` while one of them has failed: the base
+# may fail the same way, and then the failure isn't the pull request's.
+#
 # --after TIMESTAMP takes the `comments_through` that an earlier run printed. A review
 # or a comment then counts only when it is newer than that. --ignore EVENT leaves out
-# changes-requested, conflict, behind, checks-failed or commented, and can be given more
-# than once. Leaving out changes-requested leaves out every review that asks for
-# changes, so none comes back as `commented`. Leaving out behind also leaves out the
-# comparison, so `behind_by` is null.
+# changes-requested, conflict, behind, base-failed, checks-failed or commented, and can
+# be given more than once. Leaving out changes-requested leaves out every review that
+# asks for changes, so none comes back as `commented`. Leaving out behind also leaves out
+# the comparison, so `behind_by` is null. Leaving out base-failed holds back
+# `checks-failed` too while a push check on the base has failed, and once none has,
+# `checks-failed` is reported as before. Leaving out checks-failed leaves out
+# `base-failed` too.
 #
 # --quiet-check NAME makes the check with that whole name quiet, and --quiet-login LOGIN
 # the conversation comments of that account, compared without case and with or without
@@ -111,7 +122,23 @@ QUERY='query($owner:String!,$name:String!,$number:Int!){
       number url state isDraft
       reviewDecision mergeable mergeStateStatus
       headRefOid
-      baseRef{ target{ oid } }
+      baseRef{
+        target{
+          oid
+          ... on Commit{
+            statusCheckRollup{
+              contexts(first:100){
+                nodes{
+                  ... on CheckRun{
+                    name status conclusion
+                    checkSuite{ workflowRun{ event databaseId } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
       author{ login }
       autoMergeRequest{ enabledAt }
       reviews(last:100){ nodes{ state submittedAt author{ login __typename } comments{ totalCount } } }
@@ -238,8 +265,8 @@ while [ $# -gt 0 ]; do
           ;;
         --ignore)
           case $2 in
-            changes-requested | conflict | behind | checks-failed | commented) ignore="$ignore $2" ;;
-            *) die "--ignore takes changes-requested, conflict, behind, checks-failed or commented. Got: $2" ;;
+            changes-requested | conflict | behind | base-failed | checks-failed | commented) ignore="$ignore $2" ;;
+            *) die "--ignore takes changes-requested, conflict, behind, base-failed, checks-failed or commented. Got: $2" ;;
           esac
           ;;
         --on)

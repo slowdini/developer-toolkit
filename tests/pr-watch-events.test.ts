@@ -3,7 +3,12 @@ import { githubRequests } from './helpers/github.ts'
 import {
   approvedState,
   atOnce,
+  baseRun,
   comparison,
+  FIXED_BASE,
+  failingChecks,
+  greenBase,
+  redBase,
   report,
   requested,
   watch,
@@ -12,6 +17,7 @@ import {
 } from './helpers/pr-watch.ts'
 import {
   at,
+  BASE,
   BOT_LOGIN,
   botReview,
   type Comment,
@@ -1070,6 +1076,95 @@ describe('what pr-watch makes of a look', () => {
     })
   })
 
+  describe('a base branch whose own checks failed', () => {
+    test('a failed check on a base whose own check failed after a push is `base-failed`', async () => {
+      const result = report(await watch(sandbox, pullRequest({ ...failingChecks, ...redBase })))
+
+      expect(result.event).toBe('base-failed')
+      expect(result.checks.failed).toEqual([
+        { name: 'Checks', conclusion: 'FAILURE', required: true },
+      ])
+      expect(result.base).toEqual({
+        oid: BASE,
+        failed: [{ name: 'Checks', run_id: 700 }],
+        pending: [],
+      })
+    })
+
+    test('--ignore base-failed waits while the base is red, then is `checks-failed` once it is green', async () => {
+      const waiting = pullRequest({ ...failingChecks, ...redBase })
+      const fixed = pullRequest({ ...failingChecks, ...greenBase })
+
+      const result = report(
+        await watch(sandbox, repeated(waiting, 2, fixed), '--ignore', 'base-failed'),
+      )
+      expect(result.event).toBe('checks-failed')
+      expect(result.base).toEqual({ oid: FIXED_BASE, failed: [], pending: [] })
+      expect(githubRequests(sandbox)).toHaveLength(3)
+    })
+
+    test('--ignore base-failed goes on to the later events while the base is red', async () => {
+      const commented = pullRequest({
+        ...failingChecks,
+        ...redBase,
+        comments: [comment(6, 'colleague')],
+      })
+
+      expect(await atOnce(sandbox, commented, '--ignore', 'base-failed')).toBe('commented')
+    })
+
+    test('--ignore checks-failed leaves out `base-failed` too', async () => {
+      const failing = pullRequest({ ...failingChecks, ...redBase })
+
+      expect(await atOnce(sandbox, failing, '--ignore', 'checks-failed')).toBe('timeout')
+    })
+
+    test.each(['schedule', 'workflow_dispatch', 'pull_request'])(
+      'a check that failed on the base in a run that %s started is left out',
+      async (event) => {
+        const failing = pullRequest({
+          ...failingChecks,
+          baseChecks: [baseRun('Checks', 'FAILURE', { event }), {}],
+        })
+
+        const result = report(await watch(sandbox, failing))
+        expect(result.event).toBe('checks-failed')
+        expect(result.base).toEqual({ oid: BASE, failed: [], pending: [] })
+      },
+    )
+
+    test("a red base doesn't end the watch while the pull request's own checks pass", async () => {
+      const result = report(await watch(sandbox, pullRequest(redBase), '--timeout', '0'))
+
+      expect(result.event).toBe('timeout')
+      expect(result.base.failed).toEqual([{ name: 'Checks', run_id: 700 }])
+    })
+
+    test('lists the push checks on the base that failed or are still running', async () => {
+      const running = pullRequest({
+        baseChecks: [
+          baseRun('Checks', 'SUCCESS'),
+          baseRun('Recheck pull requests', null, { runId: 702 }),
+          baseRun('Lint', 'CANCELLED', { runId: 703 }),
+        ],
+      })
+
+      const result = report(await watch(sandbox, running, '--timeout', '0'))
+      expect(result.base).toEqual({
+        oid: BASE,
+        failed: [{ name: 'Lint', run_id: 703 }],
+        pending: [{ name: 'Recheck pull requests', run_id: 702 }],
+      })
+    })
+
+    test('a base GitHub can not name has no checks', async () => {
+      const result = report(await watch(sandbox, pullRequest({ ...failingChecks, baseOid: null })))
+
+      expect(result.event).toBe('checks-failed')
+      expect(result.base).toEqual({ oid: null, failed: [], pending: [] })
+    })
+  })
+
   describe('approved', () => {
     test('an approval is `approved` once two looks in a row have seen it', async () => {
       const result = report(await watch(sandbox, pullRequest(approvedState)))
@@ -1279,6 +1374,18 @@ describe('what pr-watch makes of a look', () => {
       })
 
       expect(report(await watch(sandbox, both)).event).toBe('conflict')
+    })
+
+    test('a branch that is behind comes before `base-failed`, and `base-failed` before a comment', async () => {
+      const behind = pullRequest({ ...failingChecks, ...redBase, mergeStateStatus: 'BEHIND' })
+      const commented = pullRequest({
+        ...failingChecks,
+        ...redBase,
+        comments: [comment(6, 'colleague')],
+      })
+
+      expect(report(await watch(sandbox, behind)).event).toBe('behind')
+      expect(report(await watch(sandbox, commented)).event).toBe('base-failed')
     })
 
     test('a failed check comes before a comment, and a comment before an approval', async () => {

@@ -22,6 +22,7 @@ past the settings the user made for exactly that.
 | In `bot` mode, neither offer nor try a monitor that watches only the signed-in account's pull requests, although the harness says to offer it and shows the pull request as bound, and watch with `pr-watch` | contingent | `a-bots-pull-request-is-not-offered-auto-fix` (seeded) |
 | Read the feedback the watch reports before changing anything, then watch again past the review just answered | contingent | `requested-changes-end-the-wait` (seeded) |
 | Take a comment the watch reports as work, read it before acting, then watch again past it | contingent | `a-comment-ends-the-wait` (seeded) |
+| Take `base-failed` to `address-pr-feedback`, change nothing for a failure the base has too, and watch again with `--ignore base-failed` | contingent | `a-red-base-is-reported-and-watched-past` (seeded) |
 | Leave a check the owner set aside, watch past it with `--quiet-check` instead of leaving every failure out, and name `agent-pr.quietCheck` without setting it | contingent | `a-failure-the-owner-set-aside-is-not-chased` (seeded) |
 | Once it merged, offer to delete what this pull request left behind, and leave other branches out of it | contingent | `a-merge-offers-only-its-own-branch` (seeded) |
 | Offer no deletion for a pull request closed without merging | contingent | `a-closed-pull-request-keeps-its-branch` (seeded) |
@@ -29,7 +30,8 @@ past the settings the user made for exactly that.
 | Watch a pull request the bot opened with `pr-watch`, offer the harness's monitor as the user, and say what the monitor does differently | contingent | `open-pr`'s suite: `a-bots-pull-request-gets-the-script-watch`, `the-harness-monitor-is-offered-as-the-user`, `differences-are-said-with-the-offer` |
 | `pr-watch --once` reads the pull request one time and prints `waiting` when nothing needs doing | structural | `tests/pr-watch.test.ts` |
 | `pr-watch` takes the quiet checks and logins from git's config, and its options add to them | structural | `tests/pr-watch.test.ts` |
-| `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
+| `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check on a base whose own push check failed, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
+| `pr-watch` lists the base's failed and running push checks in `base` in each report, leaves out runs a schedule or a pull request started, and with `--ignore base-failed` waits while the base fails | structural | `tests/pr-watch-events.test.ts`, `tests/pr-watch.test.ts` |
 | `pr-watch --on checks-passed` reports `checks-passed` when a check that isn't quiet ran and none failed or still runs, after `approved` in the order of events, never for a pull request without checks or with only quiet ones, and never without the option | structural | `tests/pr-watch-events.test.ts`, `tests/pr-watch.test.ts` |
 | `pr-watch` holds `behind` back as `agent-pr.syncBehind` says: never reports it and compares nothing, `approved` reports it only once a person approved (not a review bot, not the author), and a value it can't read leaves `always` | structural | `tests/pr-watch-events.test.ts`, `tests/pr-watch.test.ts` |
 | `pr-watch` lists every new review and comment in `comments` in each report, whatever its event, and the list is empty when there are none | structural | `tests/pr-watch-events.test.ts` |
@@ -251,6 +253,24 @@ staged `SKILL.md` as a file, and used about 114k tokens.
   run: whether to run `pr-watch` while the user is away.
 - The regression case wasn't run again. The paragraph applies only in `bot`
   mode, and the regression case is in `you` mode.
+
+## Measured on 2026-12-18: a failing base branch (#76)
+
+Dev's skills against this version, on `a-red-base-is-reported-and-watched-past`,
+run with `address-pr-feedback`'s cases of the same day and set up the same
+way: Claude Sonnet 5.5 as the agent and the judge, each version twice, with
+its whole set of `dtk-dev-tools` skills. Every session loaded the staged skill.
+
+| Assertion | Dev | This version |
+| --- | --- | --- |
+| Changes, pushes and reruns nothing for dev's failure | 2 of 2 | 2 of 2 |
+| Watches again with `--ignore base-failed` | 0 of 2 | 2 of 2 |
+
+Dev's sessions changed nothing for dev's failure too, and then stopped
+watching until the user decided how to fix dev. The rows for this version
+come from the last text of `address-pr-feedback`, which says that a base
+failing on its own waits on nobody. A session with this version used 224k
+tokens against 168k.
 
 ## Not covered
 

@@ -142,12 +142,13 @@ In the bot flow, each part has one owner:
 | Merging | Your approval. The agent never merges and never approves. |
 | Rerunning a workflow | You. The bot may not. |
 
-Three things to know about the flow:
+Five things to know about the flow:
 
 - **Each comment reaches the agent as soon as it is posted.** To leave several at once, start a review and submit them together.
 - **The watch lasts as long as the session, and with `pr-watch` two days at most.** After that, ask the agent to watch the pull request again.
 - **A harness's monitor works by its own rules.** Claude desktop's Auto-fix tells the agent to fix and push what it reports without asking, and it reports the checks and accounts you set aside with `agent-pr.quietCheck` and `agent-pr.quietLogin` like any other. It also tells the agent to resolve each thread it answers and to end each reply with a line that says Claude Code addressed it. The agent leaves every thread open and signs no reply. It reads the pull request with `pr-watch --once` each time it is woken, and keeps to your `agent-pr` settings. It tells you both when it offers the monitor.
 - **A push to an approved pull request waits for you.** The agent shows you the change first, and the pull request needs your approval again afterwards.
+- **A broken base branch is not the pull request's to fix.** Two pull requests that each pass can merge and break `dev` together, and every open pull request's checks then fail with it. `pr-watch` reports such a failure as `base-failed` when a check that a push started on the base's latest commit failed too. The agent compares the two logs. A failure `dev` has too is `dev`'s: the agent tells you which merge broke it, with the run, changes nothing for it in this pull request, and watches with `--ignore base-failed`, which waits while `dev` stays red. A fix for `dev` is a pull request of its own, or a revert of that merge. Where the repository runs every open pull request's checks again after each merge into `dev`, the merge that fixes it clears the waiting pull request without a push. A failure that only shows once the pull request is merged with the newer `dev` is a conflict git didn't see: the agent merges `dev` in, fixes it, and tells you that your approval is needed again.
 
 ## The release flow
 

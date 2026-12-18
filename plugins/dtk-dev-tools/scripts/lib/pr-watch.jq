@@ -129,6 +129,22 @@ def mark(q): if q then {quiet: true} else {} end;
    else any($checks[]; .quiet | not) and ($running | not) and ($failing | not) end)
   as $checks_passed
 
+# --- The base branch ---
+# Its own checks, on the commit it is at, from the runs a push started: a scheduled run,
+# or the release pull request's run on that commit, says nothing about whether a merge
+# broke the branch. While one of them has failed, a failure of the pull request's checks
+# is `base-failed`: the base may fail the same way, and then the failure isn't the pull
+# request's. GitHub's summary of the base's checks already shows only the latest attempt
+# of a run that ran again.
+| [$pr.baseRef.target.statusCheckRollup.contexts.nodes[]?
+   | select(.checkSuite.workflowRun.event == "push")
+   | {name, run_id: .checkSuite.workflowRun.databaseId,
+      done: (.status == "COMPLETED"), conclusion: (.conclusion // "")}] as $base_checks
+| [$base_checks[] | select(.done and (.conclusion | passed | not)) | {name, run_id}]
+  as $base_failed
+| [$base_checks[] | select(.done | not) | {name, run_id}] as $base_pending
+| ($failing and (($running | not) or any($failed[]; .required))) as $checks_failed
+
 | (if $pr.state == "MERGED" then "merged"
    elif $pr.state == "CLOSED" then "closed"
    elif $requested and ($ignored | index("changes-requested") | not) then "changes-requested"
@@ -136,7 +152,9 @@ def mark(q): if q then {quiet: true} else {} end;
    elif $pr.mergeStateStatus == "BEHIND" and ($ignored | index("behind") | not)
      and $behind_by != 0 and $sync_behind != "never"
      and ($sync_behind != "approved" or $person_approved) then "behind"
-   elif $failing and (($running | not) or any($failed[]; .required))
+   elif $checks_failed and ($base_failed | length) > 0 and ($ignored | index("base-failed") | not)
+     and ($ignored | index("checks-failed") | not) then "base-failed"
+   elif $checks_failed and ($base_failed | length) == 0
      and ($ignored | index("checks-failed") | not) then "checks-failed"
    elif any($new_comments[]; .quiet | not)
      and ($ignored | index("commented") | not) then "commented"
@@ -157,5 +175,6 @@ def mark(q): if q then {quiet: true} else {} end;
     review: (if $event == "changes-requested"
       then {author: ($request | by), submitted_at: $request.submittedAt} else null end),
     comments: $new_comments,
-    checks: {failed: $failed, pending: $pending}
+    checks: {failed: $failed, pending: $pending},
+    base: {oid: ($pr.baseRef.target.oid // null), failed: $base_failed, pending: $base_pending}
   }
