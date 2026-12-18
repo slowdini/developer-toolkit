@@ -406,6 +406,15 @@ def listed: map("`\(.)`") | join(", ");
          elif $in.workflow_permissions.default_workflow_permissions != "read" then "Workflows get a read and write token by default."
          elif $in.workflow_permissions.can_approve_pull_request_reviews == true then "Workflows may create and approve pull requests, which would let one approve a pull request."
          else "Workflows get a read-only token by default and can't approve pull requests." end);
+        "repo-apply security"),
+      # Anyone who can push can move a tag. Only an immutable release's tag stays put.
+      finding("C"; "immutable-releases";
+        (if ($in.immutable | missing) then false else setting($in.immutable; $in.immutable.enabled == true) end);
+        (if ($in.immutable | missing) or $in.immutable.enabled == false then
+           "Releases aren't immutable, so anyone who can push, a bot included, can move a published release's tag to code nobody reviewed."
+         elif $in.immutable.error == 403 then "Not checked: whether releases are immutable is visible to admins only."
+         elif ($in.immutable | unread) then "Not checked: whether releases are immutable couldn't be read. Run the audit again."
+         else "Releases are immutable, so a published release's tag can't be moved." end);
         "repo-apply security")
     ]
   }

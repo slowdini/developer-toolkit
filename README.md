@@ -67,7 +67,7 @@ Each step is a skill. Ask for it in your own words. You can also use `/dtk-dev-t
 2. **Set up each repository**, with `dtk-maintainer-tools`. `set-up-repo` audits the repository and applies what you pick. Nothing changes before you have seen what would. It has three layers, and each can be taken alone:
    - the pull request flow: a required check and, where someone approves pull requests, one required approval and auto-merge
    - the release flow: `dev` as the default branch, the three workflows, rules for `main`, and an environment for the release token
-   - security: Dependabot, secret scanning, private vulnerability reporting
+   - security: Dependabot, secret scanning, private vulnerability reporting, immutable releases
 3. **Set up the bot, once per machine**, with `dtk-bot`. `set-up-github-bot` registers a GitHub App or adopts one you already have, stores its key, and wires agent sessions (`--harness claude|antigravity|codex|all`) so that git and `gh` act as the bot in your repositories.
 
 At the start of each session, each plugin tells the agent what holds in the repository it works in. `dtk-dev-tools` says to write Conventional Commits where the recent commits do. `dtk-maintainer-tools` says when upgrade steps are pending. `dtk-bot`, in a repository that commits as the bot, names the skills that handle pull requests there.

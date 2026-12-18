@@ -83,3 +83,4 @@ merge past the rules. The audit accepts both.
 | `secret-scanning`, `push-protection` | A pushed credential is caught, and stopped before it lands. |
 | `private-vulnerability-reporting`, `security-policy` | Someone who finds a hole has a private way to report it, and a file that says how. |
 | `workflow-token-read-only` | A workflow gets write access only where it asks for it. No workflow can create or approve a pull request with the default token: one that could approve would let a pull request approve itself. |
+| `immutable-releases` | A published release's tag can't be moved, and its name can't be used again once the release is deleted, so `@vX.Y.Z` never points at other code. Without it, anyone who can push, a bot included, can move the tag to code nobody reviewed. Files can't be added to a release once it is published, so a workflow that uploads them to a release after `publish-release` stops working. |

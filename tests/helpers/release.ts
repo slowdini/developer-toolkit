@@ -71,6 +71,10 @@ export interface GhState {
   openReleasePr?: string
   /** What GitHub lists as the pull requests of the released commit. */
   pulls?: PullRequest[]
+  /** The tags that have a published release. */
+  releases?: string[]
+  /** What GitHub's compare answers as the status of the released commit against a tag. */
+  compare?: 'ahead' | 'identical' | 'behind' | 'diverged'
 }
 
 function stateDir(sandbox: Sandbox): string {
@@ -90,6 +94,8 @@ export function stubReleaseGh(sandbox: Sandbox, state: GhState = {}): void {
   )
   writeFileSync(join(dir, 'pulls.json'), JSON.stringify(state.pulls ?? []))
   writeFileSync(join(dir, 'generated.json'), JSON.stringify({ body: 'Generated notes.' }))
+  writeFileSync(join(dir, 'releases'), (state.releases ?? []).map((tag) => `${tag}\n`).join(''))
+  writeFileSync(join(dir, 'compare.json'), JSON.stringify({ status: state.compare ?? 'ahead' }))
   sandbox.stub(
     'gh',
     `filter=.; file=""; args=("$@")
@@ -108,6 +114,17 @@ case "$1 $2" in
   'release create') cp "$file" '${dir}/release-notes.md' ;;
   'api '*/commits/*/pulls) answer '${dir}/pulls.json' ;;
   'api '*/releases/generate-notes) answer '${dir}/generated.json' ;;
+  'api '*/releases/tags/*)
+    tag=\${2##*/}
+    if grep -qxF "$tag" '${dir}/releases'; then
+      jq -n --arg tag "$tag" '{tag_name: $tag, draft: false}' | jq -r "$filter"
+    else
+      echo '{"message":"Not Found","status":"404"}'
+      echo 'gh: Not Found (HTTP 404)' >&2
+      exit 1
+    fi
+    ;;
+  'api '*/compare/*) answer '${dir}/compare.json' ;;
   *) echo "gh stub: unexpected: $*" >&2; exit 97 ;;
 esac`,
   )

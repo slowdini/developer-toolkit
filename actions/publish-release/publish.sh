@@ -1,6 +1,7 @@
 #!/bin/bash
 # publish-release: tags the version that reached the release branch and publishes its
-# GitHub release. It does nothing when that version is tagged already.
+# GitHub release. It does nothing when that version is released already, and fails when
+# its tag was made some other way.
 #
 # The notes are the body of the pull request this commit merged, or GitHub's generated
 # notes when nobody filled the body in.
@@ -16,6 +17,41 @@ output() {
   echo "$1=$2" >>"$GITHUB_OUTPUT"
 }
 
+# Fails the step unless tag $1, which origin has already, is this workflow's own: one
+# with a release, at this commit or one before it. Anyone who can push can create a
+# tag, and one made before the release merges would otherwise stand in for the release,
+# at whatever commit it was put on.
+check_tag() {
+  local tag=$1 refs commit status error
+  refs=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}") \
+    || fail "Couldn't read $tag from origin."
+  # An annotated tag is listed twice, and the line ending in ^{} names its commit.
+  commit=$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$tag^{}" '$2 == ref { print $1 }')
+  [ -n "$commit" ] \
+    || commit=$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$tag" '$2 == ref { print $1 }')
+  [[ $commit =~ ^[0-9a-f]{40}$ ]] || fail "Couldn't tell which commit $tag points at."
+
+  if [ "$commit" != "$GITHUB_SHA" ]; then
+    status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...$GITHUB_SHA" --jq .status) \
+      || fail "Couldn't compare $tag with this commit."
+    case $status in
+      ahead | identical) ;;
+      *)
+        fail "$tag points at $commit, which isn't this commit or one before it, so it may hold code that was never reviewed. The tag was made outside this workflow. Check it, delete it and any release it has, and run this job again, or release a higher version."
+        ;;
+    esac
+  fi
+
+  if ! error=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .tag_name 2>&1 >/dev/null); then
+    case $error in
+      *"(HTTP 404)"*)
+        fail "$tag is tagged, at $commit, but has no release. This workflow makes the tag only as it publishes the release, so the tag was made outside it. Check it, delete it, and run this job again."
+        ;;
+      *) fail "Couldn't read the release of $tag." ;;
+    esac
+  fi
+}
+
 [[ $GITHUB_SHA =~ ^[0-9a-f]{40}$ ]] || fail "GITHUB_SHA isn't a commit: $GITHUB_SHA"
 
 read_version
@@ -29,7 +65,8 @@ status=0
 git ls-remote --exit-code --tags --refs origin "refs/tags/$tag" >/dev/null || status=$?
 case $status in
   0)
-    echo "$tag is already tagged, so there's nothing to release."
+    check_tag "$tag"
+    echo "$tag is already released, so there's nothing to release."
     output is-new false
     exit 0
     ;;

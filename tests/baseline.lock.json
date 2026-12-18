@@ -4,8 +4,8 @@
     "covered_by": "upgrade:0002-version-commit-message"
   },
   "actions/publish-release/action.yml": {
-    "sha256": "ed55ec0dfa805d96e98ba2e31a2ae4948e6e1524a60ceef89eff921864cb01af",
-    "covered_by": "none: as first locked at 0.2.0"
+    "sha256": "4fc156569dd6631952e6e56b02bfc412d9dd110232235b68369eb3c28cae7e4d",
+    "covered_by": "none: only the description changed, and callers get the new check with the v0 tag"
   },
   "actions/release-guard/action.yml": {
     "sha256": "762ec1bb34ae3fd67c8c56c7d8332e0ad4403b67dc44675f683e68a9622b64bb",

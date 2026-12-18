@@ -362,8 +362,13 @@ describe('open-release-pr', () => {
 describe('publish-release', () => {
   const SHA = 'a'.repeat(40)
 
-  async function publish(repo: ReleaseRepo, state: GhState, env: Record<string, string> = {}) {
-    stubReleaseGh(sandbox, state)
+  /** Runs publish-release, with gh stubbed from `state`, or as the test stubbed it for null. */
+  async function publish(
+    repo: ReleaseRepo,
+    state: GhState | null,
+    env: Record<string, string> = {},
+  ) {
+    if (state) stubReleaseGh(sandbox, state)
     const output = join(sandbox.root, 'github-output')
     const result = await sandbox.run([PUBLISH], {
       cwd: repo.dir,
@@ -388,6 +393,14 @@ describe('publish-release', () => {
 
   function merged(body: string | null, sha = SHA): GhState {
     return { pulls: [{ number: 7, body, merge_commit_sha: sha }] }
+  }
+
+  /** The paths publish-release asked GitHub to compare, oldest first. */
+  function compareCalls(): string[] {
+    return sandbox
+      .calls('gh')
+      .map((call) => call[1] ?? '')
+      .filter((path) => path.includes('/compare/'))
   }
 
   test("publishes the release with the merged pull request's body as its notes", async () => {
@@ -440,14 +453,108 @@ describe('publish-release', () => {
     expect(publishedNotes(sandbox)).toBe('The release notes.\n')
   })
 
-  test('does nothing when the version is already tagged', async () => {
+  test('does nothing when the version is already released at an earlier commit', async () => {
     const repo = await releaseRepo(sandbox, { version: '1.2.0', tags: ['v1.2.0'] })
+    const tagged = await gitIn(sandbox, repo.dir, 'rev-parse', 'HEAD')
 
-    const { result, outputs } = await publish(repo, merged('Notes.'))
+    const { result, outputs } = await publish(repo, {
+      ...merged('Notes.'),
+      releases: ['v1.2.0'],
+      compare: 'ahead',
+    })
 
+    expect(result.stdout).not.toContain('::error::')
     expect(result.code).toBe(0)
     expect(ghCalls(sandbox, 'release create')).toEqual([])
+    expect(compareCalls()).toEqual([`repos/acme/widgets/compare/${tagged}...${SHA}`])
     expect(outputs).toEqual({ tag: 'v1.2.0', version: '1.2.0', 'is-new': 'false' })
+  })
+
+  test('does nothing when the version is already released at this commit', async () => {
+    const repo = await releaseRepo(sandbox, { version: '1.2.0', tags: ['v1.2.0'] })
+    const head = await gitIn(sandbox, repo.dir, 'rev-parse', 'HEAD')
+
+    const { result, outputs } = await publish(
+      repo,
+      { ...merged('Notes.', head), releases: ['v1.2.0'], compare: 'diverged' },
+      { GITHUB_SHA: head },
+    )
+
+    expect(result.code).toBe(0)
+    expect(compareCalls()).toEqual([])
+    expect(outputs['is-new']).toBe('false')
+  })
+
+  // Anyone who can push can make a tag. One made before the release merges would stand
+  // in for the release, at whatever commit it was put on.
+  test('fails when the tag points at a commit that is not this one or one before it', async () => {
+    for (const compare of ['behind', 'diverged'] as const) {
+      const repo = await releaseRepo(sandbox, { version: '1.2.0', tags: ['v1.2.0'] })
+
+      const { result, outputs } = await publish(repo, {
+        ...merged('Notes.'),
+        releases: ['v1.2.0'],
+        compare,
+      })
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toContain('::error::v1.2.0 points at')
+      expect(ghCalls(sandbox, 'release create')).toEqual([])
+      expect(outputs['is-new']).toBeUndefined()
+      sandbox.cleanup()
+      sandbox = createSandbox()
+    }
+  })
+
+  test('fails when the tag has no release', async () => {
+    const repo = await releaseRepo(sandbox, { version: '1.2.0', tags: ['v1.2.0'] })
+
+    const { result, outputs } = await publish(repo, {
+      ...merged('Notes.'),
+      releases: [],
+      compare: 'ahead',
+    })
+
+    expect(result.code).toBe(1)
+    expect(result.stdout).toContain('::error::v1.2.0 is tagged')
+    expect(result.stdout).toContain('has no release')
+    expect(ghCalls(sandbox, 'release create')).toEqual([])
+    expect(outputs['is-new']).toBeUndefined()
+  })
+
+  test('compares the commit an annotated tag points at, not the tag', async () => {
+    const repo = await releaseRepo(sandbox, { version: '1.2.0' })
+    const head = await gitIn(sandbox, repo.dir, 'rev-parse', 'HEAD')
+    await gitIn(sandbox, repo.dir, 'tag', '-a', '-m', 'Release 1.2.0', 'v1.2.0')
+    await gitIn(sandbox, repo.dir, 'push', '-q', 'origin', 'v1.2.0')
+    await gitIn(sandbox, repo.dir, 'tag', '-d', 'v1.2.0')
+
+    const { result } = await publish(repo, {
+      ...merged('Notes.'),
+      releases: ['v1.2.0'],
+      compare: 'ahead',
+    })
+
+    expect(result.code).toBe(0)
+    expect(compareCalls()).toEqual([`repos/acme/widgets/compare/${head}...${SHA}`])
+  })
+
+  test('fails when it cannot tell whether the tag has a release', async () => {
+    const repo = await releaseRepo(sandbox, { version: '1.2.0', tags: ['v1.2.0'] })
+    // A release lookup that fails for another reason than a missing release.
+    sandbox.stub(
+      'gh',
+      `case "$*" in
+  *'/releases/tags/'*) echo 'gh: Server Error (HTTP 502)' >&2; exit 1 ;;
+  *'/compare/'*) echo ahead ;;
+  *) exit 97 ;;
+esac`,
+    )
+
+    const { result } = await publish(repo, null)
+
+    expect(result.code).toBe(1)
+    expect(result.stdout).toContain("::error::Couldn't read the release of v1.2.0")
   })
 
   test('puts the tag into the title it is given', async () => {

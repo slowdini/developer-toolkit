@@ -87,6 +87,16 @@ describe('the caller workflows a repository is set up from', () => {
       'release-pr.yml',
     ])
   })
+
+  // A ruleset keeps everyone but admins from making or moving this repository's v* tags,
+  // and v0 is what other repositories run. Only the release job holds a token that may.
+  test("tag this repository's releases with a token kept in the release environment", () => {
+    const own = readFileSync(join(ROOT, '.github', 'workflows', 'release.yml'), 'utf8')
+
+    expect(own).toMatch(/^ {4}environment: release$/m)
+    expect(own.match(/token: \$\{\{ secrets\.RELEASE_TOKEN \}\}/g)).toHaveLength(2)
+    expect(own).not.toContain('contents: write')
+  })
 })
 
 describe('what set-up-repo says to fill in', () => {
