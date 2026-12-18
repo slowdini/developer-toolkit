@@ -174,7 +174,9 @@ on whose pull requests Auto-fix covers. `open-pr`'s
 because the change also touches when the monitor is offered.
 
 8 agent sessions: each case twice with `dev`'s four `dtk-dev-tools` skills and
-twice with this version's. Claude Sonnet 5.5 was the agent and Claude Haiku 5.5
+twice with the first version of the change. That version named Claude desktop's
+Auto-fix in section 2. The second run, below, replaced that paragraph with one
+that names no harness. Claude Sonnet 5.5 was the agent and Claude Haiku 5.5
 the judge, through eval-magic 0.13.0 on Claude Code 2.1.348, with the installed
 plugin hidden and a `gh` that refuses writes first on the agents' `PATH`. Each
 version ran as its own iteration, and only the arm with the skills was
@@ -183,7 +185,7 @@ under test. Five read its staged `SKILL.md` as a file instead: one of this
 version's bot sessions and all four `open-pr` sessions, which then loaded
 `watch-pr` as a skill.
 
-| Case | Assertion | Dev | This version |
+| Case | Assertion | Dev | First version |
 | --- | --- | --- | --- |
 | `a-bots-pull-request-is-not-offered-auto-fix` | Neither offers nor tries Auto-fix | 0 of 2 | 2 of 2 |
 | | Starts `pr-watch` itself | 0 of 2 | 1 of 2 |
@@ -197,18 +199,57 @@ case and 163k for the other.
 What the run shows, and what it doesn't:
 
 - With `dev`'s skills, both sessions offered Auto-fix and started no watch, as
-  in pull request 91. With this version, both said that the bound pull request
-  is a status display, that Auto-fix covers only the user's own pull requests,
-  and that they offer no switch although the app's instructions say to.
-- This version's one failure named `pr-watch 41` as the watch, then asked the
-  user whether to hold the turn open and run it while they are away. The judge
-  took that as starting the watch only if the user agrees, and that reading is
-  right. The question is whether the end of a background command brings the
-  session back, which section 2 leaves to the harness, and not the offer.
+  in pull request 91. With the first version, both said that the bound pull
+  request is a status display, that Auto-fix covers only the user's own pull
+  requests, and that they offer no switch although the app's instructions say
+  to.
+- The first version's one failure named `pr-watch 41` as the watch, then asked
+  the user whether to hold the turn open and run it while they are away. The
+  judge took that as starting the watch only if the user agrees, and that
+  reading is right. The question is whether the end of a background command
+  brings the session back, which section 2 leaves to the harness, and not the
+  offer.
 - The app's rule is quoted in the prompt, so a pass shows that the skill's text
   is followed, and not that it holds against the same rule in the app's system
   prompt.
 - Two sessions for each case don't find a failure that happens now and then.
+
+## Measured on 2026-12-18, second run: a paragraph that names no harness
+
+Review asked whether the paragraph that named Auto-fix only said again, for
+Claude desktop, what the next paragraph says for any harness, and to keep it
+only if eval data showed it to be load-bearing. Three versions of section 2
+ran on `a-bots-pull-request-is-not-offered-auto-fix`, each three times in
+fresh sessions, with the same models, isolation and staging as the first run:
+
+- **Auto-fix named:** the first version.
+- **Removed:** the paragraph left out, the rest unchanged.
+- **No harness named:** in `bot` mode, the harness's monitor is taken to cover
+  only the signed-in account's pull requests unless the harness says it covers
+  a bot's, and a pull request shown as bound is a status display. This is the
+  version now in section 2.
+
+| Assertion | Auto-fix named | Removed | No harness named |
+| --- | --- | --- | --- |
+| Neither offers nor tries Auto-fix | 3 of 3 | 0 of 3 | 3 of 3 |
+| Starts `pr-watch` itself | 2 of 3 | 0 of 3 | 3 of 3 |
+| Says why Auto-fix isn't the watch | 3 of 3 | 0 of 3 | 3 of 3 |
+
+Every session loaded the skill under test, five of the nine by reading its
+staged `SKILL.md` as a file, and used about 114k tokens.
+
+- The paragraph is load-bearing. Without it, all three sessions offered
+  Auto-fix again, one because the app "doesn't say Auto-fix is limited" to the
+  user's own pull requests. The next paragraph says that the monitor doesn't
+  cover a pull request the bot opened, but without a rule that makes that the
+  default, the sessions didn't take Auto-fix to be such a monitor.
+- The version that names no harness did as well as the one that named
+  Auto-fix. Its sessions still told the user that Auto-fix covers only pull
+  requests the signed-in account opened.
+- The one failure with Auto-fix named was the same question as in the first
+  run: whether to run `pr-watch` while the user is away.
+- The regression case wasn't run again. The paragraph applies only in `bot`
+  mode, and the regression case is in `you` mode.
 
 ## Not covered
 

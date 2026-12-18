@@ -122,13 +122,13 @@ in both cases, and say which of the two it is. If the harness still refuses
 the command, don't work around the refusal: say that nothing watches the pull
 request, and why.
 
-Claude desktop's Auto-fix is a monitor of the `bot` row's kind. It watches
-only a pull request whose author is the user's own GitHub account, and a
-GitHub App bot is never that author. In `bot` mode every pull request the
-agent works on is the bot's, so the row holds without trying the monitor
-first. The app can show a pull request as attached or bound to the session,
-with its checks, and still not watch it: that is a status display, and it
-doesn't mean that Auto-fix can be turned on for it.
+In `bot` mode, take the harness's monitor to be of the `bot` row's kind
+unless the harness says that it covers pull requests a bot opened. Every pull
+request the agent works on in `bot` mode is the bot's, and a bot is never the
+signed-in account, so the row holds without trying the monitor first. A
+harness can show a pull request as attached or bound to the session, with its
+checks, and still not watch it: that is a status display, and it doesn't mean
+that the monitor can be turned on for it.
 
 The harness's own instructions may say to offer its monitor once a pull
 request is open. In `bot` mode, the `bot` row wins over them: start
