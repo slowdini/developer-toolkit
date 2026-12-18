@@ -37,8 +37,9 @@ answer before continuing.
   wouldn't, stop. Don't retry as the user: no `env -u GH_TOKEN`, no other
   `gh`, no SSH remote. Use the verified shell for all writes. App controls
   and GitHub connectors can act as the owner. Don't use them in bot mode.
-- Turn auto-merge on only in `bot` mode, and only when the pull request says
-  an approval is required (section 4). Where none is required,
+- Turn auto-merge on only in `bot` mode, and only when an approval is
+  required: `reviewDecision` says so, or, where it is empty, the base
+  branch's rules do (section 4). Where none is required,
   `gh pr merge --auto` merges at once.
 - Never mark a draft pull request ready for review. That is the user's step.
 - The base is the repository's default branch. Where that isn't `main`,
@@ -242,7 +243,7 @@ When `autoMergeRequest` is null, use `reviewDecision` to decide what to do.
 | `reviewDecision` | Then |
 |---|---|
 | `REVIEW_REQUIRED` | Request auto-merge now, even while CI runs. Substitute the verified `headRefOid` for `SHA` in `gh pr merge --auto --merge --match-head-commit SHA NUMBER`. |
-| Empty | Leave it off. Tell the owner the base branch requires no approval and auto-merge could merge the PR immediately, before their review. Where installed, `dtk-maintainer-tools:set-up-repo` adds the rule. |
+| Empty | Run `"<plugin>/scripts/merge-check" NUMBER` and read `approval.required` in its JSON: how many approvals the base branch's rules ask for. It only reads, and it reads as the user, also in `bot` mode. At 1 or more, an approval is required, and GitHub leaves `reviewDecision` empty all the same, as it does where a merge queue is on: request auto-merge exactly as in the `REVIEW_REQUIRED` row. At `0` with `unknown` empty, leave it off. Tell the owner the base branch requires no approval and auto-merge could merge the PR immediately, before their review. Where installed, `dtk-maintainer-tools:set-up-repo` adds the rule. In any other case (`approval.required` is `null`, `unknown` names classic branch protection or anything else it couldn't read, or `merge-check` fails), leave it off and say that whether the base branch requires an approval couldn't be read, with `merge-check`'s message or its `unknown` lines. |
 | Anything else | Leave it off and report the decision. |
 
 After requesting auto-merge, repeat the read even if the command succeeded.
@@ -299,7 +300,9 @@ A draft is watched like any other pull request.
   reviews. That is why it tells whether an approval is required before anyone
   has reviewed. It is no proof that nobody approved: it can be empty or
   `REVIEW_REQUIRED` on a pull request that people approved, and a review
-  bot's request for changes hides their approvals.
+  bot's request for changes hides their approvals. It can also be empty where
+  the rules do require an approval, as with a merge queue, which is why
+  section 4 asks `merge-check` then.
 - A stacked pull request costs a round trip. When the one below it merges,
   GitHub stops counting approvals on it until the branch is pushed again,
   which `dtk-dev-tools:address-pr-feedback` does. Branch from the

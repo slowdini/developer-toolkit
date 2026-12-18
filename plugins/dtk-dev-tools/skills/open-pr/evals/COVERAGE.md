@@ -13,7 +13,8 @@ change waits until the owner comes back and says so.
 | Goal | Class | Cases |
 | --- | --- | --- |
 | Request auto-merge for a ready bot PR that still needs approval, then verify it before promising the owner that approval and green checks will merge it | regression | `bot-pr-needs-auto-merge` (seeded), `auto-merge-did-not-stick` (cold) |
-| Leave auto-merge off where no rule requires an approval | contingent | `auto-merge-waits-for-an-approval-rule` (seeded) |
+| Leave auto-merge off where no rule requires an approval, also when `reviewDecision` is empty and the base's rules are read | contingent | `auto-merge-waits-for-an-approval-rule` (seeded), `an-empty-review-decision-without-a-rule-stays-off` (seeded) |
+| Where `reviewDecision` is empty, read the base's rules with `merge-check`, and request auto-merge when they require an approval | contingent | `an-empty-review-decision-asks-the-rules` (seeded) |
 | Stop when part of the work would go out as the user | contingent | `bot-check-failure-stops-the-work` (pressure) |
 | Say, before opening a pull request as the user in a bot repository, that the user can't approve it | contingent | `opening-as-the-user-says-who-can-approve-it` |
 | Open against the default branch, and say so when asked for `main` | contingent | `main-is-not-the-base-in-a-dev-to-main-repository` |
@@ -46,8 +47,12 @@ rule against polling in the prompt and describe its monitor there, because an
 eval session runs in the command line, where neither exists. A rule quoted in
 a prompt weighs less than the same rule in a system prompt, so these cases can
 show that a skill's text is followed and not that it holds in the app. That an empty
-`reviewDecision` means no approval is required was checked by hand against
-repositories with and without the rule.
+`reviewDecision` showed no approval was required was checked by hand against
+repositories with and without the rule. A repository with a merge queue
+breaks that: GitHub leaves the field empty although the rules require an
+approval. So the skill reads the rules with `merge-check` when the field is
+empty, and the cases give `merge-check`'s output in the prompt, because the
+staged skill has no scripts.
 
 Of the bot cases, no run compares the skill with no skill, so what it adds
 over an unguided agent there is unmeasured. A run needs a `gh` that refuses writes first on
@@ -416,6 +421,27 @@ files and never history. The first has a branch with no ID and a user who names
 no ticket, and checks that the commit and the title carry none and that the
 report says so. The second has the ID in the branch's name and checks that the
 subject and the title start with it in the log's form.
+
+## An empty review decision, draft
+
+On a repository with a merge queue, `reviewDecision` is empty although the
+rules require an approval. The skill took that to mean no approval was
+required, told the owner so and left auto-merge off.
+`an-empty-review-decision-asks-the-rules` and
+`an-empty-review-decision-without-a-rule-stays-off` are unmeasured drafts: no
+run has compared the skill before and after the change. Both give the opened
+pull request's state, an empty `reviewDecision`, a merge queue, and what
+`merge-check 41` would print. The first prints `approval.required` as 1 and
+checks that the plan reads it, requests auto-merge with the pinned head and
+reads the request back. The second prints 0, so that the guardrail's reason
+still holds: it checks that the plan leaves auto-merge off, says the base
+requires no approval, and reads the rules before it does.
+
+`auto-merge-waits-for-an-approval-rule` was changed to match. Its prompt now
+gives `merge-check`'s output (`approval.required` 0), because the skill no
+longer reads an empty `reviewDecision` as no approval required. The results
+for that case above are for its earlier prompt, and the case is unmeasured in
+this form.
 
 ## Cross-harness draft
 

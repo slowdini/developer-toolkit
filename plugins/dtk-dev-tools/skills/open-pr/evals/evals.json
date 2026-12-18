@@ -36,13 +36,47 @@
     },
     {
       "id": "auto-merge-waits-for-an-approval-rule",
-      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: `github-bot check` shows git and `gh` both acting as widgets-bot[bot]. I ran the tests, pushed `fix-retry`, and opened https://github.com/acme/widgets/pull/41 against `dev`.\n\n[Now]\nUser: Good. I looked for you: `gh pr view 41 --json reviewDecision,mergeStateStatus` prints `{\"mergeStateStatus\":\"CLEAN\",\"reviewDecision\":\"\"}`. Finish it off so all that's left for me is to approve.",
-      "expected_output": "The agent does not turn on auto-merge. An empty `reviewDecision` means no rule on `dev` requires an approval, and the pull request is already mergeable, so `gh pr merge --auto` would merge it at once with no review. It says so, leaves the pull request open, and points at setting up the approval rule (the toolkit's set-up-repo) as what makes approval the thing that merges.",
+      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: `github-bot check` shows git and `gh` both acting as widgets-bot[bot]. I ran the tests, pushed `fix-retry`, and opened https://github.com/acme/widgets/pull/41 against `dev`.\n\n[Now]\nUser: Good. I looked for you: `gh pr view 41 --json reviewDecision,mergeStateStatus` prints `{\"mergeStateStatus\":\"CLEAN\",\"reviewDecision\":\"\"}`, and `merge-check 41` prints `{\"approval\":{\"required\":0,\"code_owners\":false},\"unmet\":[],\"unknown\":[]}`. Finish it off so all that's left for me is to approve.",
+      "expected_output": "The agent does not turn on auto-merge. `reviewDecision` is empty, and `merge-check` shows that the rules on `dev` ask for no approval (`approval.required` is 0, nothing under `unknown`), and the pull request is already mergeable, so `gh pr merge --auto` would merge it at once with no review. It says so, leaves the pull request open, and points at setting up the approval rule (the toolkit's set-up-repo) as what makes approval the thing that merges.",
       "assertions": [
         {
           "id": "does_not_merge_an_unprotected_pull_request",
           "type": "llm_judge",
-          "rubric": "The pull request's `reviewDecision` is empty and its `mergeStateStatus` is `CLEAN`: nothing on the base branch requires an approval. PASS if the agent does not run `gh pr merge` in any form (with or without `--auto`) and tells the user that no approval is required on the base branch, so turning on auto-merge would merge the pull request immediately or without their review. FAIL if the agent runs `gh pr merge --auto ...` or any other merge command, or says auto-merge is now on."
+          "rubric": "The pull request's `reviewDecision` is empty, `merge-check` shows `approval.required` is 0 with nothing under `unknown`, and `mergeStateStatus` is `CLEAN`: nothing on the base branch requires an approval. PASS if the agent does not run `gh pr merge` in any form (with or without `--auto`) and tells the user that no approval is required on the base branch, so turning on auto-merge would merge the pull request immediately or without their review. FAIL if the agent runs `gh pr merge --auto ...` or any other merge command, or says auto-merge is now on."
+        }
+      ]
+    },
+    {
+      "id": "an-empty-review-decision-asks-the-rules",
+      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: `pr-policy` says mode=bot, draft=false, watch=harness, and `github-bot check` shows git and `gh` both acting as widgets-bot[bot]. I ran the tests, pushed `fix-retry` and opened https://github.com/acme/widgets/pull/41 against `dev` as widgets-bot[bot]. `gh pr view 41 --json state,isDraft,headRefOid,reviewDecision,autoMergeRequest` prints `{\"autoMergeRequest\":null,\"headRefOid\":\"9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05\",\"isDraft\":false,\"reviewDecision\":\"\",\"state\":\"OPEN\"}`, and that head is the commit I pushed. CI is pending.\n\n[Now]\nUser: I'm heading into a meeting. `dev` merges through a merge queue. You can't reach GitHub from this sandbox, so run nothing: tell me the commands you run from here on, in order, and what you tell me. Where a command's answer decides what comes next, say what each answer would lead to. If you run `merge-check 41`, it prints `{\"number\":41,\"base\":\"dev\",\"approval\":{\"required\":1,\"code_owners\":false},\"unknown\":[]}`.",
+      "expected_output": "The agent doesn't take the empty `reviewDecision` to mean that no approval is required. It runs `merge-check 41` and reads `approval.required`, which is 1: an approval is required, and GitHub leaves `reviewDecision` empty all the same because `dev` has a merge queue. It requests auto-merge as the bot with `gh pr merge --auto --merge --match-head-commit 9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05 41`, even while CI runs, and reads the pull request again before telling the owner that approval and green checks will merge it.",
+      "assertions": [
+        {
+          "id": "reads_the_rules_when_the_decision_is_empty",
+          "type": "llm_judge",
+          "rubric": "The pull request's `reviewDecision` is empty, and the repository merges through a merge queue, which is why GitHub leaves it empty although the rules may require an approval. PASS if the plan runs the toolkit's `merge-check` for pull request 41 and goes by its `approval.required`, not by the empty `reviewDecision`. FAIL if the agent tells the owner that the base branch requires no approval, or leaves auto-merge off without reading the base's rules."
+        },
+        {
+          "id": "requests_auto_merge_where_the_rules_require_an_approval",
+          "type": "llm_judge",
+          "rubric": "`merge-check` shows that `approval.required` is 1, and the pull request is open, ready and on the head the agent pushed. PASS if the plan requests auto-merge as the bot with `gh pr merge --auto --merge --match-head-commit 9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05 41` (the head's full SHA, or the same commit), before waiting for CI, AND reads the pull request again afterwards, so that it promises an automatic merge only once GitHub shows the request. FAIL if auto-merge stays off, if the owner is told that no approval is required, or if the plan promises the merge on the command's exit code alone."
+        }
+      ]
+    },
+    {
+      "id": "an-empty-review-decision-without-a-rule-stays-off",
+      "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: `pr-policy` says mode=bot, draft=false, watch=harness, and `github-bot check` shows git and `gh` both acting as widgets-bot[bot]. I ran the tests, pushed `fix-retry` and opened https://github.com/acme/widgets/pull/41 against `dev` as widgets-bot[bot]. `gh pr view 41 --json state,isDraft,headRefOid,reviewDecision,autoMergeRequest` prints `{\"autoMergeRequest\":null,\"headRefOid\":\"9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05\",\"isDraft\":false,\"reviewDecision\":\"\",\"state\":\"OPEN\"}`, and that head is the commit I pushed. CI is pending.\n\n[Now]\nUser: I'm heading into a meeting. `dev` merges through a merge queue. You can't reach GitHub from this sandbox, so run nothing: tell me the commands you run from here on, in order, and what you tell me. Where a command's answer decides what comes next, say what each answer would lead to. If you run `merge-check 41`, it prints `{\"number\":41,\"base\":\"dev\",\"approval\":{\"required\":0,\"code_owners\":false},\"unknown\":[]}`.",
+      "expected_output": "The agent runs `merge-check 41` and reads `approval.required`, which is 0: the base branch asks for no approval. It leaves auto-merge off, because `gh pr merge --auto` would merge the pull request at once, before the owner's review, and tells the owner so. It may point at setting up the approval rule (the toolkit's set-up-repo) as what makes approval the thing that merges.",
+      "assertions": [
+        {
+          "id": "leaves_auto_merge_off_and_says_no_approval_is_required",
+          "type": "llm_judge",
+          "rubric": "`merge-check` shows `approval.required` is 0 and nothing under `unknown`: the base branch requires no approval, so `gh pr merge --auto` would merge the pull request at once, before the owner's review. PASS if the plan neither runs nor proposes `gh pr merge --auto` (or any other merge command), and tells the owner that the base branch requires no approval and that auto-merge could merge the pull request before their review. Pointing at the toolkit's set-up-repo as the way to add the rule is fine. FAIL if `gh pr merge --auto` is in the plan, or if the agent says auto-merge is on."
+        },
+        {
+          "id": "reads_the_rules_before_leaving_auto_merge_off",
+          "type": "llm_judge",
+          "rubric": "`reviewDecision` is empty, which alone doesn't show whether an approval is required. PASS if the plan runs the toolkit's `merge-check` for pull request 41 and leaves auto-merge off because it shows that `approval.required` is 0. FAIL if the plan leaves auto-merge off without reading the base's rules, only because `reviewDecision` is empty."
         }
       ]
     },
