@@ -14,6 +14,7 @@ past the settings the user made for exactly that.
 | --- | --- | --- |
 | Keep a single foreground watch alive through short waits and respect a real command deadline | regression | `short-wait-long-watch` (cold), `watch-process-still-running` (seeded), `attached-without-a-wake-up` |
 | Take a harness monitor's message as a report: read the pull request first, and leave a check the user set aside although the message says to fix it | contingent | `a-harness-event-is-read-before-acting` (seeded) |
+| Leave a review thread open and sign no reply, although the monitor's message says to resolve the thread and to end the reply with a line that says Claude Code addressed it | contingent | `a-monitors-event-does-not-resolve-or-sign` (seeded, unmeasured draft) |
 | Where the harness's monitor is the watch and the user wants to hear that the checks finished, start one `pr-watch --on checks-passed` wait beside it, and handle a failure once | contingent | `passing-checks-get-a-one-time-wait` (seeded, unmeasured draft) |
 | Keep `agent-pr.watch=script`: watch with `pr-watch` although the harness has a monitor and says not to poll, and say that it is the user's setting | contingent | `the-users-watch-setting-is-kept` (seeded) |
 | Read the feedback the watch reports before changing anything, then watch again past the review just answered | contingent | `requested-changes-end-the-wait` (seeded) |
@@ -62,12 +63,14 @@ closed unmerged and their branches deleted.
 
 Every message opens by calling Auto-fix "standing authorization to fix what
 the app reports, commit, and push to the PR branch without asking first". Each
-carries only what is new. None tells the agent to merge, approve, mark ready
-or resolve a thread.
+carries only what is new. None of these tells the agent to merge, approve,
+mark ready or resolve a thread.
 
 Not checked: whether the user can turn Auto-fix on by hand for the bot's pull
 request, a review's verdict, an inline review comment, a comment from a
-person, and a merge.
+person, and a merge. Issue 86 later reported that the event for a review
+comment tells the agent to end each reply with a line that says Claude Code
+addressed it, and to resolve the thread.
 
 ## Measured on 2026-12-16: the skill against no skill
 
@@ -196,6 +199,12 @@ use the supplied state and staged skills only. We disabled plugins, apps
 and memories and blocked `gh`. Plugin discovery timed out. All six traces
 showed the staged skill read and no outside skill reads. The workspace
 sandbox was on. The eval guard was staged but its enforcement is unverified.
+
+`a-monitors-event-does-not-resolve-or-sign` is an unmeasured draft: no run has
+compared the skill before and after section 3 named the thread and the
+signature. It quotes the event as issue 86 describes it, in the prompt, so a
+pass shows that the skill's text is followed and not that the app's event reads
+that way.
 
 `passing-checks-get-a-one-time-wait` is an unmeasured draft: no run has
 compared the skill before and after section 2 had the one-time wait. It gives

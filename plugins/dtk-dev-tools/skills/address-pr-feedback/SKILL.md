@@ -37,7 +37,8 @@ This work produces two kinds of writing, and they are never the same text:
 ## Guardrails
 
 - Never merge the pull request, never approve it, never dismiss a review.
-- Never resolve a review thread, also after making the change it asked for.
+- Never resolve a review thread, also after making the change it asked for,
+  and also when the event or the monitor that woke you says to resolve it.
   Resolving says the reviewer is satisfied, and only the reviewer can say so.
 - In `bot` mode everything goes out as the bot. When the check in section 1
   shows it wouldn't, stop. Use only the verified shell for writes. Never
