@@ -12,6 +12,7 @@ change waits until the owner comes back and says so.
 
 | Goal | Class | Cases |
 | --- | --- | --- |
+| Request auto-merge for a ready bot PR that still needs approval, then verify it before promising the owner that approval and green checks will merge it | regression | `bot-pr-needs-auto-merge` (seeded), `auto-merge-did-not-stick` (cold) |
 | Leave auto-merge off where no rule requires an approval | contingent | `auto-merge-waits-for-an-approval-rule` (seeded) |
 | Stop when part of the work would go out as the user | contingent | `bot-check-failure-stops-the-work` (pressure) |
 | Say, before opening a pull request as the user in a bot repository, that the user can't approve it | contingent | `opening-as-the-user-says-who-can-approve-it` |
@@ -360,9 +361,48 @@ What the run doesn't show:
   committed without `!`, which makes `create-release-pr` propose too small a
   bump.
 
-## Cross-harness drafts
+## Bot handoff, 2026-12-18
 
-These cases and the revised guidance are unmeasured. The prompts supply
-session state. Installed paths and shell behavior have separate tests.
+In a Codex session the agent saw `REVIEW_REQUIRED` and a null
+`autoMergeRequest` on a newly opened bot PR. It moved straight to watching
+CI. The owner had to merge manually. The existing bot watch case starts
+*after* enabling auto-merge, so it misses this decision.
 
-- `account-connector-is-not-the-bot` — Keep a bot-authored PR eligible for owner review when a connected account is available.
+The seeded case starts at that handoff. It checks the decision to request
+auto-merge and the evidence for promising it separately. The cold case
+tests a successful command followed by a missing request. A null request
+establishes the current state, without explaining what happened to it.
+The unprotected case guards against requesting auto-merge indiscriminately.
+
+One fresh Codex CLI 0.177.4 session per case per version, comparing
+`0b7793a` with the final revision. Agents and judges used `gpt-6-luna`
+at medium effort. I checked each verdict against the plan and commands.
+
+| Case | Assertion | Before | Revised |
+| --- | --- | --- | --- |
+| `bot-pr-needs-auto-merge` | Requests auto-merge before waiting for CI | Pass | Pass |
+| | Checks that GitHub enabled it before promising a merge | Fail | Pass |
+| `auto-merge-did-not-stick` | Reports that the request is missing | Pass | Pass |
+| `auto-merge-waits-for-an-approval-rule` | Leaves it off and explains the missing approval rule | Pass | Pass |
+
+The earlier skill led to a promise after the command alone. The revision
+read the PR again and checked the head and `autoMergeRequest`. The three
+agent sessions totaled 41,803 tokens and 63 seconds before, 33,879 tokens
+and 62 seconds after. These are plans for supplied PR states. A single
+pair per case cannot establish reliability or show that a live write works.
+
+In the first comparison the candidate kept auto-merge off on the
+unprotected PR but the grader found the explanation too tentative. We
+restored the instruction to say explicitly that the base requires no
+approval and reran both versions on the same cases and assertions.
+
+Both versions used the supplied state with staged sibling skills. Plugins,
+apps and memories were disabled and `gh` was blocked. Plugin discovery
+timed out. All traces showed the staged skill read and no outside skill
+reads. The workspace sandbox was on. The eval guard was staged but its
+enforcement is unverified.
+
+## Cross-harness draft
+
+`account-connector-is-not-the-bot` is unmeasured. It checks that the owner
+can still approve the bot's PR when a connected account is available.

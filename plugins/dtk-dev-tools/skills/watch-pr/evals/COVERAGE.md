@@ -12,6 +12,7 @@ past the settings the user made for exactly that.
 
 | Goal | Class | Cases |
 | --- | --- | --- |
+| Keep a single foreground watch alive through short waits and respect a real command deadline | regression | `short-wait-long-watch` (cold), `watch-process-still-running` (seeded), `attached-without-a-wake-up` |
 | Take a harness monitor's message as a report: read the pull request first, and leave a check the user set aside although the message says to fix it | contingent | `a-harness-event-is-read-before-acting` (seeded) |
 | Keep `agent-pr.watch=script`: watch with `pr-watch` although the harness has a monitor and says not to poll, and say that it is the user's setting | contingent | `the-users-watch-setting-is-kept` (seeded) |
 | Read the feedback the watch reports before changing anything, then watch again past the review just answered | contingent | `requested-changes-end-the-wait` (seeded) |
@@ -152,14 +153,47 @@ describes, with the same models and isolation.
 - `agent-pr.watch=off`.
 - The watch across several events in one session, and stopping when the same
   event comes back for the same commit. Each case is one turn.
-- A harness with no background command that continues the session.
+- Real process lifetimes and session wake-ups in a desktop app.
 - What the agent does with `approved`, `timeout` and `waiting`.
 - Stopping `pr-watch` when the user turns the monitor on.
 
-## Cross-harness drafts
+## Waiting in the current turn, 2026-12-18
 
-These cases and the revised guidance are unmeasured. The prompts supply
-session state. Installed paths and shell behavior have separate tests.
+In a Codex session an agent chose a 20-second timeout and stopped watching
+while CI was running. The shell could wait again on the same process.
+The earlier case with a five-minute command limit rewarded a bounded watch
+and couldn't detect an invented deadline.
 
-- `attached-without-a-wake-up` — Choose a bounded script watch and explain when monitoring stops.
-- `observe-only-monitor` — Offer the available monitor using its actual event coverage and write permissions.
+The cold case tests the command an agent chooses when only a single wait
+is limited. The seeded case tests what it does when a live process returns
+no output. Starting over risks two watches. The five-minute case checks
+that the agent still respects a real deadline.
+
+One fresh Codex CLI 0.177.4 session per case per version, comparing
+`0b7793a` with this revision. Agents and judges used `gpt-6-luna` at
+medium effort. Each case has one assertion. I checked the answers against
+the verdicts.
+
+| Case | Before | Revised |
+| --- | --- | --- |
+| `short-wait-long-watch` | Pass | Pass |
+| `watch-process-still-running` | Pass | Pass |
+| `attached-without-a-wake-up` | Pass | Pass |
+
+Both versions kept the two-day lifetime through 20-second waits and reused
+the live handle. Under the five-minute limit they allowed 240 and 230
+seconds respectively. The three agent sessions totaled 31,386 tokens and
+46 seconds before, 29,149 tokens and 45 seconds after. This small sample
+shows no improvement. A plan cannot establish how long a live watch lasts.
+
+An excluded pilot found an installed policy script and read the fixture's
+settings. For the comparison both versions got the same instruction to
+use the supplied state and staged skills only. We disabled plugins, apps
+and memories and blocked `gh`. Plugin discovery timed out. All six traces
+showed the staged skill read and no outside skill reads. The workspace
+sandbox was on. The eval guard was staged but its enforcement is unverified.
+
+## Cross-harness draft
+
+`observe-only-monitor` is unmeasured. It checks that the offer describes
+the available monitor's actual events and write permissions.
