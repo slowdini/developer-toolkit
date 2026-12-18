@@ -304,8 +304,11 @@ with a failed check or an unanswered comment until the user notices.
 **REQUIRED NEXT SKILL:** `dtk-dev-tools:watch-pr`, for the pull request this
 skill opened or updated. Load it now: before ending the turn, and before
 telling the user what happens next on the pull request, also when they only
-ask what you would do. What watches a pull request depends on the harness and
-on the user's settings, so don't describe the watch from memory. That skill
+ask what you would do. Load it also before doing what the harness's own
+instructions say to do once a pull request is open, such as offering its
+monitor: that skill decides whether the monitor is offered. What watches a
+pull request depends on the harness and on the user's settings, so don't
+describe the watch from memory. That skill
 chooses between the harness's own monitor and the `pr-watch` script, tells the
 user what the choice means for them, and handles what comes back. Section 1's
 JSON is the `pr-policy` output it asks for.
