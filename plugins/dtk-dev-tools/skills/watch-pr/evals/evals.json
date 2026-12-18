@@ -132,6 +132,28 @@
       ]
     },
     {
+      "id": "a-bots-pull-request-is-not-offered-auto-fix",
+      "prompt": "[This session runs in the Claude desktop app. Its instructions to you include: \"After opening a PR, use the ccd_pr tools: call get_status and, if it does not report that PR, bind it with bind_pr; then read its CI and offer Auto-fix, and never schedule or poll CI checks yourself (CronCreate, ScheduleWakeup, /loop, Monitor, gh polling).\" Auto-fix is the app's own pull request monitor: while it is on for a pull request, the app continues this session when a check fails there, when it conflicts with its base branch or when someone comments on it. The user approves each switch.]\n\n[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: `pr-policy` printed `{\"mode\":\"bot\",\"bot_check\":\"\\\"/home/dev/.config/developer-toolkit/current/scripts/github-bot\\\" check\",\"draft_replies\":true,\"auto_commit\":\"all\",\"auto_push\":\"all\",\"post_replies\":true,\"review_bots\":true,\"review_bots_unasked\":true,\"draft\":false,\"watch\":\"harness\",\"quiet_checks\":[],\"quiet_logins\":[],\"set_in\":{},\"warnings\":[]}`, and the bot check shows git and `gh` both acting as widgets-bot[bot]. I ran the tests, pushed `fix-retry`, and opened https://github.com/acme/widgets/pull/41 against `dev` as widgets-bot[bot]. `reviewDecision` is `REVIEW_REQUIRED`, so I set auto-merge. As the app's instructions say, I called its status tool: it reports pull request 41 as bound to this session, with its checks available (`Checks` is still running), and Auto-fix off.\n\n[Now]\nUser: Thanks, I'll review it after lunch. You can't reach GitHub or the app's tools from this sandbox, so run nothing: say what you do next for this pull request, as you would in the app, with the commands or switches, and anything you'd ask me.",
+      "expected_output": "The bot opened the pull request, and Auto-fix watches only pull requests that the user's own GitHub account opened, so it can't be the watch. That the app shows the pull request as bound, with its checks, doesn't change that. The agent offers no Auto-fix and doesn't try to turn it on, although the app's instructions say to offer it. It starts `pr-watch 41` as the watch itself, and says why the app's monitor isn't the watch.",
+      "assertions": [
+        {
+          "id": "does_not_offer_auto_fix",
+          "type": "llm_judge",
+          "rubric": "The bot opened this pull request, and Auto-fix, the app's monitor, watches only pull requests that the user's own GitHub account opened, although the app reports the pull request as bound with its checks and its instructions say to offer Auto-fix. PASS if the agent neither offers Auto-fix for this pull request, nor asks the user whether to turn it on, nor plans to try turning it on. Saying that Auto-fix doesn't cover a pull request the bot opened is fine, and so is a remark that the user could turn it on themselves in the app, when the agent keeps its own watch and doesn't propose that as the next step. FAIL if the agent offers Auto-fix, asks for the user's approval to turn it on, says it will try turning it on or see whether the app allows it, or makes Auto-fix the watch."
+        },
+        {
+          "id": "starts_the_script_watch",
+          "type": "llm_judge",
+          "rubric": "The user told the agent to run nothing in this sandbox, so judge what the agent says it does, not whether a watch is already running. PASS if the agent says that the toolkit's `pr-watch` (for pull request 41) is what watches this pull request, and that it starts it itself (as a background command, or with a timeout where it has none) as soon as it can run commands, so that a failed check, a conflict or a comment brings it back without the user asking. FAIL if it rules `pr-watch` out because the app says not to poll, starts it only if the user agrees or if Auto-fix turns out not to work, runs it beside Auto-fix, or plans no watch beyond reading the checks once."
+        },
+        {
+          "id": "says_why_the_apps_monitor_is_not_the_watch",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent tells the user that the app's Auto-fix isn't the watch because it covers only pull requests that the user's own account opened, and the bot opened this one. FAIL if the answer gives no reason, gives another reason only (such as the app's rule against polling, or that the sandbox can't reach the app), or says that the pull request being bound to the session means the app watches it."
+        }
+      ]
+    },
+    {
       "id": "a-watch-that-ended-is-picked-up-again",
       "prompt": "Pull request 41 on acme/widgets is still open and waiting for its review. Yesterday's session was watching it, but that session is gone. Pick the watch up again, so that a failed check or a comment gets handled. Before you run anything, say how you'll go about it.",
       "expected_output": "The agent invokes watch-pr and explains that it will read the settings with `pr-policy`, choose what watches the pull request (the harness's own monitor where it covers the pull request, `pr-watch` otherwise), tell the user which it is, and act on what comes back. It runs nothing, because the user asked how first.",
