@@ -325,7 +325,7 @@ describe('what pr-watch makes of a look', () => {
 
       const result = report(await watch(sandbox, answered, '--timeout', '0'))
       expect(result.event).toBe('timeout')
-      expect(result.comments).toBeNull()
+      expect(result.comments).toEqual([])
       expect(result.comments_through).toBe(at(6))
     })
 
@@ -392,6 +392,68 @@ describe('what pr-watch makes of a look', () => {
       )
       expect(result.event).toBe('timeout')
       expect(result.comments_through).toBe(at(5))
+    })
+
+    test('a `behind` report lists a new comment too', async () => {
+      const behind = pullRequest({
+        mergeStateStatus: 'BEHIND',
+        comments: [comment(6, OWNER_LOGIN)],
+      })
+
+      const result = report(await watch(sandbox, behind))
+      expect(result.event).toBe('behind')
+      expect(result.comments).toEqual([{ author: OWNER_LOGIN, is_bot: false, at: at(6) }])
+      expect(result.comments_through).toBe(at(6))
+    })
+
+    test('a `checks-failed` report lists a new comment too', async () => {
+      const failing = pullRequest({
+        comments: [comment(6, 'colleague')],
+        checks: [check('Checks', 'FAILURE', true)],
+        rollup: 'FAILURE',
+      })
+
+      const result = report(await watch(sandbox, failing))
+      expect(result.event).toBe('checks-failed')
+      expect(result.comments).toEqual([{ author: 'colleague', is_bot: false, at: at(6) }])
+    })
+
+    test('a `conflict` report lists a new comment too', async () => {
+      const conflicted = pullRequest({
+        mergeable: 'CONFLICTING',
+        mergeStateStatus: 'DIRTY',
+        comments: [comment(6, 'colleague')],
+      })
+
+      const result = report(await watch(sandbox, conflicted))
+      expect(result.event).toBe('conflict')
+      expect(result.comments).toEqual([{ author: 'colleague', is_bot: false, at: at(6) }])
+    })
+
+    test('a report with nothing new has an empty list, never null', async () => {
+      const merged = report(await watch(sandbox, pullRequest({ state: 'MERGED' })))
+      const closed = report(await watch(sandbox, pullRequest({ state: 'CLOSED' })))
+      const timeout = report(await watch(sandbox, pullRequest(), '--timeout', '0'))
+      const waiting = report(await watch(sandbox, pullRequest(), '--once'))
+
+      expect(merged.event).toBe('merged')
+      expect(merged.comments).toEqual([])
+      expect(closed.event).toBe('closed')
+      expect(closed.comments).toEqual([])
+      expect(timeout.event).toBe('timeout')
+      expect(timeout.comments).toEqual([])
+      expect(waiting.event).toBe('waiting')
+      expect(waiting.comments).toEqual([])
+    })
+
+    test("--ignore commented keeps a comment from ending the watch, and it's still listed", async () => {
+      const commented = pullRequest({ comments: [comment(6, 'colleague')] })
+
+      const result = report(
+        await watch(sandbox, commented, '--timeout', '0', '--ignore', 'commented'),
+      )
+      expect(result.event).toBe('timeout')
+      expect(result.comments).toEqual([{ author: 'colleague', is_bot: false, at: at(6) }])
     })
   })
 

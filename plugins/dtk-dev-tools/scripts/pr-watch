@@ -27,9 +27,10 @@
 #
 # A review that comments or asks for changes, and a comment on the pull request, end the
 # watch when they come from anyone but the author. So does an approval that carries line
-# comments, but not one that has only a body. `comments` lists them, oldest first, and
-# says which come from a bot. A reviewer's approval answers what they said before it, and
-# a running check doesn't end the watch.
+# comments, but not one that has only a body. `comments` lists the new ones, oldest first,
+# in every report, whatever its event, and says which come from a bot. It is empty when
+# there are none. A reviewer's approval answers what they said before it, and a running
+# check doesn't end the watch.
 #
 # A check that ran more than once on the commit, as one does when the pull request goes
 # from draft to ready, counts by its latest run alone. Runs of one workflow, started by

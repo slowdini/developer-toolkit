@@ -170,6 +170,10 @@ Then act on the report's `event`:
 | `timeout` | Report that it still waits and that nothing watches it now. The user asks for the watch again. |
 | `waiting` | Nothing needs doing. Say what it waits for, from `review_decision`, `merge_state` and `checks.pending`. Then section 2. |
 
+`comments` lists every new review and comment in each report, whatever its
+`event`. A `behind`, `conflict` or `checks-failed` report can carry comments
+too, and `dtk-dev-tools:address-pr-feedback` answers them in the same pass.
+
 A harness monitor that is on stays on through all of this: "section 2 again"
 starts nothing new there.
 

@@ -240,7 +240,7 @@ describe('pr-watch', () => {
         auto_merge: true,
         comments_through: at(5),
         review: { author: OWNER_LOGIN, submitted_at: at(5) },
-        comments: null,
+        comments: [{ author: OWNER_LOGIN, is_bot: false, at: at(5) }],
         checks: {
           failed: [{ name: 'Checks', conclusion: 'FAILURE', required: true }],
           pending: ['Lint'],

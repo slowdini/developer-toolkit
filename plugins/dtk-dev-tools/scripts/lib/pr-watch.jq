@@ -5,7 +5,8 @@
 # quiet checks, and $quiet_logins the logins whose conversation comments are quiet.
 #
 # Output: the report pr-watch prints. Its `event` is null while there is nothing to do.
-# Nothing comes out when the answer doesn't hold a pull request.
+# Its `comments` lists the new reviews and comments, whatever the event, and is empty
+# when there are none. Nothing comes out when the answer doesn't hold a pull request.
 #
 # Times are compared as text: GitHub prints every one as YYYY-MM-DDTHH:MM:SSZ, which
 # sorts the way time runs.
@@ -52,7 +53,9 @@ def mark(q): if q then {quiet: true} else {} end;
 # matter. A later approval of the same reviewer answers it. A dismissed review no longer
 # counts. A request for changes that is left out with --ignore isn't brought back as a
 # comment. A conversation comment from a quiet login is quiet: it is listed, but it
-# doesn't end the watch. That login's reviews aren't quiet.
+# doesn't end the watch. That login's reviews aren't quiet. The new ones are in every
+# report, whichever event it has: only `commented` is about them, but a report of another
+# event doesn't hide them.
 | [$reviews[] | select(.state == "APPROVED")] as $approvals
 | ($ignored | index("changes-requested") != null) as $no_requests
 | ([$reviews[] | select(by != $author and .state != "DISMISSED")
@@ -128,6 +131,6 @@ def mark(q): if q then {quiet: true} else {} end;
     comments_through: $comments_through,
     review: (if $event == "changes-requested"
       then {author: ($request | by), submitted_at: $request.submittedAt} else null end),
-    comments: (if $event == "commented" then $new_comments else null end),
+    comments: $new_comments,
     checks: {failed: $failed, pending: $pending}
   }

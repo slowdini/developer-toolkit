@@ -21,7 +21,7 @@ export interface Report {
   auto_merge: boolean
   comments_through: string | null
   review: { author: string; submitted_at: string } | null
-  comments: Array<{ author: string; is_bot: boolean; at: string; quiet?: boolean }> | null
+  comments: Array<{ author: string; is_bot: boolean; at: string; quiet?: boolean }>
   checks: {
     failed: Array<{ name: string; conclusion: string; required: boolean; quiet?: boolean }>
     pending: string[]
