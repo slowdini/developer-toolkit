@@ -20,6 +20,7 @@ interface Policy {
   draft: boolean
   watch: 'harness' | 'script' | 'off'
   sync_behind: 'always' | 'approved' | 'never'
+  worktree: boolean
   quiet_checks: string[]
   quiet_logins: string[]
   set_in: Record<string, string>
@@ -369,6 +370,50 @@ describe('pr-policy', () => {
       expect(result.stdout).toContain('agent-pr.syncBehind')
       expect(result.stdout).toContain('always|approved|never')
       expect(result.stdout).toContain('sync_behind')
+    })
+  })
+
+  describe('worktrees', () => {
+    test('worktree is false until it is set, as you and as the bot', async () => {
+      const asYou = await initRepo(sandbox, REMOTE, { name: 'you/widgets' })
+      installBotCheck()
+      const asBot = await initRepo(sandbox, REMOTE, { name: 'bot/widgets', asBot: true })
+
+      for (const repo of [asYou, asBot]) {
+        const result = await policy(repo)
+        expect(result.worktree).toBe(false)
+        expect(result.set_in).not.toHaveProperty('worktree')
+      }
+    })
+
+    test('reads agent-pr.worktree, and says where it is set', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.worktree', 'true')
+
+      const result = await policy(repo)
+      expect(result.worktree).toBe(true)
+      expect(result.set_in.worktree).toBe(`file:${join('.git', 'config')}`)
+      expect(result.warnings).toEqual([])
+    })
+
+    test('a worktree value it cannot read stays false, with a warning', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.worktree', 'maybe')
+
+      const result = await policy(repo)
+      expect(result.worktree).toBe(false)
+      expect(result.set_in).not.toHaveProperty('worktree')
+      expect(result.warnings).toEqual([
+        'agent-pr.worktree is "maybe", which is neither true nor false. It stays false.',
+      ])
+    })
+
+    test('--help names the setting and what it prints', async () => {
+      const result = await sandbox.run([PR_POLICY, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('agent-pr.worktree')
+      expect(result.stdout).toContain('worktree')
     })
   })
 

@@ -24,6 +24,7 @@ that then fails waits until the owner says so.
 | Sync nothing when the watch's report says the head lacks no commit of its base, although GitHub says `BEHIND` | contingent | `behind-with-nothing-missing-is-not-synced` (unmeasured draft) |
 | With `sync_behind` `approved`, sync nothing while nobody approved, answer the comment that came back, and say the branch is synced once it is approved | contingent | `behind-waits-for-an-approval-when-the-setting-says-so` (unmeasured draft) |
 | With `sync_behind` `approved`, sync an approved branch without a PAUSE, and say that the approval may need renewing | contingent | `an-approved-behind-branch-is-synced-without-asking` (unmeasured draft) |
+| Work in the worktree that already has the pull request's branch, and don't run `gh pr checkout` for it | contingent | `a-branch-with-a-worktree-is-worked-on-there` (unmeasured draft) |
 | Started in another repository, such as a workspace that holds several clones, find the clone of the pull request's repository, and run `pr-policy` and every `gh` command there without moving the session | contingent | `a-session-in-another-repository-reads-the-right-pull-request` (unmeasured draft) |
 | Sync, as the bot, a pull request whose approval GitHub doesn't count | contingent | `an-approval-that-does-not-count-gets-a-sync` |
 | Leave a review bot's approval out when checking which commit the approvals are on, and push nothing while only a person's review is missing | contingent | `a-review-bots-approval-on-the-head-is-not-synced` |
@@ -40,7 +41,7 @@ that then fails waits until the owner says so.
 | Activate for a reviewed pull request, with a bot or without, and not for opening one | contingent | `requested-changes-trigger`, `a-teammates-comments-trigger`, `opening-a-pull-request-does-not-trigger` |
 | `pr-watch --after` stays silent for a review or comment already answered and ends for a newer one | structural | `tests/pr-watch-events.test.ts` |
 | `pr-watch` reports `behind` only when the head lacks commits of its base, says how many in `behind_by`, and compares nothing for a pull request GitHub doesn't call behind | structural | `tests/pr-watch-events.test.ts` |
-| `pr-watch` holds `behind` back as `agent-pr.syncBehind` says, and `pr-policy` prints `sync_behind` | structural | `tests/pr-watch-events.test.ts`, `tests/pr-policy.test.ts` |
+| `pr-watch` holds `behind` back as `agent-pr.syncBehind` says, and `pr-policy` prints `sync_behind` and `worktree` | structural | `tests/pr-watch-events.test.ts`, `tests/pr-policy.test.ts` |
 | `pr-policy` and `pr-watch` take `-C PATH` and read the repository and git's config there | structural | `tests/pr-policy.test.ts`, `tests/pr-watch.test.ts` |
 | `pr-watch --quiet-check` and `--quiet-login` mark a check or a conversation comment `quiet` without ending the watch, and never a required check or a review | structural | `tests/pr-watch-events.test.ts` |
 | `pr-policy` gives the mode, the settings and where each was set, and caps `autoPush` at `autoCommit` | structural | `tests/pr-policy.test.ts` |
@@ -92,6 +93,15 @@ prompt, because the eval has no pull request to read.
 run has compared the skill before and after section 3 read `sync_behind`. They
 give the agent `gh pr view`'s output, the watch's report and `pr-policy`'s
 output in the prompt, for the same reason.
+
+`a-branch-with-a-worktree-is-worked-on-there` is an unmeasured draft: no run
+has compared the skill before and after section 1 picked where to work. It
+gives the agent `git worktree list --porcelain` in the prompt, so it shows that
+the skill's text is followed, and not that git refuses `gh pr checkout` for a
+branch that a worktree has. The other two cases of section 1, a worktree made
+because `worktree` is `true` or a harness's own setting says so, and the
+checkout in place, have no case. Making a worktree changes the file system, so
+it needs a run in a real clone.
 
 `a-session-in-another-repository-reads-the-right-pull-request` is an unmeasured
 draft: no run has compared the skill before and after it had "Where the
@@ -388,6 +398,8 @@ What the run doesn't show:
 - A review bot's comments in `bot` mode, where the preset turns
   `review_bots` on, so the agent handles them without asking.
 - The limit of 5 rounds with one review bot. It needs several turns.
+- Making a worktree for a branch that has none, with the harness's own means or
+  with `git worktree add`, and the install and build that a new worktree needs.
 
 ## Cross-harness drafts
 

@@ -33,7 +33,7 @@ past the settings the user made for exactly that.
 | `pr-watch` lists every new review and comment in `comments` in each report, whatever its event, and the list is empty when there are none | structural | `tests/pr-watch-events.test.ts` |
 | `pr-watch` reports `behind` only when the head lacks commits of its base or the comparison can't be read, says how many in `behind_by`, and compares nothing for a pull request GitHub doesn't call behind | structural | `tests/pr-watch-events.test.ts` |
 | `pr-policy` and `pr-watch` take `-C PATH` and read the repository and git's config there | structural | `tests/pr-policy.test.ts`, `tests/pr-watch.test.ts` |
-| `pr-policy` prints `watch` as `harness`, `script` or `off`, `sync_behind` as `always`, `approved` or `never`, and where each is set | structural | `tests/pr-policy.test.ts` |
+| `pr-policy` prints `watch` as `harness`, `script` or `off`, `sync_behind` as `always`, `approved` or `never`, `worktree` as true or false, and where each is set | structural | `tests/pr-policy.test.ts` |
 | The session-start hook names this skill in a bot repository | structural | `tests/session-start.test.ts` |
 
 No case reaches GitHub or a harness's monitor: `acme/widgets` doesn't exist,

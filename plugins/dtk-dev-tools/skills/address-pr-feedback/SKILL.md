@@ -36,7 +36,8 @@ This work produces two kinds of writing, and they are never the same text:
 
 ## Where the commands run
 
-Run every command of this skill in the clone of the pull request's repository.
+Run every command of this skill in the clone of the pull request's repository,
+or in the worktree of its branch once section 1 has picked one.
 
 A session can start somewhere else, such as a workspace repository that holds
 several clones. A bare `gh pr view 41` there reads the workspace's own
@@ -89,7 +90,7 @@ taken from the directory the command runs in.
 Before starting, copy the checklist into the task tracker or, if unavailable,
 track it in the conversation.
 
-- [ ] Read the mode and settings, confirm the bot in `bot` mode, identify the pull request, and check for a clean working tree
+- [ ] Read the mode and settings, confirm the bot in `bot` mode, identify the pull request, and pick where to work: the branch's worktree, a new one or this checkout, with a clean working tree
 - [ ] Read everything that came back: checks, review threads, review summaries, comments
 - [ ] Sync with the base branch, only if the pull request is conflicted, behind and `sync_behind` allows it, or in `bot` mode approved without the approval counting
 - [ ] Clear the failing checks that are left
@@ -108,8 +109,8 @@ Run this in the target clone before writing and again if the shell changes.
 
 If it fails, report its message and stop. Keep its output: sections 3, 5 and 6
 follow `mode`, `auto_commit`, `auto_push`, `draft_replies`, `post_replies`,
-`review_bots`, `review_bots_unasked` and `sync_behind`. Report each line of
-`warnings` to the user.
+`review_bots`, `review_bots_unasked`, `sync_behind` and `worktree`. Report each
+line of `warnings` to the user.
 
 - **`you` mode.** `gh auth status` has to show a signed-in account. The agent
   acts as it, and `gh api user --jq .login` names it.
@@ -168,10 +169,37 @@ decides it. `reviewDecision` alone misses approvals: it stays empty until
 every rule is met where a merge queue is on, and a review bot's request for
 changes hides them.
 
-Check the working tree with `git status --porcelain`. If it is dirty, PAUSE
-and ask whether to stash. Note the branch the session is on, which
-`git branch --show-current` prints: section 8 goes back to it. Then
-`gh pr checkout NUMBER` and `git pull --ff-only`.
+Then pick where to work. `BRANCH` is `headRefName`.
+
+1. `git worktree list --porcelain` shows a worktree whose `branch` line is
+   `refs/heads/BRANCH`: work there. Run every later command of this skill in
+   that worktree, as "Where the commands run" says.
+   `git -C WORKTREE status --porcelain`: when it is dirty, PAUSE and ask
+   whether to stash, because someone's work is in progress there. Then
+   `git -C WORKTREE pull --ff-only`. Don't run `gh pr checkout`: git refuses to
+   check out a branch that a worktree already has.
+2. No worktree has the branch, and a worktree is wanted: make one and work
+   there. A worktree is wanted when `worktree` in `pr-policy`'s output is
+   `true`. Where the harness you run in has its own setting for working in a
+   worktree and you can read it, that setting decides instead, on or off, and
+   `worktree` isn't used.
+   - Make it with the harness's own means where it has one that takes an
+     existing branch, so that the harness's settings for worktrees apply: where
+     they go, what they link.
+   - Otherwise: `git fetch origin`, then `git worktree add PATH BRANCH` and
+     `git -C PATH pull --ff-only`, with `PATH` a folder beside the clone named
+     `CLONE-pr-NUMBER` (the clone's folder name, `-pr-` and the pull request's
+     number).
+   - A new worktree has no installed dependencies and no build output. Before
+     section 6's checks, install and build there what the project's checks
+     need, as the project's own instructions say.
+   - Say in the report where the worktree is. Leave it in place when the pass
+     ends: `dtk-dev-tools:clean-up-branches` offers it for deletion once the
+     pull request merged.
+3. Otherwise, in place: `git status --porcelain`, and PAUSE and ask whether to
+   stash when it is dirty. Note the branch the session is on, which
+   `git branch --show-current` prints: section 8 goes back to it. Then
+   `gh pr checkout NUMBER` and `git pull --ff-only`.
 
 ## 2. Read what came back
 
@@ -373,7 +401,8 @@ end the report as its step 3 says.
 ## 8. Watch again
 
 When the pull request is open and nothing waits on the user, neither a PAUSE
-nor an escalation, go back to the branch the session was on. Then:
+nor an escalation, go back to the branch the session was on, when section 1
+checked the pull request's branch out in place (its third case). Then:
 
 **REQUIRED NEXT SKILL:** `dtk-dev-tools:watch-pr`. Load it now, also when
 the user only asks what you would do: what watches a pull request depends on

@@ -26,7 +26,9 @@ answer before continuing.
 
 ## Where the commands run
 
-Run every command of this skill in the clone of the pull request's repository.
+Run every command of this skill in the clone of the pull request's repository,
+or in the worktree of its branch once section 1 of
+`dtk-dev-tools:address-pr-feedback` has picked one.
 
 A session can start somewhere else, such as a workspace repository that holds
 several clones. A bare `gh pr view 41` there reads the workspace's own

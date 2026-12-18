@@ -34,6 +34,10 @@
 #   sync_behind    when to sync a branch that is behind its base: "always" (as soon as
 #                  it is behind), "approved" (once a person approved the pull request)
 #                  or "never" (the user syncs it)
+#   worktree       whether to make a worktree for a pull request's branch when none
+#                  has it. A worktree that has the branch is always the place to
+#                  work, and a harness's own setting for worktrees, where the agent
+#                  can read it, decides instead of this one.
 #   quiet_checks   the names of the checks that pr-watch reports without ending the
 #                  watch for them, unless a check is required
 #   quiet_logins   the logins whose conversation comments pr-watch reports without
@@ -53,6 +57,7 @@
 #   agent-pr.draft         true or false     you: false   bot: false
 #   agent-pr.watch         harness|script|off  you: harness  bot: harness
 #   agent-pr.syncBehind    always|approved|never  you: always  bot: always
+#   agent-pr.worktree      true or false     you: false   bot: false
 #   agent-pr.quietCheck    a check's name    you: none    bot: none
 #   agent-pr.quietLogin    a GitHub login    you: none    bot: none
 #
@@ -249,6 +254,8 @@ choice watch harness watch harness script off
 watch=$value
 choice syncBehind always sync_behind always approved never
 sync_behind=$value
+boolean worktree false worktree
+worktree=$value
 list quietCheck check quiet_checks
 quiet_checks=$values
 list quietLogin login quiet_logins
@@ -271,6 +278,7 @@ jq -n \
   --argjson draft "$draft" \
   --arg watch "$watch" \
   --arg sync_behind "$sync_behind" \
+  --argjson worktree "$worktree" \
   --arg quiet_checks "$quiet_checks" \
   --arg quiet_logins "$quiet_logins" \
   --arg set_in "$set_in" \
@@ -287,6 +295,7 @@ jq -n \
     draft: $draft,
     watch: $watch,
     sync_behind: $sync_behind,
+    worktree: $worktree,
     quiet_checks: ($quiet_checks | split("\n") | map(select(. != ""))),
     quiet_logins: ($quiet_logins | split("\n") | map(select(. != ""))),
     set_in: ($set_in | split("\n") | map(select(. != "") | split("\t") | {key: .[0], value: .[1]})
