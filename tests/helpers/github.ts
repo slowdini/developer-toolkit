@@ -233,6 +233,7 @@ export function baselineRepo(): Routes {
     [at('vulnerability-alerts')]: { status: 204 },
     [at('automated-security-fixes')]: { body: { enabled: true, paused: false } },
     [at('private-vulnerability-reporting')]: { body: { enabled: true } },
+    [at('immutable-releases')]: { body: { enabled: true, enforced_by_owner: false } },
     [at('actions/permissions/workflow')]: {
       body: { default_workflow_permissions: 'read', can_approve_pull_request_reviews: false },
     },

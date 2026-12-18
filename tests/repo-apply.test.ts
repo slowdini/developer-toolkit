@@ -142,10 +142,12 @@ describe('security', () => {
     delete routes[at('vulnerability-alerts')]
     routes[at('automated-security-fixes')] = { body: { enabled: false, paused: false } }
     routes[at('private-vulnerability-reporting')] = { body: { enabled: false } }
+    routes[at('immutable-releases')] = { status: 404 }
     routes[at('actions/permissions/workflow')] = {
       body: { default_workflow_permissions: 'write', can_approve_pull_request_reviews: true },
     }
     routes[on('PUT', 'vulnerability-alerts')] = { status: 204 }
+    routes[on('PUT', 'immutable-releases')] = { status: 204 }
     routes[on('PUT', 'automated-security-fixes')] = { status: 204 }
     routes[on('PATCH', '')] = { body: {} }
     routes[on('PUT', 'private-vulnerability-reporting')] = { status: 204 }
@@ -163,6 +165,7 @@ describe('security', () => {
       `PUT repos/${REPO}/automated-security-fixes`,
       `PATCH repos/${REPO}`,
       `PUT repos/${REPO}/private-vulnerability-reporting`,
+      `PUT repos/${REPO}/immutable-releases`,
       `PUT repos/${REPO}/actions/permissions/workflow`,
     ])
     expect(sent(writes()[2])).toEqual({
@@ -171,7 +174,7 @@ describe('security', () => {
         secret_scanning_push_protection: { status: 'enabled' },
       },
     })
-    expect(sent(writes()[4])).toEqual({
+    expect(sent(writes()[5])).toEqual({
       default_workflow_permissions: 'read',
       can_approve_pull_request_reviews: false,
     })
