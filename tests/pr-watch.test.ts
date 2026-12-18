@@ -238,6 +238,7 @@ describe('pr-watch', () => {
         review_decision: 'CHANGES_REQUESTED',
         merge_state: 'BLOCKED',
         auto_merge: true,
+        behind_by: null,
         comments_through: at(5),
         review: { author: OWNER_LOGIN, submitted_at: at(5) },
         comments: [{ author: OWNER_LOGIN, is_bot: false, at: at(5) }],

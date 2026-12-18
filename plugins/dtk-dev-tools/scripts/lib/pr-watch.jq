@@ -3,6 +3,8 @@
 # Input: GitHub's answer to pr-watch's query. $after is a time or "", and $ignore holds
 # the events to leave out, separated by spaces. $quiet_checks holds the names of the
 # quiet checks, and $quiet_logins the logins whose conversation comments are quiet.
+# $behind_by is the number of commits of its base that the head lacks, or null when
+# pr-watch compared nothing or couldn't read the comparison.
 #
 # Output: the report pr-watch prints. Its `event` is null while there is nothing to do.
 # Its `comments` lists the new reviews and comments, whatever the event, and is empty
@@ -112,7 +114,8 @@ def mark(q): if q then {quiet: true} else {} end;
    elif $pr.state == "CLOSED" then "closed"
    elif $requested and ($ignored | index("changes-requested") | not) then "changes-requested"
    elif $pr.mergeable == "CONFLICTING" and ($ignored | index("conflict") | not) then "conflict"
-   elif $pr.mergeStateStatus == "BEHIND" and ($ignored | index("behind") | not) then "behind"
+   elif $pr.mergeStateStatus == "BEHIND" and ($ignored | index("behind") | not)
+     and $behind_by != 0 then "behind"
    elif $failing and (($running | not) or any($failed[]; .required))
      and ($ignored | index("checks-failed") | not) then "checks-failed"
    elif any($new_comments[]; .quiet | not)
@@ -127,6 +130,7 @@ def mark(q): if q then {quiet: true} else {} end;
     is_draft: ($pr.isDraft == true),
     review_decision: ($pr.reviewDecision // ""),
     merge_state: ($pr.mergeStateStatus // ""),
+    behind_by: $behind_by,
     auto_merge: ($pr.autoMergeRequest != null),
     comments_through: $comments_through,
     review: (if $event == "changes-requested"

@@ -26,6 +26,7 @@ past the settings the user made for exactly that.
 | `pr-watch` takes the quiet checks and logins from git's config, and its options add to them | structural | `tests/pr-watch.test.ts` |
 | `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
 | `pr-watch` lists every new review and comment in `comments` in each report, whatever its event, and the list is empty when there are none | structural | `tests/pr-watch-events.test.ts` |
+| `pr-watch` reports `behind` only when the head lacks commits of its base or the comparison can't be read, says how many in `behind_by`, and compares nothing for a pull request GitHub doesn't call behind | structural | `tests/pr-watch-events.test.ts` |
 | `pr-policy` prints `watch` as `harness`, `script` or `off`, and where it is set | structural | `tests/pr-policy.test.ts` |
 | The session-start hook names this skill in a bot repository | structural | `tests/session-start.test.ts` |
 

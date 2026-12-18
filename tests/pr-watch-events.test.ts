@@ -3,10 +3,12 @@ import { githubRequests } from './helpers/github.ts'
 import {
   approvedState,
   atOnce,
+  comparison,
   report,
   requested,
   watch,
   watchSandbox,
+  watchWith,
 } from './helpers/pr-watch.ts'
 import {
   at,
@@ -400,7 +402,7 @@ describe('what pr-watch makes of a look', () => {
         comments: [comment(6, OWNER_LOGIN)],
       })
 
-      const result = report(await watch(sandbox, behind))
+      const result = report(await watchWith(sandbox, behind, comparison(2)))
       expect(result.event).toBe('behind')
       expect(result.comments).toEqual([{ author: OWNER_LOGIN, is_bot: false, at: at(6) }])
       expect(result.comments_through).toBe(at(6))
@@ -468,6 +470,119 @@ describe('what pr-watch makes of a look', () => {
       expect(report(await watch(sandbox, pullRequest({ mergeStateStatus: 'BEHIND' }))).event).toBe(
         'behind',
       )
+    })
+
+    describe('when GitHub says the branch is behind', () => {
+      const behind = (overrides = {}) => pullRequest({ mergeStateStatus: 'BEHIND', ...overrides })
+      const compared = (sandbox: Sandbox) =>
+        githubRequests(sandbox).filter((one) => one.path.includes('/compare/'))
+
+      test('and the head lacks commits of its base, it is `behind`', async () => {
+        const result = report(await watchWith(sandbox, behind(), comparison(3)))
+
+        expect(result.event).toBe('behind')
+        expect(result.behind_by).toBe(3)
+        expect(result.merge_state).toBe('BEHIND')
+      })
+
+      test('and the head lacks nothing, it is not `behind`', async () => {
+        const result = report(await watchWith(sandbox, behind(), comparison(0), '--timeout', '0'))
+
+        expect(result.event).toBe('timeout')
+        expect(result.behind_by).toBe(0)
+        expect(result.merge_state).toBe('BEHIND')
+      })
+
+      test('and the head lacks nothing, the watch goes on past it', async () => {
+        const merged = pullRequest({ state: 'MERGED' })
+
+        const result = report(await watchWith(sandbox, looks(behind(), merged), comparison(0)))
+
+        expect(result.event).toBe('merged')
+        expect(compared(sandbox)).toHaveLength(1)
+        expect(githubRequests(sandbox)).toHaveLength(3)
+      })
+
+      test('and the comparison can not be read, it is `behind` with no count', async () => {
+        const result = report(await watchWith(sandbox, behind(), comparison({ status: 500 })))
+
+        expect(result.event).toBe('behind')
+        expect(result.behind_by).toBeNull()
+      })
+
+      test('and the comparison has no number in it, it is `behind` with no count', async () => {
+        const result = report(await watchWith(sandbox, behind(), comparison({ body: {} })))
+
+        expect(result.event).toBe('behind')
+        expect(result.behind_by).toBeNull()
+      })
+
+      test('and the head lacks nothing, a failed check is `checks-failed`', async () => {
+        const failing = behind({ checks: [check('Checks', 'FAILURE', true)], rollup: 'FAILURE' })
+
+        const result = report(await watchWith(sandbox, failing, comparison(0)))
+        expect(result.event).toBe('checks-failed')
+        expect(result.behind_by).toBe(0)
+      })
+
+      test('and the head lacks nothing, a new comment is `commented`', async () => {
+        const commented = behind({ comments: [comment(6, 'colleague')] })
+
+        const result = report(await watchWith(sandbox, commented, comparison(0)))
+        expect(result.event).toBe('commented')
+        expect(result.behind_by).toBe(0)
+      })
+
+      test('and the head lacks nothing, an approval is `approved`', async () => {
+        const result = report(await watchWith(sandbox, behind(approvedState), comparison(0)))
+
+        expect(result.event).toBe('approved')
+        expect(result.behind_by).toBe(0)
+      })
+
+      test('a pull request GitHub does not call behind is never compared', async () => {
+        const result = report(await watchWith(sandbox, pullRequest(), comparison(2), '--once'))
+
+        expect(result.behind_by).toBeNull()
+        expect(compared(sandbox)).toEqual([])
+        expect(githubRequests(sandbox)).toHaveLength(1)
+      })
+
+      test('a pull request that is not open is never compared', async () => {
+        const merged = behind({ state: 'MERGED' })
+
+        const result = report(await watchWith(sandbox, merged, comparison(2)))
+        expect(result.event).toBe('merged')
+        expect(result.behind_by).toBeNull()
+        expect(compared(sandbox)).toEqual([])
+      })
+
+      test('--ignore behind compares nothing', async () => {
+        const result = report(
+          await watchWith(sandbox, behind(), comparison(2), '--timeout', '0', '--ignore', 'behind'),
+        )
+
+        expect(result.event).toBe('timeout')
+        expect(result.behind_by).toBeNull()
+        expect(compared(sandbox)).toEqual([])
+      })
+
+      test('a base GitHub can not name is `behind`, and nothing is compared', async () => {
+        const result = report(await watchWith(sandbox, behind({ baseOid: null }), comparison(0)))
+
+        expect(result.event).toBe('behind')
+        expect(result.behind_by).toBeNull()
+        expect(compared(sandbox)).toEqual([])
+      })
+
+      test('compares the head with the base once per look', async () => {
+        await watchWith(sandbox, behind(), comparison(2))
+
+        const requests = compared(sandbox)
+        expect(requests).toHaveLength(1)
+        expect(requests[0]?.method).toBe('GET')
+        expect(requests[0]?.asUser).toBe(true)
+      })
     })
 
     test("a state GitHub hasn't worked out yet is looked at again", async () => {
