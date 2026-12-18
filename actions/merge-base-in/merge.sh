@@ -26,7 +26,7 @@ unshallow=""
 if [ "$(git rev-parse --is-shallow-repository)" = true ]; then unshallow=--unshallow; fi
 git fetch -q --no-tags ${unshallow:+"$unshallow"} origin \
   "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" "$HEAD_SHA" \
-  || fail "Couldn't fetch $BASE_REF and $HEAD_SHA from origin."
+  || fail "Couldn't fetch $BASE_REF and $HEAD_SHA from origin. The step uses the credentials actions/checkout keeps, so leave its persist-credentials input at its default."
 base=$(git rev-parse "refs/remotes/origin/$BASE_REF")
 
 # The pull request's checks read this line to tell which base a run tested.

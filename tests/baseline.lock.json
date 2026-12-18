@@ -12,7 +12,7 @@
     "covered_by": "none: only the description changed, and callers get the new check with the v0 tag"
   },
   "actions/recheck-pull-requests/action.yml": {
-    "sha256": "0057b51e0652a2e734f21b538664c4b36db6a6fc6ae775cbcc25642110bde01f",
+    "sha256": "6569061ccb73088f2eb8cfb698dc1431e6468840301796e243141da0c419a64a",
     "covered_by": "upgrade:0007-check-after-merge"
   },
   "actions/release-guard/action.yml": {

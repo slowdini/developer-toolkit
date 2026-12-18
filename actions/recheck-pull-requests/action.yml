@@ -1,10 +1,10 @@
 name: Recheck pull requests
 description: >-
-  Runs on a push to a base branch, and re-runs each open pull request's checks into
-  that branch, so they test the pull request merged with the base as it is now. A
-  pull request that no longer passes then can't merge until it does. The workflow it
-  re-runs has to merge the base in with merge-base-in, and the job needs the actions
-  write and pull-requests read permissions.
+  Runs on a push to a branch, and re-runs the checks of each open pull request into
+  that branch, so they test it merged with the branch as it is now. A pull request
+  that no longer passes then can't merge until it does. The workflow it re-runs has to
+  merge the base in with merge-base-in, and the job needs the actions write and
+  pull-requests read permissions.
 
 inputs:
   workflow:
