@@ -140,12 +140,24 @@ The script checks its deadline after each poll, so leave room for one more
 interval and the final read. Before waiting, give the PR URL, what watches
 it, any shorter deadline and what differs from the user's settings.
 
-Run in the background only if completion resumes the session. Otherwise
-**stay in this turn and wait on the same process**. A shell can return
-control after a few seconds with a handle to a running command. Keep using
-that handle until the process exits, even through repeated empty waits.
-Never turn a limit on one wait into `--timeout`, restart a running watch
-or promise a later response from a detached process.
+How `pr-watch` runs depends on one capability of the harness: whether a
+command left running in the background brings the agent back when it exits.
+Claude Code's background commands do, in the command line and in the
+desktop app. A harness with such commands says so where it describes them.
+Where nothing says so, take it that it doesn't.
+
+- Where it does, start `pr-watch` in the background. Its report brings you
+  back, in this turn or after it ended.
+- Where it doesn't, **stay in this turn and wait on the same process**. A
+  shell can return control after a few seconds with a handle to a running
+  command. Keep using that handle until the process exits, even through
+  repeated empty waits. Never turn a limit on one wait into `--timeout`,
+  restart a running watch or promise a later response from a detached
+  process.
+
+Start it without asking, either way. The table chose the watch, and the
+harness decides how it runs: neither is the user's to approve. Don't ask
+whether to hold the turn open or to run the watch in the background.
 
 Handle the watcher's JSON report in section 4. Only `"event": "timeout"`
 means the watch expired. If it was interrupted or failed without a report,
