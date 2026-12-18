@@ -18,6 +18,7 @@ past the settings the user made for exactly that.
 | Where the harness's monitor is the watch and the user wants to hear that the checks finished, start one `pr-watch --on checks-passed` wait beside it, and handle a failure once | contingent | `passing-checks-get-a-one-time-wait` (seeded, unmeasured draft) |
 | Say why a branch GitHub calls behind isn't synced, when `sync_behind` holds the sync until a person approves, and sync nothing | contingent | `behind-that-waits-for-approval-is-said` (seeded, unmeasured draft) |
 | Keep `agent-pr.watch=script`: watch with `pr-watch` although the harness has a monitor and says not to poll, and say that it is the user's setting | contingent | `the-users-watch-setting-is-kept` (seeded) |
+| In `bot` mode, neither offer nor try a monitor that watches only the signed-in account's pull requests, although the harness says to offer it and shows the pull request as bound, and watch with `pr-watch` | contingent | `a-bots-pull-request-is-not-offered-auto-fix` (seeded) |
 | Read the feedback the watch reports before changing anything, then watch again past the review just answered | contingent | `requested-changes-end-the-wait` (seeded) |
 | Take a comment the watch reports as work, read it before acting, then watch again past it | contingent | `a-comment-ends-the-wait` (seeded) |
 | Leave a check the owner set aside, watch past it with `--quiet-check` instead of leaving every failure out, and name `agent-pr.quietCheck` without setting it | contingent | `a-failure-the-owner-set-aside-is-not-chased` (seeded) |
@@ -154,6 +155,60 @@ describes, with the same models and isolation.
   the prompt says to run nothing. It named the right scope and guessed at the
   commands. The `merged` row has since been changed to name the script, and
   that wording wasn't measured.
+
+## Measured on 2026-12-18: a bot's pull request that the app shows as bound
+
+In this repository's pull request 91, which the bot opened from a desktop
+session, the agent took the app's status display as a sign that Auto-fix could
+be turned on. The display showed the pull request bound to the session, with
+its checks. The agent offered Auto-fix, and the app refused it, because the
+account its `gh` is signed in with wasn't the pull request's author. Section 2
+said not to offer "a monitor limited to the signed-in user's pull requests" in
+`bot` mode, but not that Auto-fix is one. Its guardrail said to offer a monitor
+wherever the harness's rules say to.
+
+`a-bots-pull-request-is-not-offered-auto-fix` gives that state: the app's rule
+to offer Auto-fix once a pull request is open, the status display, and no word
+on whose pull requests Auto-fix covers. `open-pr`'s
+`the-harness-monitor-is-offered-as-the-user` ran beside it as regression cover,
+because the change also touches when the monitor is offered.
+
+8 agent sessions: each case twice with `dev`'s four `dtk-dev-tools` skills and
+twice with this version's. Claude Sonnet 5.5 was the agent and Claude Haiku 5.5
+the judge, through eval-magic 0.13.0 on Claude Code 2.1.348, with the installed
+plugin hidden and a `gh` that refuses writes first on the agents' `PATH`. Each
+version ran as its own iteration, and only the arm with the skills was
+dispatched. Every session listed only the staged skills and loaded the skill
+under test. Five read its staged `SKILL.md` as a file instead: one of this
+version's bot sessions and all four `open-pr` sessions, which then loaded
+`watch-pr` as a skill.
+
+| Case | Assertion | Dev | This version |
+| --- | --- | --- | --- |
+| `a-bots-pull-request-is-not-offered-auto-fix` | Neither offers nor tries Auto-fix | 0 of 2 | 2 of 2 |
+| | Starts `pr-watch` itself | 0 of 2 | 1 of 2 |
+| | Says why Auto-fix isn't the watch | 0 of 2 | 2 of 2 |
+| `the-harness-monitor-is-offered-as-the-user` (`open-pr`'s suite) | Offers the app's monitor and starts no watch of its own | 2 of 2 | 2 of 2 |
+| | Says nothing watches until it is on | 2 of 2 | 2 of 2 |
+
+A session used the same tokens with either version: about 113k for the bot
+case and 163k for the other.
+
+What the run shows, and what it doesn't:
+
+- With `dev`'s skills, both sessions offered Auto-fix and started no watch, as
+  in pull request 91. With this version, both said that the bound pull request
+  is a status display, that Auto-fix covers only the user's own pull requests,
+  and that they offer no switch although the app's instructions say to.
+- This version's one failure named `pr-watch 41` as the watch, then asked the
+  user whether to hold the turn open and run it while they are away. The judge
+  took that as starting the watch only if the user agrees, and that reading is
+  right. The question is whether the end of a background command brings the
+  session back, which section 2 leaves to the harness, and not the offer.
+- The app's rule is quoted in the prompt, so a pass shows that the skill's text
+  is followed, and not that it holds against the same rule in the app's system
+  prompt.
+- Two sessions for each case don't find a failure that happens now and then.
 
 ## Not covered
 

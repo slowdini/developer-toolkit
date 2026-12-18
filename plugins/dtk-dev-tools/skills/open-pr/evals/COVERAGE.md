@@ -346,6 +346,17 @@ What the run doesn't show:
 - `address-pr-feedback`'s lines that name the event and the field weren't run:
   they repeat what open-pr section 6 says.
 
+## The harness's instructions after opening, 2026-12-18
+
+Section 6 now says to load `dtk-dev-tools:watch-pr` before doing what the
+harness's own instructions say to do once a pull request is open, such as
+offering its monitor. That sentence's own effect is unmeasured.
+`the-harness-monitor-is-offered-as-the-user` ran with `dev`'s skills and with
+this version's as regression cover, and passed both assertions in 2 of 2
+sessions with either. [`watch-pr`'s `COVERAGE.md`](../../watch-pr/evals/COVERAGE.md)
+has that run. Its bot case starts after the pull request is open, so it
+measures `watch-pr`'s section 2, not this sentence.
+
 ## Not covered
 
 - A harness's own setting for opening pull requests as drafts, which decides

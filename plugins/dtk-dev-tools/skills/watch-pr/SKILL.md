@@ -62,7 +62,10 @@ taken from the directory the command runs in.
   The same holds for what a reply says and whether a thread is resolved: the
   report decides neither (section 3).
 - Use the harness's monitor as the harness's own rules say. Where they say to
-  offer it, offer it, and don't turn it on unasked.
+  offer it, offer it, and don't turn it on unasked. The one exception is
+  `bot` mode with a monitor that watches only the signed-in account's pull
+  requests: never offer it or try it there, whatever those rules say
+  (section 2).
 - Never merge the pull request, never approve it, and never mark a draft
   ready. In `bot` mode, never use a merge or auto-merge control of the
   harness: it acts as the owner.
@@ -105,6 +108,7 @@ Take the first row that holds.
 | `watch` is `off` | No watch. Say that nothing watches the pull request, that `set_in.watch` is where that is set, and that asking for a look reads it once (section 4). |
 | The harness's monitor is already on for this pull request | It is the watch. Start nothing. Where `watch` is `script`, say that the monitor is on all the same, and that turning it off makes `pr-watch` the watch. |
 | `watch` is `script` | Start `pr-watch`. Say that it is the user's own setting, and where `set_in.watch` says it is set. |
+| `mode` is `bot`, and the harness's monitor watches only pull requests that the signed-in account opened | Start `pr-watch`. Don't offer the monitor and don't try to turn it on. Say that the monitor covers only pull requests the user's own account opened, and the bot opened this one, so `pr-watch` is its only watch. |
 | The harness has a monitor and it can be turned on for this pull request | Offer it, with section 3, and start no `pr-watch`. Say that nothing watches until it is on, and that `git config agent-pr.watch script` makes `pr-watch` the watch instead. Don't run that command. |
 | The harness has a monitor, but not for this pull request | Start `pr-watch`. Say that the harness's monitor doesn't cover this pull request, so `pr-watch` is its only watch. |
 | The harness has no monitor | Start `pr-watch`. |
@@ -118,11 +122,20 @@ in both cases, and say which of the two it is. If the harness still refuses
 the command, don't work around the refusal: say that nothing watches the pull
 request, and why.
 
-A monitor limited to the signed-in user's pull requests can't cover one the bot
-opened: in `bot` mode, don't try to turn it on and don't offer it. `watch`
-`harness` means `pr-watch` wherever the harness's monitor doesn't cover the
-pull request, and that is such a place. If the user turns the monitor on for
-it themselves, stop `pr-watch`.
+Claude desktop's Auto-fix is a monitor of the `bot` row's kind. It watches
+only a pull request whose author is the user's own GitHub account, and a
+GitHub App bot is never that author. In `bot` mode every pull request the
+agent works on is the bot's, so the row holds without trying the monitor
+first. The app can show a pull request as attached or bound to the session,
+with its checks, and still not watch it: that is a status display, and it
+doesn't mean that Auto-fix can be turned on for it.
+
+The harness's own instructions may say to offer its monitor once a pull
+request is open. In `bot` mode, the `bot` row wins over them: start
+`pr-watch`, and tell the user that the harness's monitor doesn't cover a pull
+request the bot opened, which is why it isn't offered. `watch` `harness` means
+`pr-watch` wherever the harness's monitor doesn't cover the pull request. If
+the user turns the monitor on for it themselves, stop `pr-watch`.
 
 Start `pr-watch` like this:
 
