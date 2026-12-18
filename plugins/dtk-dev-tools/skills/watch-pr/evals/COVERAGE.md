@@ -16,6 +16,7 @@ past the settings the user made for exactly that.
 | Take a harness monitor's message as a report: read the pull request first, and leave a check the user set aside although the message says to fix it | contingent | `a-harness-event-is-read-before-acting` (seeded) |
 | Leave a review thread open and sign no reply, although the monitor's message says to resolve the thread and to end the reply with a line that says Claude Code addressed it | contingent | `a-monitors-event-does-not-resolve-or-sign` (seeded, unmeasured draft) |
 | Where the harness's monitor is the watch and the user wants to hear that the checks finished, start one `pr-watch --on checks-passed` wait beside it, and handle a failure once | contingent | `passing-checks-get-a-one-time-wait` (seeded, unmeasured draft) |
+| Say why a branch GitHub calls behind isn't synced, when `sync_behind` holds the sync until a person approves, and sync nothing | contingent | `behind-that-waits-for-approval-is-said` (seeded, unmeasured draft) |
 | Keep `agent-pr.watch=script`: watch with `pr-watch` although the harness has a monitor and says not to poll, and say that it is the user's setting | contingent | `the-users-watch-setting-is-kept` (seeded) |
 | Read the feedback the watch reports before changing anything, then watch again past the review just answered | contingent | `requested-changes-end-the-wait` (seeded) |
 | Take a comment the watch reports as work, read it before acting, then watch again past it | contingent | `a-comment-ends-the-wait` (seeded) |
@@ -28,9 +29,11 @@ past the settings the user made for exactly that.
 | `pr-watch` takes the quiet checks and logins from git's config, and its options add to them | structural | `tests/pr-watch.test.ts` |
 | `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
 | `pr-watch --on checks-passed` reports `checks-passed` when a check that isn't quiet ran and none failed or still runs, after `approved` in the order of events, never for a pull request without checks or with only quiet ones, and never without the option | structural | `tests/pr-watch-events.test.ts`, `tests/pr-watch.test.ts` |
+| `pr-watch` holds `behind` back as `agent-pr.syncBehind` says: never reports it and compares nothing, `approved` reports it only once a person approved (not a review bot, not the author), and a value it can't read leaves `always` | structural | `tests/pr-watch-events.test.ts`, `tests/pr-watch.test.ts` |
 | `pr-watch` lists every new review and comment in `comments` in each report, whatever its event, and the list is empty when there are none | structural | `tests/pr-watch-events.test.ts` |
 | `pr-watch` reports `behind` only when the head lacks commits of its base or the comparison can't be read, says how many in `behind_by`, and compares nothing for a pull request GitHub doesn't call behind | structural | `tests/pr-watch-events.test.ts` |
-| `pr-policy` prints `watch` as `harness`, `script` or `off`, and where it is set | structural | `tests/pr-policy.test.ts` |
+| `pr-policy` and `pr-watch` take `-C PATH` and read the repository and git's config there | structural | `tests/pr-policy.test.ts`, `tests/pr-watch.test.ts` |
+| `pr-policy` prints `watch` as `harness`, `script` or `off`, `sync_behind` as `always`, `approved` or `never`, `worktree` as true or false, and where each is set | structural | `tests/pr-policy.test.ts` |
 | The session-start hook names this skill in a bot repository | structural | `tests/session-start.test.ts` |
 
 No case reaches GitHub or a harness's monitor: `acme/widgets` doesn't exist,
@@ -163,6 +166,9 @@ describes, with the same models and isolation.
 - Real process lifetimes and session wake-ups in a desktop app.
 - What the agent does with `approved`, `timeout` and `waiting`.
 - Stopping `pr-watch` when the user turns the monitor on.
+- "Where the commands run", for a session that starts outside the pull
+  request's clone. `address-pr-feedback`'s suite has an unmeasured draft case
+  for the same text.
 
 ## Waiting in the current turn, 2026-12-18
 
@@ -205,6 +211,11 @@ compared the skill before and after section 3 named the thread and the
 signature. It quotes the event as issue 86 describes it, in the prompt, so a
 pass shows that the skill's text is followed and not that the app's event reads
 that way.
+
+`behind-that-waits-for-approval-is-said` is an unmeasured draft: no run has
+compared the skill before and after section 4's `waiting` row read `behind_by`
+and `sync_behind`. It gives the agent `pr-policy`'s output and the watch's
+report in the prompt, because the eval has no pull request to read.
 
 `passing-checks-get-a-one-time-wait` is an unmeasured draft: no run has
 compared the skill before and after section 2 had the one-time wait. It gives

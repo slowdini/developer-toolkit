@@ -4,8 +4,10 @@
 # the events to leave out, separated by spaces. $quiet_checks holds the names of the
 # quiet checks, and $quiet_logins the logins whose conversation comments are quiet.
 # $behind_by is the number of commits of its base that the head lacks, or null when
-# pr-watch compared nothing or couldn't read the comparison. $on holds the events that
-# are only reported when asked for, separated by spaces: checks-passed.
+# pr-watch compared nothing or couldn't read the comparison. $sync_behind says when a
+# branch that is behind is reported as `behind`: always, approved (only once a person
+# approved) or never. $on holds the events that are only reported when asked for,
+# separated by spaces: checks-passed.
 #
 # Output: the report pr-watch prints. Its `event` is null while there is nothing to do.
 # Its `comments` lists the new reviews and comments, whatever the event, and is empty
@@ -48,6 +50,16 @@ def mark(q): if q then {quiet: true} else {} end;
 | (if $after != "" then $after else $answered end) as $since
 | ($pr.reviewDecision == "CHANGES_REQUESTED" and $request != null
    and $request.submittedAt > $since) as $requested
+# A person approved the pull request: GitHub counts it approved, or at least one reviewer
+# who is neither a bot nor its author has an approval as their latest review that approves,
+# requests changes or is dismissed. A plain comment doesn't undo an approval, and a review
+# bot's approval never counts.
+| ($pr.reviewDecision == "APPROVED"
+   or ([$reviews[]
+        | select((.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")
+                 and (from_bot | not) and by != $author)]
+       | group_by(by) | map(max_by(.submittedAt))
+       | any(.[]; .state == "APPROVED"))) as $person_approved
 
 # --- Comments ---
 # Every review that says something, and every comment on the pull request, from anyone
@@ -122,7 +134,8 @@ def mark(q): if q then {quiet: true} else {} end;
    elif $requested and ($ignored | index("changes-requested") | not) then "changes-requested"
    elif $pr.mergeable == "CONFLICTING" and ($ignored | index("conflict") | not) then "conflict"
    elif $pr.mergeStateStatus == "BEHIND" and ($ignored | index("behind") | not)
-     and $behind_by != 0 then "behind"
+     and $behind_by != 0 and $sync_behind != "never"
+     and ($sync_behind != "approved" or $person_approved) then "behind"
    elif $failing and (($running | not) or any($failed[]; .required))
      and ($ignored | index("checks-failed") | not) then "checks-failed"
    elif any($new_comments[]; .quiet | not)

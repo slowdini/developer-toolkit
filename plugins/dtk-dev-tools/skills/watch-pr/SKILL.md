@@ -24,6 +24,31 @@ request that two things watch gets every event handled twice.
 **PAUSE** means ask the stated question and end the turn. Wait for the user's
 answer before continuing.
 
+## Where the commands run
+
+Run every command of this skill in the clone of the pull request's repository,
+or in the worktree of its branch once section 1 of
+`dtk-dev-tools:address-pr-feedback` has picked one.
+
+A session can start somewhere else, such as a workspace repository that holds
+several clones. A bare `gh pr view 41` there reads the workspace's own
+repository, and a pull request with the same number would be read in place of
+the right one.
+
+Before the first read of a pull request, check that
+`gh repo view --json nameWithOwner --jq .nameWithOwner` prints the `OWNER/REPO`
+of the pull request's URL. When it prints another repository, find the clone
+among the folders the session has: the one whose
+`git -C FOLDER remote get-url origin` names that repository. If none does,
+PAUSE and ask where the clone is.
+
+Run each command there for that command alone, and don't move the session's
+working directory: in some harnesses that move lasts. A subshell does it,
+`(cd CLONE && COMMAND)`, as do `git -C CLONE` and the `-C CLONE` of `pr-policy`
+and `pr-watch`. `gh -R OWNER/REPO` from somewhere else isn't enough:
+`pr-policy` and, in `bot` mode, the identity that `gh` and `git` act as are
+taken from the directory the command runs in.
+
 ## Guardrails
 
 - One watch per pull request. Never run `pr-watch` beside a harness monitor
@@ -62,8 +87,9 @@ Read the settings in this repository.
 "<plugin>/scripts/pr-policy"
 ```
 
-It prints JSON. This skill reads `mode`, `watch`, `quiet_checks`,
-`quiet_logins` and `set_in`. If it fails, report its message and stop.
+It prints JSON. This skill reads `mode`, `watch`, `sync_behind`,
+`quiet_checks`, `quiet_logins` and `set_in`. If it fails, report its message and
+stop.
 
 ## 2. Choose what watches
 
@@ -203,8 +229,8 @@ Then act on the report's `event`:
 | `checks-passed` | Every check that isn't quiet finished and none failed. Report it with what the pull request still waits for, from `review_decision` and `merge_state`. Then section 2 again **without** `--on checks-passed`, because the same passing checks would end the next watch at once. Add it again only after a new push, when the user still wants to hear. |
 | `merged` | Report it. Then **REQUIRED:** `dtk-dev-tools:clean-up-branches`, for this pull request alone (`branch-cleanup list --pr NUMBER`). It offers to delete the branch and the worktree that this pull request leaves behind. Don't look for other merged branches, and don't mention any: that is for a release, or for when the user asks. That offer ends the flow. |
 | `closed` | Report it. The flow is finished. Offer no cleanup: the branch can be the only copy of the work. |
-| `timeout` | Report that it still waits and that nothing watches it now. The user asks for the watch again. |
-| `waiting` | Nothing needs doing. Say what it waits for, from `review_decision`, `merge_state` and `checks.pending`. Then section 2. |
+| `timeout` | Report that it still waits and that nothing watches it now. Where `merge_state` is `BEHIND`, say why the branch isn't synced, as for `waiting`. The user asks for the watch again. |
+| `waiting` | Nothing needs doing. Say what it waits for, from `review_decision`, `merge_state` and `checks.pending`. Where `merge_state` is `BEHIND`, say why the branch isn't synced, from `behind_by` and `sync_behind`: `behind_by` `0` means nothing is missing, `approved` means it is synced once a person approved, and `never` means the user syncs it. Then section 2. |
 
 `comments` lists every new review and comment in each report, whatever its
 `event`. A `behind`, `conflict` or `checks-failed` report can carry comments

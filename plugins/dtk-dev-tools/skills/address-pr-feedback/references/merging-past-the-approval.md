@@ -27,7 +27,7 @@ PAUSE with:
 > its commits, pushed by the bot, as a new pull request you can approve. Then
 > I close NUMBER with a link to the new one. Carry it over?
 
-If yes, check the working tree as section 1 says, then:
+If yes, check the working tree as section 1's third case says, then:
 
 ```sh
 git fetch origin

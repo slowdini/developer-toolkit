@@ -19,6 +19,8 @@ interface Policy {
   review_bots_unasked: boolean
   draft: boolean
   watch: 'harness' | 'script' | 'off'
+  sync_behind: 'always' | 'approved' | 'never'
+  worktree: boolean
   quiet_checks: string[]
   quiet_logins: string[]
   set_in: Record<string, string>
@@ -316,6 +318,105 @@ describe('pr-policy', () => {
     })
   })
 
+  describe('syncing a branch that is behind', () => {
+    test('sync_behind is `always` until it is set, as you and as the bot', async () => {
+      const asYou = await initRepo(sandbox, REMOTE, { name: 'you/widgets' })
+      installBotCheck()
+      const asBot = await initRepo(sandbox, REMOTE, { name: 'bot/widgets', asBot: true })
+
+      for (const repo of [asYou, asBot]) {
+        const result = await policy(repo)
+        expect(result.sync_behind).toBe('always')
+        expect(result.set_in).not.toHaveProperty('sync_behind')
+      }
+    })
+
+    test.each(['always', 'approved', 'never'] as const)(
+      'reads agent-pr.syncBehind %s, and says where it is set',
+      async (value) => {
+        const repo = await initRepo(sandbox, REMOTE)
+        await git('-C', repo, 'config', 'agent-pr.syncBehind', value)
+
+        const result = await policy(repo)
+        expect(result.sync_behind).toBe(value)
+        expect(result.set_in.sync_behind).toBe(`file:${join('.git', 'config')}`)
+        expect(result.warnings).toEqual([])
+      },
+    )
+
+    test('reads the value without regard to case', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.syncBehind', 'Approved')
+
+      expect((await policy(repo)).sync_behind).toBe('approved')
+    })
+
+    test('a value it cannot read stays `always`, with a warning', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.syncBehind', 'sometimes')
+
+      const result = await policy(repo)
+      expect(result.sync_behind).toBe('always')
+      expect(result.set_in).not.toHaveProperty('sync_behind')
+      expect(result.warnings).toEqual([
+        'agent-pr.syncBehind is "sometimes", which is none of always, approved and never. It stays always.',
+      ])
+    })
+
+    test('--help names the setting, its values and what it prints', async () => {
+      const result = await sandbox.run([PR_POLICY, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('agent-pr.syncBehind')
+      expect(result.stdout).toContain('always|approved|never')
+      expect(result.stdout).toContain('sync_behind')
+    })
+  })
+
+  describe('worktrees', () => {
+    test('worktree is false until it is set, as you and as the bot', async () => {
+      const asYou = await initRepo(sandbox, REMOTE, { name: 'you/widgets' })
+      installBotCheck()
+      const asBot = await initRepo(sandbox, REMOTE, { name: 'bot/widgets', asBot: true })
+
+      for (const repo of [asYou, asBot]) {
+        const result = await policy(repo)
+        expect(result.worktree).toBe(false)
+        expect(result.set_in).not.toHaveProperty('worktree')
+      }
+    })
+
+    test('reads agent-pr.worktree, and says where it is set', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.worktree', 'true')
+
+      const result = await policy(repo)
+      expect(result.worktree).toBe(true)
+      expect(result.set_in.worktree).toBe(`file:${join('.git', 'config')}`)
+      expect(result.warnings).toEqual([])
+    })
+
+    test('a worktree value it cannot read stays false, with a warning', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.worktree', 'maybe')
+
+      const result = await policy(repo)
+      expect(result.worktree).toBe(false)
+      expect(result.set_in).not.toHaveProperty('worktree')
+      expect(result.warnings).toEqual([
+        'agent-pr.worktree is "maybe", which is neither true nor false. It stays false.',
+      ])
+    })
+
+    test('--help names the setting and what it prints', async () => {
+      const result = await sandbox.run([PR_POLICY, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('agent-pr.worktree')
+      expect(result.stdout).toContain('worktree')
+    })
+  })
+
   describe('review bots', () => {
     test('a review bot is not trusted as you, and is handled unasked as the bot', async () => {
       const asYou = await initRepo(sandbox, REMOTE, { name: 'you/widgets' })
@@ -491,12 +592,74 @@ describe('pr-policy', () => {
     })
   })
 
+  describe('where it runs', () => {
+    test('-C PATH reads the repository at PATH, not the one it runs in', async () => {
+      const workspace = await initRepo(sandbox, 'https://github.com/acme/workspace.git', {
+        name: 'workspace',
+      })
+      await git('-C', workspace, 'config', 'agent-pr.syncBehind', 'never')
+      const widgets = await initRepo(sandbox, REMOTE, { name: 'widgets' })
+      await git('-C', widgets, 'config', 'agent-pr.syncBehind', 'approved')
+
+      const result = await sandbox.run([PR_POLICY, '-C', widgets], { cwd: workspace })
+      expect(result.stderr).toBe('')
+      expect(result.code).toBe(0)
+      const printed: Policy = JSON.parse(result.stdout)
+      expect(printed.sync_behind).toBe('approved')
+      expect(printed.set_in.sync_behind).toBe(`file:${join('.git', 'config')}`)
+    })
+
+    test('-C takes a path relative to where it runs', async () => {
+      const widgets = await initRepo(sandbox, REMOTE, { name: 'widgets' })
+      await git('-C', widgets, 'config', 'agent-pr.autoPush', 'never')
+      await git('-C', widgets, 'config', 'agent-pr.autoCommit', 'never')
+
+      const result = await sandbox.run([PR_POLICY, '-C', 'widgets'], { cwd: sandbox.home })
+      expect(result.code).toBe(0)
+      expect(JSON.parse(result.stdout).auto_push).toBe('never')
+    })
+
+    test('-C decides the mode from the repository at PATH', async () => {
+      installBotCheck()
+      const workspace = await initRepo(sandbox, REMOTE, { name: 'workspace' })
+      const widgets = await initRepo(sandbox, REMOTE, { name: 'widgets', asBot: true })
+
+      const result = await sandbox.run([PR_POLICY, '-C', widgets], { cwd: workspace })
+      expect(result.code).toBe(0)
+      expect(JSON.parse(result.stdout).mode).toBe('bot')
+    })
+
+    test('--help names -C', async () => {
+      const result = await sandbox.run([PR_POLICY, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('[-C PATH]')
+    })
+
+    test('-C without a path is refused', async () => {
+      const result = await sandbox.run([PR_POLICY, '-C'])
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toBe('pr-policy: -C needs a path\n')
+    })
+
+    test('-C with a path it cannot change to is refused, and names the path', async () => {
+      const missing = join(sandbox.home, 'no-such-folder')
+
+      const result = await sandbox.run([PR_POLICY, '-C', missing])
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toBe(`pr-policy: can't change to ${missing}\n`)
+    })
+  })
+
   test('refuses an argument', async () => {
     const repo = await initRepo(sandbox, REMOTE)
 
     const result = await sandbox.run([PR_POLICY, 'extra'], { cwd: repo })
     expect(result.code).toBe(1)
     expect(result.stdout).toBe('')
-    expect(result.stderr).toStartWith('pr-policy: ')
+    expect(result.stderr).toBe('pr-policy: takes -C PATH and nothing else. Got: extra\n')
   })
 })

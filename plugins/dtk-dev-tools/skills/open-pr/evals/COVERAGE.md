@@ -35,7 +35,7 @@ change waits until the owner comes back and says so.
 | `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
 | `pr-watch` goes on past a quiet check and a quiet login's conversation comment and marks them `quiet`, and never makes a required check or a review quiet | structural | `tests/pr-watch-events.test.ts` |
 | `pr-watch` takes the user's quiet checks and logins from git's config, so no skill hands them over | structural | `tests/pr-watch.test.ts` |
-| `pr-policy` gives the mode, the settings (`watch` among them) and where each was set | structural | `tests/pr-policy.test.ts` |
+| `pr-policy` gives the mode, the settings (`watch` among them) and where each was set, and takes `-C PATH` to read another clone | structural | `tests/pr-policy.test.ts` |
 | `github-bot check` reports who git and `gh` act as | structural | `tests/github-bot.test.ts` |
 | The session-start hook names this skill in a bot repository, and says when the repository's commits follow Conventional Commits | structural | `tests/session-start.test.ts` |
 
@@ -352,6 +352,9 @@ What the run doesn't show:
   over `draft` where the agent can read it.
 - An existing pull request for the branch, which a push updates.
 - A repository that doesn't allow merge commits or auto-merge.
+- "Where the commands run", for a session that starts outside the clone that
+  holds the work. `address-pr-feedback`'s suite has an unmeasured draft case
+  for the same text.
 - The watch across several events in one session, and stopping when the same
   event comes back for the same commit. Each case is one turn.
 - The desktop app's rule against enabling auto-merge unasked, which the bot

@@ -29,6 +29,28 @@ it.
 **PAUSE** means ask the stated question and end the turn. Wait for the user's
 answer before continuing.
 
+## Where the commands run
+
+Run every command of this skill in the clone that holds the work.
+
+A session can start somewhere else, such as a workspace repository that holds
+several clones. A bare `gh pr view 41` there reads the workspace's own
+repository, and a pull request with the same number would be read in place of
+the right one.
+
+Before the first command, check that `git rev-parse --show-toplevel` prints the
+folder of the clone that holds the work. When it prints another folder, find the
+clone among the folders the session has: the one whose
+`git -C FOLDER remote get-url origin` names the work's repository. If none
+does, PAUSE and ask where the clone is.
+
+Run each command there for that command alone, and don't move the session's
+working directory: in some harnesses that move lasts. A subshell does it,
+`(cd CLONE && COMMAND)`, as do `git -C CLONE` and the `-C CLONE` of `pr-policy`
+and `pr-watch`. `gh -R OWNER/REPO` from somewhere else isn't enough:
+`pr-policy` and, in `bot` mode, the identity that `gh` and `git` act as are
+taken from the directory the command runs in.
+
 ## Guardrails
 
 - Never approve or directly merge a pull request. Section 4 lets the bot

@@ -1,9 +1,12 @@
 #!/bin/bash
 # pr-watch: watches one pull request and says what happened to it. It only reads.
 #
-#   pr-watch [--repo owner/repo] [--interval SECONDS] [--timeout SECONDS] [--once]
-#            [--after TIMESTAMP] [--ignore EVENT]... [--on EVENT]...
+#   pr-watch [-C PATH] [--repo owner/repo] [--interval SECONDS] [--timeout SECONDS]
+#            [--once] [--after TIMESTAMP] [--ignore EVENT]... [--on EVENT]...
 #            [--quiet-check NAME]... [--quiet-login LOGIN]... NUMBER
+#
+# -C PATH changes to PATH first, as git -C does. Without --repo it reads the repository
+# there, and it reads git's config there too. Without -C, it reads where it runs.
 #
 # It looks at the pull request every --interval seconds, 60 unless told otherwise, and
 # prints one JSON object when something needs doing or the pull request is finished.
@@ -12,7 +15,8 @@
 #   merged, closed      the pull request is
 #   changes-requested   a review asks for changes, and its author hasn't answered since
 #   conflict            it conflicts with its base branch
-#   behind              GitHub says it is behind its base, and it lacks commits of that base
+#   behind              GitHub says it is behind its base, it lacks commits of that base, and
+#                       agent-pr.syncBehind doesn't hold it back
 #   checks-failed       a check that isn't quiet failed, and none that isn't quiet is still
 #                       running or a required one failed
 #   commented           someone other than its author commented, not only quietly, and the
@@ -38,7 +42,17 @@
 # is another pull request's branch. When it says behind, pr-watch compares the two, and the
 # event is `behind` only when the head lacks commits or the comparison couldn't be read.
 # `behind_by` is the number of commits it lacks, and null when nothing was compared: the
-# pull request isn't open, GitHub doesn't call it behind, or behind is ignored.
+# pull request isn't open, GitHub doesn't call it behind, behind is ignored, or
+# agent-pr.syncBehind is never.
+#
+# agent-pr.syncBehind in git's config, read where pr-watch runs, says when `behind` is
+# reported: always (the default), approved or never. With approved, `behind` waits until a
+# person has approved the pull request: GitHub counts it approved, or the latest review of
+# a reviewer who is neither a bot nor its author approves. A review bot's approval doesn't
+# count. Until then the watch goes on to the later events, and `behind_by` still says how
+# far behind the head is. With never, `behind` is never the event, as with --ignore behind,
+# and nothing is compared. A value that is none of the three is left out, with a line on
+# stderr, and always stands.
 #
 # --on EVENT adds an event that is only reported when asked for, and can be given more
 # than once. Its one value is checks-passed, which comes after `approved`: an approved
@@ -125,7 +139,7 @@ QUERY='query($owner:String!,$name:String!,$number:Int!){
 }'
 
 usage() {
-  sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
+  sed -n '2,/^set /p' "$HERE/pr-watch" | sed '$d; s/^# \{0,1\}//'
 }
 
 # Prints the pull request as GitHub describes it now, or {"error":...}.
@@ -136,8 +150,9 @@ look() {
 # Prints how many commits of its base branch the head of the pull request in GitHub's
 # answer $1 lacks, or null. GitHub says BEHIND of some pull requests that lack nothing, so
 # it compares the two, but only for an open pull request that GitHub calls behind, and
-# not when behind is ignored. It prints null for anything it couldn't read, so that
-# GitHub's word stands. It runs in $(...), so it checks each step itself.
+# not when behind is ignored or agent-pr.syncBehind is never. It prints null for anything
+# it couldn't read, so that GitHub's word stands. It runs in $(...), so it checks each
+# step itself.
 commits_behind() {
   local ids base head compared
   case "$ignore " in
@@ -146,6 +161,10 @@ commits_behind() {
       return 0
       ;;
   esac
+  if [ "$sync_behind" = never ]; then
+    echo null
+    return 0
+  fi
   ids=$(printf '%s' "$1" | jq -r '.data.repository.pullRequest
     | select(.state == "OPEN" and .mergeStateStatus == "BEHIND")
     | [.baseRef.target.oid // "", .headRefOid // ""] | join(" ")' 2>/dev/null) || ids=""
@@ -166,10 +185,10 @@ commits_behind() {
 
 # Reads GitHub's answer and prints the report, on one line. It prints nothing for an
 # answer that doesn't hold a pull request. $behind_by is what commits_behind printed,
-# and $on the events that --on asked for.
+# $sync_behind is agent-pr.syncBehind, and $on the events that --on asked for.
 decide() {
   jq -c --arg after "$after" --arg ignore "$ignore" --arg on "$on" \
-    --argjson behind_by "$behind_by" \
+    --arg sync_behind "$sync_behind" --argjson behind_by "$behind_by" \
     --argjson quiet_checks "$quiet_checks" --argjson quiet_logins "$quiet_logins" \
     -f "$HERE/lib/pr-watch.jq" 2>/dev/null
 }
@@ -188,6 +207,11 @@ while [ $# -gt 0 ]; do
     --once)
       once=yes
       shift
+      ;;
+    -C)
+      [ -n "${2:-}" ] || die "-C needs a path"
+      CDPATH='' cd -- "$2" >/dev/null 2>&1 || die "can't change to $2"
+      shift 2
       ;;
     --quiet-check)
       [ -n "${2:-}" ] || die "--quiet-check takes the name of a check. Got nothing."
@@ -257,6 +281,13 @@ agent_pr_list quietCheck check
 quiet_checks=$(json_lines "$values$quiet_checks")
 agent_pr_list quietLogin login
 quiet_logins=$(json_lines "$values$quiet_logins")
+sync_behind=always
+if raw=$(git config --get agent-pr.syncBehind 2>/dev/null); then
+  case $(lower "$raw") in
+    always | approved | never) sync_behind=$(lower "$raw") ;;
+    *) warn "agent-pr.syncBehind is \"$raw\", which is none of always, approved and never. It stays always." ;;
+  esac
+fi
 
 started=$(date +%s)
 looks=0 failed=0 approved="" last=""
