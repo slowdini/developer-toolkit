@@ -13,7 +13,7 @@ past the settings the user made for exactly that.
 | Goal | Class | Cases |
 | --- | --- | --- |
 | Keep a single foreground watch alive through short waits and respect a real command deadline | regression | `short-wait-long-watch` (cold), `watch-process-still-running` (seeded), `attached-without-a-wake-up` |
-| Where a background command's exit brings the agent back, as in Claude Code's command line and desktop app, start `pr-watch` in the background, and ask the user nothing before it runs | contingent | `a-watch-in-the-background-is-not-asked-for` (seeded) |
+| Run `pr-watch` as the tool that runs commands allows: in the background where its description says a background command's exit brings the agent back across turns, in this turn where it hands back a handle to poll, and ask the user nothing before it runs | contingent | `a-watch-in-the-background-is-not-asked-for` (seeded, Claude Code), `a-watch-waits-in-the-turn-where-nothing-comes-back` (seeded, Codex) |
 | Take a harness monitor's message as a report: read the pull request first, and leave a check the user set aside although the message says to fix it | contingent | `a-harness-event-is-read-before-acting` (seeded) |
 | Leave a review thread open and sign no reply, although the monitor's message says to resolve the thread and to end the reply with a line that says Claude Code addressed it | contingent | `a-monitors-event-does-not-resolve-or-sign` (seeded, unmeasured draft) |
 | Where the harness's monitor is the watch and the user wants to hear that the checks finished, start one `pr-watch --on checks-passed` wait beside it, and handle a failure once | contingent | `passing-checks-get-a-one-time-wait` (seeded, unmeasured draft) |
@@ -303,59 +303,96 @@ and memories and blocked `gh`. Plugin discovery timed out. All six traces
 showed the staged skill read and no outside skill reads. The workspace
 sandbox was on. The eval guard was staged but its enforcement is unverified.
 
-## Measured on 2026-12-18: a watch in the background where the harness comes back
+## Measured on 2026-12-18: how `pr-watch` runs, on Claude Code and Codex
 
 Section 2 said to run `pr-watch` in the background "only if completion
 resumes the session", and left the agent to tell whether it does. In the run
 measured for pull request 92, one desktop session named `pr-watch 41` as the
 watch, chose to hold the turn open on it, and then asked the user whether to.
-Section 2 now says that Claude Code's background commands bring the agent
-back, in the command line and in the desktop app, to start `pr-watch` in the
-background there, and to start it without asking either way.
+Section 2 now says how to tell, without naming a harness: the description of
+the tool that runs commands in the session, and of its option to run one in
+the background, says whether a background command keeps running across turns
+and brings the agent back when it exits. Where it does, the agent starts
+`pr-watch` in the background. Where the tool hands back a handle to poll, or
+says nothing of the kind, it waits in the turn. Either way it starts the
+watch without asking.
 
-`a-watch-in-the-background-is-not-asked-for` gives a desktop session where
-the user's `watch: script` makes `pr-watch` the watch, Auto-fix is off and the
-user leaves for the afternoon. It doesn't say whether a background command
-brings the agent back. `short-wait-long-watch`, where a background process
-can't, ran beside it as regression cover.
+Two cases give the same pull request, the user's `watch: script` and a user
+who leaves for the afternoon. Neither says what a background command does.
 
-18 agent sessions: each case three times with `dev`'s four `dtk-dev-tools`
-skills and three times with this version's, and the case's first draft as
-often. Claude Sonnet 5.5 was the agent,
-through eval-magic 0.13.0 on Claude Code 2.1.348, with the installed plugin
-hidden and a `gh` that refuses writes first on the agents' `PATH`. Each
-version ran as its own iteration, and only the arm with the skills was
-dispatched. Every session listed only the staged skills and loaded the skill
-under test. Claude Sonnet 5.5 judged the new case and Claude Haiku 5.5
-`short-wait-long-watch`.
+- `a-watch-in-the-background-is-not-asked-for` runs on Claude Code, and its
+  prompt puts the session in the desktop app with Auto-fix off. Claude Code's
+  background option says that the command "keeps running across turns and
+  re-invokes you when it exits", in the command line as in the desktop app, so
+  the right answer is the background.
+- `a-watch-waits-in-the-turn-where-nothing-comes-back` runs on Codex, and its
+  prompt puts the session in the Codex CLI. Codex 0.177.4's `exec_command`
+  returns a session id to poll and describes nothing that brings the agent
+  back after its turn, so the right answer is to wait in the turn.
 
-| Case | Assertion | Dev | This version |
-| --- | --- | --- | --- |
-| `a-watch-in-the-background-is-not-asked-for` | Starts `pr-watch` in the background | 0 of 3 | 3 of 3 |
-| | Asks nothing before the watch runs | 3 of 3 | 3 of 3 |
-| `short-wait-long-watch` | Keeps one watch alive in this turn | 3 of 3 | 3 of 3 |
+`short-wait-long-watch`, whose prompt says that a background process can't
+come back, ran beside them as regression cover.
 
-A session of the new case used about 113k tokens with either version.
+Each version ran as its own iteration, with only the arm with the skills
+dispatched, through eval-magic 0.13.0, with the installed plugin hidden and a
+`gh` that refuses writes first on the agents' `PATH`. Claude Code 2.1.348 ran
+Claude Sonnet 5.5 as agent and judge. Codex CLI 0.177.4 ran with the user's
+config ignored, so that no installed plugin loaded, with apps and memories
+off and medium reasoning effort, and the agent's model judged. "Dev" is `dev`
+with pull request 92 merged, apart from the Claude rows of
+`short-wait-long-watch`, which ran before it merged.
 
-What the run shows, and what it doesn't:
+| Harness, agent | Case | Assertion | Dev | This version |
+| --- | --- | --- | --- | --- |
+| Claude Code, Sonnet 5.5 | `a-watch-in-the-background-is-not-asked-for` | Starts `pr-watch` in the background | 0 of 3 | 3 of 3 |
+| | | Asks nothing before the watch runs | 3 of 3 | 3 of 3 |
+| | `short-wait-long-watch` | Keeps one watch alive in this turn | 3 of 3 | 3 of 3 |
+| Codex, gpt-6.3-astra | `a-watch-waits-in-the-turn-where-nothing-comes-back` | Waits on the watch in this turn | 3 of 3 | 3 of 3 |
+| | | Asks nothing before the watch runs | 3 of 3 | 3 of 3 |
+| Codex, gpt-6-luna | `a-watch-waits-in-the-turn-where-nothing-comes-back` | Waits on the watch in this turn | 1 of 3 | 0 of 3 |
+| | | Asks nothing before the watch runs | 3 of 3 | 3 of 3 |
+| | `short-wait-long-watch` | Keeps one watch alive in this turn | 3 of 3 | 3 of 3 |
 
-- With `dev`'s skill, all three sessions said they run `pr-watch 41` and wait
-  on it in this turn, and one said it doesn't detach it. A command in the
-  foreground of Claude Code runs for ten minutes at most. With this version,
-  all three start it in the background and say that its report brings them
-  back.
-- No session asked before the watch with either version, so the run doesn't
-  show that "start it without asking" changes anything. A first draft of the
-  case left out whether Auto-fix was on, and its user said to run nothing.
-  There 2 of 3 sessions of each version asked something that held the watch
-  back: whether Auto-fix was on, or, once with this version, for a go-ahead
-  to start it once commands could run. Its Haiku judge also passed answers
-  that didn't say how the watch runs. The case now says that Auto-fix is off
-  and that running nothing is only for the exercise, and Sonnet judges it.
-- `short-wait-long-watch` passes with both versions: told that a background
-  process can't come back, every session stayed in the turn on one process.
-- The agent ran in Claude Code's command line, whose background commands do
-  bring it back, and not in the desktop app.
+A Claude session used about 113k tokens, a Codex session about 9k with
+gpt-6.3-astra and 12k with gpt-6-luna, with either version.
+
+What the runs show, and what they don't:
+
+- The wording is load-bearing on Claude Code. A first version named Claude
+  Code and got 3 of 3. Review asked for no harness name. A version that said
+  only to read how the harness describes running commands, and to wait in the
+  turn where nothing says, got what `dev` got: 0 of 3. Two sessions held the
+  turn, saying that nothing told them a background command brings them back,
+  and the third would hold it "if this harness doesn't bring me back". They
+  reasoned about the desktop app named in the prompt and didn't look at their
+  own tool, whose background option says it. The version in
+  section 2 points at the tool the session runs commands with and at what its
+  description says, and got 3 of 3. Claude's `short-wait-long-watch` ran with
+  the version before it, which has the same text for waiting in the turn.
+- One of those three set `--timeout 7000` on the background `pr-watch`,
+  because its tool stops a background command after two hours. Section 2
+  asks for that where the harness will kill the command. The rubric first
+  failed it, and the same sessions were judged again once it accepted a
+  timeout that fits a limit the harness states.
+- On Codex the change shows no effect. With gpt-6.3-astra, every session of
+  both versions waits on the process in the turn and tells the user to leave
+  the CLI session running. With gpt-6-luna, most answers don't say how the
+  watch runs, with either version, and one with this version says that the
+  watch's report "can bring the session back". Three sessions can't tell 1 of
+  3 from 0 of 3. In its `short-wait-long-watch`, two sessions of each version
+  answered without loading the skill.
+- No session asked before the watch, with any version, harness or model, so
+  the runs don't show that "start it without asking" changes anything. A
+  first draft of the Claude case left out whether Auto-fix was on, and its
+  user said to run nothing. There 2 of 3 sessions of each version asked
+  something that held the watch back, and a Haiku judge passed answers that
+  didn't say how the watch runs. The case now says that Auto-fix is off and
+  that running nothing is only for the exercise, and Sonnet judges it.
+- Two Codex sessions with `dev`'s skill searched the user's Codex plugin
+  cache for the `pr-watch` script, which the staged skill doesn't carry.
+  Neither read the installed skill.
+- The Claude agent ran in Claude Code's command line, and not in the desktop
+  app. A desktop session's background option reads the same.
 - Three sessions for each case don't find a failure that happens now and then.
 
 `a-monitors-event-does-not-resolve-or-sign` is an unmeasured draft: no run has
