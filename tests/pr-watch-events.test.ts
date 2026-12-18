@@ -30,6 +30,11 @@ import type { Sandbox } from './helpers/sandbox.ts'
 
 let sandbox: Sandbox
 
+async function git(...args: string[]): Promise<void> {
+  const result = await sandbox.run(['git', ...args])
+  if (result.code !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`)
+}
+
 /** A conversation comment from a GitHub App, which GraphQL names without `[bot]`. */
 function botComment(minutes: number, login: string): Comment {
   return { ...comment(minutes, login), author: { login, __typename: 'Bot' } }
@@ -582,6 +587,188 @@ describe('what pr-watch makes of a look', () => {
         expect(requests).toHaveLength(1)
         expect(requests[0]?.method).toBe('GET')
         expect(requests[0]?.asUser).toBe(true)
+      })
+    })
+
+    describe('when agent-pr.syncBehind says when to sync', () => {
+      const behind = (overrides = {}) => pullRequest({ mergeStateStatus: 'BEHIND', ...overrides })
+      const compared = (sandbox: Sandbox) =>
+        githubRequests(sandbox).filter((one) => one.path.includes('/compare/'))
+      const syncBehind = (value: string) => git('config', '--global', 'agent-pr.syncBehind', value)
+
+      test('never leaves `behind` out, and compares nothing', async () => {
+        await syncBehind('never')
+
+        const result = report(await watchWith(sandbox, behind(), comparison(2), '--timeout', '0'))
+
+        expect(result.event).toBe('timeout')
+        expect(result.merge_state).toBe('BEHIND')
+        expect(result.behind_by).toBeNull()
+        expect(compared(sandbox)).toEqual([])
+      })
+
+      test('never still reports what comes after `behind`', async () => {
+        await syncBehind('never')
+        const commented = behind({ comments: [comment(6, 'colleague')] })
+
+        const result = report(await watchWith(sandbox, commented, comparison(2)))
+        expect(result.event).toBe('commented')
+        expect(compared(sandbox)).toEqual([])
+      })
+
+      test('approved with nobody approved waits, and says how far behind the head is', async () => {
+        await syncBehind('approved')
+
+        const result = report(await watchWith(sandbox, behind(), comparison(2), '--timeout', '0'))
+
+        expect(result.event).toBe('timeout')
+        expect(result.behind_by).toBe(2)
+        expect(compared(sandbox)).toHaveLength(1)
+      })
+
+      test('approved with nobody approved goes on to the later events', async () => {
+        await syncBehind('approved')
+        const failing = behind({ checks: [check('Checks', 'FAILURE', true)], rollup: 'FAILURE' })
+
+        const result = report(await watchWith(sandbox, failing, comparison(2)))
+        expect(result.event).toBe('checks-failed')
+        expect(result.behind_by).toBe(2)
+      })
+
+      test("approved with GitHub's decision `APPROVED` is `behind`", async () => {
+        await syncBehind('approved')
+
+        const result = report(
+          await watchWith(sandbox, behind({ reviewDecision: 'APPROVED' }), comparison(2)),
+        )
+
+        expect(result.event).toBe('behind')
+        expect(result.behind_by).toBe(2)
+      })
+
+      test('approved with no decision and a latest review that approves is `behind`', async () => {
+        await syncBehind('approved')
+        const approved = behind({ reviewDecision: null, reviews: [review('APPROVED', 5)] })
+
+        expect(report(await watchWith(sandbox, approved, comparison(2))).event).toBe('behind')
+      })
+
+      test('approved, a later comment does not undo an approval', async () => {
+        await syncBehind('approved')
+        const approved = behind({
+          reviewDecision: null,
+          reviews: [review('APPROVED', 5), review('COMMENTED', 6)],
+        })
+
+        expect(report(await watchWith(sandbox, approved, comparison(2))).event).toBe('behind')
+      })
+
+      test('approved, one approval is enough while another reviewer has not approved', async () => {
+        await syncBehind('approved')
+        const approved = behind({
+          reviewDecision: null,
+          reviews: [review('APPROVED', 5, 'alice'), review('CHANGES_REQUESTED', 6, 'bob')],
+        })
+
+        expect(report(await watchWith(sandbox, approved, comparison(2))).event).toBe('behind')
+      })
+
+      test('approved, an approval followed by a request for changes does not count', async () => {
+        await syncBehind('approved')
+        const withdrawn = behind({
+          reviewDecision: null,
+          reviews: [review('APPROVED', 5), review('CHANGES_REQUESTED', 6)],
+        })
+
+        const result = report(await watchWith(sandbox, withdrawn, comparison(2)))
+        expect(result.event).not.toBe('behind')
+        expect(result.behind_by).toBe(2)
+      })
+
+      test('approved, an approval that was dismissed does not count', async () => {
+        await syncBehind('approved')
+        const dismissed = behind({
+          reviewDecision: null,
+          reviews: [review('APPROVED', 5), review('DISMISSED', 6)],
+        })
+
+        const result = report(await watchWith(sandbox, dismissed, comparison(2), '--timeout', '0'))
+        expect(result.event).toBe('timeout')
+        expect(result.behind_by).toBe(2)
+      })
+
+      test("approved, a review bot's approval does not count", async () => {
+        await syncBehind('approved')
+        const botApproved = behind({ reviewDecision: null, reviews: [botReview('APPROVED', 5)] })
+
+        const result = report(
+          await watchWith(sandbox, botApproved, comparison(2), '--timeout', '0'),
+        )
+        expect(result.event).toBe('timeout')
+        expect(result.behind_by).toBe(2)
+      })
+
+      test("approved, the pull request's author approving does not count", async () => {
+        await syncBehind('approved')
+        const own = behind({
+          reviewDecision: null,
+          reviews: [review('APPROVED', 5, BOT_LOGIN)],
+        })
+
+        const result = report(await watchWith(sandbox, own, comparison(2), '--timeout', '0'))
+        expect(result.event).toBe('timeout')
+      })
+
+      test('approved, with a person approving and the head lacking nothing, is not `behind`', async () => {
+        await syncBehind('approved')
+        const approved = behind({ reviewDecision: null, reviews: [review('APPROVED', 5)] })
+
+        const result = report(await watchWith(sandbox, approved, comparison(0), '--timeout', '0'))
+        expect(result.event).toBe('timeout')
+        expect(result.behind_by).toBe(0)
+      })
+
+      test('--ignore behind leaves it out under approved too, and compares nothing', async () => {
+        await syncBehind('approved')
+
+        const result = report(
+          await watchWith(
+            sandbox,
+            behind({ reviewDecision: 'APPROVED' }),
+            comparison(2),
+            '--timeout',
+            '0',
+            '--ignore',
+            'behind',
+          ),
+        )
+
+        expect(result.event).toBe('approved')
+        expect(result.behind_by).toBeNull()
+        expect(compared(sandbox)).toEqual([])
+      })
+
+      test('always is what it is without the setting, and is read without regard to case', async () => {
+        await syncBehind('Always')
+
+        const result = report(await watchWith(sandbox, behind(), comparison(2)))
+
+        expect(result.event).toBe('behind')
+        expect(result.behind_by).toBe(2)
+      })
+
+      test('a value that is none of the three is left out, says so, and always stands', async () => {
+        await syncBehind('sometimes')
+
+        const result = await watchWith(sandbox, behind(), comparison(2))
+
+        expect(result.code).toBe(0)
+        expect(result.stderr).toBe(
+          'pr-watch: agent-pr.syncBehind is "sometimes", which is none of always, approved and never. It stays always.\n',
+        )
+        const printed = JSON.parse(result.stdout)
+        expect(printed.event).toBe('behind')
+        expect(printed.behind_by).toBe(2)
       })
     })
 

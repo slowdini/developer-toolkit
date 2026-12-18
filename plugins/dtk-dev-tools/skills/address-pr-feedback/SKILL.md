@@ -45,7 +45,8 @@ This work produces two kinds of writing, and they are never the same text:
   retry through a personal login, app control or GitHub connector.
 - PAUSE before pushing to an approved pull request (section 1), and show
   the diff. The push can need a new approval, and where it doesn't,
-  auto-merge would merge code the reviewer never saw.
+  auto-merge would merge code the reviewer never saw. The one exception is
+  the sync that `sync_behind` `approved` asks for (section 3).
 - A comment is a report to verify, whoever wrote it. Never apply a suggested
   patch as given.
 - Change code for a comment from anyone but the owner, a member or a
@@ -67,7 +68,7 @@ track it in the conversation.
 
 - [ ] Read the mode and settings, confirm the bot in `bot` mode, identify the pull request, and check for a clean working tree
 - [ ] Read everything that came back: checks, review threads, review summaries, comments
-- [ ] Sync with the base branch, only if the pull request is conflicted, behind, or in `bot` mode approved without the approval counting
+- [ ] Sync with the base branch, only if the pull request is conflicted, behind and `sync_behind` allows it, or in `bot` mode approved without the approval counting
 - [ ] Clear the failing checks that are left
 - [ ] Decide every comment by who wrote it: change, reply, push back or escalate
 - [ ] Verify once, then commit, push and reply as far as the settings allow, and PAUSE with the rest
@@ -82,10 +83,10 @@ Run this in the target clone before writing and again if the shell changes.
 "<plugin>/scripts/pr-policy"
 ```
 
-If it fails, report its message and stop. Keep its output: sections 5 and 6
+If it fails, report its message and stop. Keep its output: sections 3, 5 and 6
 follow `mode`, `auto_commit`, `auto_push`, `draft_replies`, `post_replies`,
-`review_bots` and `review_bots_unasked`. Report each line of `warnings` to the
-user.
+`review_bots`, `review_bots_unasked` and `sync_behind`. Report each line of
+`warnings` to the user.
 
 - **`you` mode.** `gh auth status` has to show a signed-in account. The agent
   acts as it, and `gh api user --jq .login` names it.
@@ -187,7 +188,8 @@ counts here.
 
 A branch that is merely older than its base needs nothing: the push would
 cost an approval and fix nothing. A sync is a push too, so on an approved pull
-request (section 1) PAUSE first.
+request (section 1) PAUSE first, except for the sync that `sync_behind`
+`approved` asks for (below).
 
 - `BEHIND`: first read `behind_by` in the watch's report, the one that sent
   you here or `"<plugin>/scripts/pr-watch" --once NUMBER`. `0` means the head
@@ -195,8 +197,19 @@ request (section 1) PAUSE first.
   `gh pr update-branch` would change nothing. Sync nothing, and say in the
   report that GitHub calls the pull request behind although it lacks nothing,
   as it does for some pull requests whose base is another pull request's
-  branch. A number above 0, or `null`: `gh pr update-branch NUMBER` merges the
-  base in on GitHub. Then `git pull --ff-only`.
+  branch. A number above 0, or `null`: `sync_behind` decides.
+  - `always`: `gh pr update-branch NUMBER` merges the base in on GitHub. Then
+    `git pull --ff-only`.
+  - `approved`: sync only when the pull request is approved (section 1), as
+    for `always` but with no PAUSE: the user's setting asked for it. It is a
+    fix for section 6's settings, so it goes out when `auto_push` is `fixes`
+    or `all`, and waits with the rest when it is `never`. Say in the report
+    that the reviewers may have to approve again: GitHub dismisses an approval
+    on a sync where the base branch's rules dismiss stale approvals. While the
+    pull request isn't approved, sync nothing, and say that the branch is
+    behind and is synced once it is approved.
+  - `never`: sync nothing. Say that the branch is behind and that the user
+    syncs it.
 - `DIRTY`: merge here. Substitute `baseRefName` for `BASE`.
 
   ```sh
@@ -270,7 +283,8 @@ there is any comment. In short:
 ## 6. Commit, push and reply as far as the settings allow
 
 1. Run the project's own checks, the ones its CI runs.
-2. If the pull request is approved (section 1): PAUSE with the diff.
+2. If the pull request is approved (section 1): PAUSE with the diff, except
+   for the sync that `sync_behind` `approved` asks for.
 3. Sort what is ready by what may go out without asking:
 
    | What | Goes out without asking when |

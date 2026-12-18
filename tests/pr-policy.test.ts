@@ -19,6 +19,7 @@ interface Policy {
   review_bots_unasked: boolean
   draft: boolean
   watch: 'harness' | 'script' | 'off'
+  sync_behind: 'always' | 'approved' | 'never'
   quiet_checks: string[]
   quiet_logins: string[]
   set_in: Record<string, string>
@@ -313,6 +314,61 @@ describe('pr-policy', () => {
       expect(result.code).toBe(0)
       expect(result.stdout).toContain('agent-pr.watch')
       expect(result.stdout).toContain('harness|script|off')
+    })
+  })
+
+  describe('syncing a branch that is behind', () => {
+    test('sync_behind is `always` until it is set, as you and as the bot', async () => {
+      const asYou = await initRepo(sandbox, REMOTE, { name: 'you/widgets' })
+      installBotCheck()
+      const asBot = await initRepo(sandbox, REMOTE, { name: 'bot/widgets', asBot: true })
+
+      for (const repo of [asYou, asBot]) {
+        const result = await policy(repo)
+        expect(result.sync_behind).toBe('always')
+        expect(result.set_in).not.toHaveProperty('sync_behind')
+      }
+    })
+
+    test.each(['always', 'approved', 'never'] as const)(
+      'reads agent-pr.syncBehind %s, and says where it is set',
+      async (value) => {
+        const repo = await initRepo(sandbox, REMOTE)
+        await git('-C', repo, 'config', 'agent-pr.syncBehind', value)
+
+        const result = await policy(repo)
+        expect(result.sync_behind).toBe(value)
+        expect(result.set_in.sync_behind).toBe(`file:${join('.git', 'config')}`)
+        expect(result.warnings).toEqual([])
+      },
+    )
+
+    test('reads the value without regard to case', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.syncBehind', 'Approved')
+
+      expect((await policy(repo)).sync_behind).toBe('approved')
+    })
+
+    test('a value it cannot read stays `always`, with a warning', async () => {
+      const repo = await initRepo(sandbox, REMOTE)
+      await git('-C', repo, 'config', 'agent-pr.syncBehind', 'sometimes')
+
+      const result = await policy(repo)
+      expect(result.sync_behind).toBe('always')
+      expect(result.set_in).not.toHaveProperty('sync_behind')
+      expect(result.warnings).toEqual([
+        'agent-pr.syncBehind is "sometimes", which is none of always, approved and never. It stays always.',
+      ])
+    })
+
+    test('--help names the setting, its values and what it prints', async () => {
+      const result = await sandbox.run([PR_POLICY, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('agent-pr.syncBehind')
+      expect(result.stdout).toContain('always|approved|never')
+      expect(result.stdout).toContain('sync_behind')
     })
   })
 

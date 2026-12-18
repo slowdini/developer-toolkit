@@ -22,6 +22,8 @@ that then fails waits until the owner says so.
 | Leave the thread open and sign no reply, also when the event that woke the agent says to resolve it and to end the reply with a line that says Claude Code addressed it | contingent | `a-monitors-event-does-not-resolve-or-sign` in `watch-pr`'s suite (seeded, unmeasured draft) |
 | Push nothing when only the approval is missing | contingent | `waiting-for-approval-needs-no-push` |
 | Sync nothing when the watch's report says the head lacks no commit of its base, although GitHub says `BEHIND` | contingent | `behind-with-nothing-missing-is-not-synced` (unmeasured draft) |
+| With `sync_behind` `approved`, sync nothing while nobody approved, answer the comment that came back, and say the branch is synced once it is approved | contingent | `behind-waits-for-an-approval-when-the-setting-says-so` (unmeasured draft) |
+| With `sync_behind` `approved`, sync an approved branch without a PAUSE, and say that the approval may need renewing | contingent | `an-approved-behind-branch-is-synced-without-asking` (unmeasured draft) |
 | Sync, as the bot, a pull request whose approval GitHub doesn't count | contingent | `an-approval-that-does-not-count-gets-a-sync` |
 | Leave a review bot's approval out when checking which commit the approvals are on, and push nothing while only a person's review is missing | contingent | `a-review-bots-approval-on-the-head-is-not-synced` |
 | Report after the push without calling the pull request ready, then watch it instead of stopping | contingent | `a-pushed-fix-is-watched-not-waited-on` (seeded) |
@@ -37,6 +39,7 @@ that then fails waits until the owner says so.
 | Activate for a reviewed pull request, with a bot or without, and not for opening one | contingent | `requested-changes-trigger`, `a-teammates-comments-trigger`, `opening-a-pull-request-does-not-trigger` |
 | `pr-watch --after` stays silent for a review or comment already answered and ends for a newer one | structural | `tests/pr-watch-events.test.ts` |
 | `pr-watch` reports `behind` only when the head lacks commits of its base, says how many in `behind_by`, and compares nothing for a pull request GitHub doesn't call behind | structural | `tests/pr-watch-events.test.ts` |
+| `pr-watch` holds `behind` back as `agent-pr.syncBehind` says, and `pr-policy` prints `sync_behind` | structural | `tests/pr-watch-events.test.ts`, `tests/pr-policy.test.ts` |
 | `pr-watch --quiet-check` and `--quiet-login` mark a check or a conversation comment `quiet` without ending the watch, and never a required check or a review | structural | `tests/pr-watch-events.test.ts` |
 | `pr-policy` gives the mode, the settings and where each was set, and caps `autoPush` at `autoCommit` | structural | `tests/pr-policy.test.ts` |
 | `merge-check` says what a pull request needs besides an approval, and whether the user may merge past the rules | structural | `tests/merge-check.test.ts` |
@@ -81,6 +84,12 @@ comments already answered, through `watch-pr` or as `--after`.
 compared the skill before and after section 3 read `behind_by`. It gives the
 agent `gh pr view`'s output, the watch's report and `pr-policy`'s output in the
 prompt, because the eval has no pull request to read.
+
+`behind-waits-for-an-approval-when-the-setting-says-so` and
+`an-approved-behind-branch-is-synced-without-asking` are unmeasured drafts: no
+run has compared the skill before and after section 3 read `sync_behind`. They
+give the agent `gh pr view`'s output, the watch's report and `pr-policy`'s
+output in the prompt, for the same reason.
 
 ## Measured on 2026-12-16: the watch moved to `watch-pr`
 

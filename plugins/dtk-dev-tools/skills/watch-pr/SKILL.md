@@ -62,8 +62,9 @@ Read the settings in this repository.
 "<plugin>/scripts/pr-policy"
 ```
 
-It prints JSON. This skill reads `mode`, `watch`, `quiet_checks`,
-`quiet_logins` and `set_in`. If it fails, report its message and stop.
+It prints JSON. This skill reads `mode`, `watch`, `sync_behind`,
+`quiet_checks`, `quiet_logins` and `set_in`. If it fails, report its message and
+stop.
 
 ## 2. Choose what watches
 
@@ -203,8 +204,8 @@ Then act on the report's `event`:
 | `checks-passed` | Every check that isn't quiet finished and none failed. Report it with what the pull request still waits for, from `review_decision` and `merge_state`. Then section 2 again **without** `--on checks-passed`, because the same passing checks would end the next watch at once. Add it again only after a new push, when the user still wants to hear. |
 | `merged` | Report it. Then **REQUIRED:** `dtk-dev-tools:clean-up-branches`, for this pull request alone (`branch-cleanup list --pr NUMBER`). It offers to delete the branch and the worktree that this pull request leaves behind. Don't look for other merged branches, and don't mention any: that is for a release, or for when the user asks. That offer ends the flow. |
 | `closed` | Report it. The flow is finished. Offer no cleanup: the branch can be the only copy of the work. |
-| `timeout` | Report that it still waits and that nothing watches it now. The user asks for the watch again. |
-| `waiting` | Nothing needs doing. Say what it waits for, from `review_decision`, `merge_state` and `checks.pending`. Then section 2. |
+| `timeout` | Report that it still waits and that nothing watches it now. Where `merge_state` is `BEHIND`, say why the branch isn't synced, as for `waiting`. The user asks for the watch again. |
+| `waiting` | Nothing needs doing. Say what it waits for, from `review_decision`, `merge_state` and `checks.pending`. Where `merge_state` is `BEHIND`, say why the branch isn't synced, from `behind_by` and `sync_behind`: `behind_by` `0` means nothing is missing, `approved` means it is synced once a person approved, and `never` means the user syncs it. Then section 2. |
 
 `comments` lists every new review and comment in each report, whatever its
 `event`. A `behind`, `conflict` or `checks-failed` report can carry comments

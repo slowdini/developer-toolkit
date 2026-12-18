@@ -140,6 +140,14 @@ describe('pr-watch', () => {
       expect(result.stdout).toContain('behind_by')
     })
 
+    test('--help names agent-pr.syncBehind and what it can hold back', async () => {
+      const result = await sandbox.run([PR_WATCH, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('agent-pr.syncBehind')
+      expect(result.stdout).toContain('always (the default), approved or never')
+    })
+
     test('refuses --once together with --timeout, and says why', async () => {
       const result = await sandbox.run([PR_WATCH, '--repo', REPO, '--once', '--timeout', '5', '41'])
 
