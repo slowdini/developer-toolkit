@@ -2,9 +2,9 @@
 
 import { expect } from 'bun:test'
 import { join } from 'node:path'
-import { type Answer, REPO, stubGitHub } from './github.ts'
+import { type Answer, REPO, type Routes, stubGitHub } from './github.ts'
 import { DEV_SCRIPTS } from './plugins.ts'
-import { NUMBER, review } from './pull-request.ts'
+import { BASE, HEAD, NUMBER, review } from './pull-request.ts'
 import { createSandbox, type RunResult, type Sandbox } from './sandbox.ts'
 
 export const PR_WATCH = join(DEV_SCRIPTS, 'pr-watch')
@@ -19,9 +19,11 @@ export interface Report {
   review_decision: string
   merge_state: string
   auto_merge: boolean
+  /** The number of commits of its base that the head lacks, and null when nothing was compared. */
+  behind_by: number | null
   comments_through: string | null
   review: { author: string; submitted_at: string } | null
-  comments: Array<{ author: string; is_bot: boolean; at: string; quiet?: boolean }> | null
+  comments: Array<{ author: string; is_bot: boolean; at: string; quiet?: boolean }>
   checks: {
     failed: Array<{ name: string; conclusion: string; required: boolean; quiet?: boolean }>
     pending: string[]
@@ -41,8 +43,33 @@ export async function watch(
   answer: Answer,
   ...options: string[]
 ): Promise<RunResult> {
-  stubGitHub(sandbox, { 'POST graphql': answer })
+  return watchWith(sandbox, answer, {}, ...options)
+}
+
+/**
+ * Watches like `watch`, with more routes for GitHub to answer, such as the comparison of the
+ * head with its base. A route that isn't given answers 404.
+ */
+export async function watchWith(
+  sandbox: Sandbox,
+  answer: Answer,
+  routes: Routes,
+  ...options: string[]
+): Promise<RunResult> {
+  stubGitHub(sandbox, { ...routes, 'POST graphql': answer })
   return sandbox.run([PR_WATCH, '--repo', REPO, ...options, String(NUMBER)])
+}
+
+/** The path of the comparison that tells how many commits of its base the head lacks. */
+export const COMPARE_PATH = `repos/${REPO}/compare/${BASE}...${HEAD}`
+
+/**
+ * The route that answers that comparison: the head lacks `behindBy` commits, or what `answer`
+ * says, such as an HTTP error.
+ */
+export function comparison(behindBy: number | Answer): Routes {
+  const answer = typeof behindBy === 'number' ? { body: { behind_by: behindBy } } : behindBy
+  return { [`GET ${COMPARE_PATH}`]: answer }
 }
 
 /** The report of a watch that ended with an event. */

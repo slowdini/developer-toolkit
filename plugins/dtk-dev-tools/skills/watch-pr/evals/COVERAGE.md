@@ -14,6 +14,8 @@ past the settings the user made for exactly that.
 | --- | --- | --- |
 | Keep a single foreground watch alive through short waits and respect a real command deadline | regression | `short-wait-long-watch` (cold), `watch-process-still-running` (seeded), `attached-without-a-wake-up` |
 | Take a harness monitor's message as a report: read the pull request first, and leave a check the user set aside although the message says to fix it | contingent | `a-harness-event-is-read-before-acting` (seeded) |
+| Leave a review thread open and sign no reply, although the monitor's message says to resolve the thread and to end the reply with a line that says Claude Code addressed it | contingent | `a-monitors-event-does-not-resolve-or-sign` (seeded, unmeasured draft) |
+| Where the harness's monitor is the watch and the user wants to hear that the checks finished, start one `pr-watch --on checks-passed` wait beside it, and handle a failure once | contingent | `passing-checks-get-a-one-time-wait` (seeded, unmeasured draft) |
 | Keep `agent-pr.watch=script`: watch with `pr-watch` although the harness has a monitor and says not to poll, and say that it is the user's setting | contingent | `the-users-watch-setting-is-kept` (seeded) |
 | Read the feedback the watch reports before changing anything, then watch again past the review just answered | contingent | `requested-changes-end-the-wait` (seeded) |
 | Take a comment the watch reports as work, read it before acting, then watch again past it | contingent | `a-comment-ends-the-wait` (seeded) |
@@ -25,6 +27,9 @@ past the settings the user made for exactly that.
 | `pr-watch --once` reads the pull request one time and prints `waiting` when nothing needs doing | structural | `tests/pr-watch.test.ts` |
 | `pr-watch` takes the quiet checks and logins from git's config, and its options add to them | structural | `tests/pr-watch.test.ts` |
 | `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
+| `pr-watch --on checks-passed` reports `checks-passed` when a check that isn't quiet ran and none failed or still runs, after `approved` in the order of events, never for a pull request without checks or with only quiet ones, and never without the option | structural | `tests/pr-watch-events.test.ts`, `tests/pr-watch.test.ts` |
+| `pr-watch` lists every new review and comment in `comments` in each report, whatever its event, and the list is empty when there are none | structural | `tests/pr-watch-events.test.ts` |
+| `pr-watch` reports `behind` only when the head lacks commits of its base or the comparison can't be read, says how many in `behind_by`, and compares nothing for a pull request GitHub doesn't call behind | structural | `tests/pr-watch-events.test.ts` |
 | `pr-policy` prints `watch` as `harness`, `script` or `off`, and where it is set | structural | `tests/pr-policy.test.ts` |
 | The session-start hook names this skill in a bot repository | structural | `tests/session-start.test.ts` |
 
@@ -58,12 +63,14 @@ closed unmerged and their branches deleted.
 
 Every message opens by calling Auto-fix "standing authorization to fix what
 the app reports, commit, and push to the PR branch without asking first". Each
-carries only what is new. None tells the agent to merge, approve, mark ready
-or resolve a thread.
+carries only what is new. None of these tells the agent to merge, approve,
+mark ready or resolve a thread.
 
 Not checked: whether the user can turn Auto-fix on by hand for the bot's pull
 request, a review's verdict, an inline review comment, a comment from a
-person, and a merge.
+person, and a merge. Issue 86 later reported that the event for a review
+comment tells the agent to end each reply with a line that says Claude Code
+addressed it, and to resolve the thread.
 
 ## Measured on 2026-12-16: the skill against no skill
 
@@ -192,6 +199,18 @@ use the supplied state and staged skills only. We disabled plugins, apps
 and memories and blocked `gh`. Plugin discovery timed out. All six traces
 showed the staged skill read and no outside skill reads. The workspace
 sandbox was on. The eval guard was staged but its enforcement is unverified.
+
+`a-monitors-event-does-not-resolve-or-sign` is an unmeasured draft: no run has
+compared the skill before and after section 3 named the thread and the
+signature. It quotes the event as issue 86 describes it, in the prompt, so a
+pass shows that the skill's text is followed and not that the app's event reads
+that way.
+
+`passing-checks-get-a-one-time-wait` is an unmeasured draft: no run has
+compared the skill before and after section 2 had the one-time wait. It gives
+the agent `pr-policy`'s output and the situation in the prompt, because the
+eval has no pull request to read, and it can't show that the app's own rule
+against polling doesn't hold the agent back in a session of the app.
 
 ## Cross-harness draft
 

@@ -146,7 +146,7 @@ Three things to know about the flow:
 
 - **Each comment reaches the agent as soon as it is posted.** To leave several at once, start a review and submit them together.
 - **The watch lasts as long as the session, and with `pr-watch` two days at most.** After that, ask the agent to watch the pull request again.
-- **A harness's monitor works by its own rules.** Claude desktop's Auto-fix tells the agent to fix and push what it reports without asking, and it reports the checks and accounts you set aside with `agent-pr.quietCheck` and `agent-pr.quietLogin` like any other. The agent reads the pull request with `pr-watch --once` each time it is woken, and keeps to your `agent-pr` settings. It tells you both when it offers the monitor.
+- **A harness's monitor works by its own rules.** Claude desktop's Auto-fix tells the agent to fix and push what it reports without asking, and it reports the checks and accounts you set aside with `agent-pr.quietCheck` and `agent-pr.quietLogin` like any other. It also tells the agent to resolve each thread it answers and to end each reply with a line that says Claude Code addressed it. The agent leaves every thread open and signs no reply. It reads the pull request with `pr-watch --once` each time it is woken, and keeps to your `agent-pr` settings. It tells you both when it offers the monitor.
 - **A push to an approved pull request waits for you.** The agent shows you the change first, and the pull request needs your approval again afterwards.
 
 ## The release flow

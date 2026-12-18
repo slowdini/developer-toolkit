@@ -3,9 +3,13 @@
 # Input: GitHub's answer to pr-watch's query. $after is a time or "", and $ignore holds
 # the events to leave out, separated by spaces. $quiet_checks holds the names of the
 # quiet checks, and $quiet_logins the logins whose conversation comments are quiet.
+# $behind_by is the number of commits of its base that the head lacks, or null when
+# pr-watch compared nothing or couldn't read the comparison. $on holds the events that
+# are only reported when asked for, separated by spaces: checks-passed.
 #
 # Output: the report pr-watch prints. Its `event` is null while there is nothing to do.
-# Nothing comes out when the answer doesn't hold a pull request.
+# Its `comments` lists the new reviews and comments, whatever the event, and is empty
+# when there are none. Nothing comes out when the answer doesn't hold a pull request.
 #
 # Times are compared as text: GitHub prints every one as YYYY-MM-DDTHH:MM:SSZ, which
 # sorts the way time runs.
@@ -52,7 +56,9 @@ def mark(q): if q then {quiet: true} else {} end;
 # matter. A later approval of the same reviewer answers it. A dismissed review no longer
 # counts. A request for changes that is left out with --ignore isn't brought back as a
 # comment. A conversation comment from a quiet login is quiet: it is listed, but it
-# doesn't end the watch. That login's reviews aren't quiet.
+# doesn't end the watch. That login's reviews aren't quiet. The new ones are in every
+# report, whichever event it has: only `commented` is about them, but a report of another
+# event doesn't hide them.
 | [$reviews[] | select(.state == "APPROVED")] as $approvals
 | ($ignored | index("changes-requested") != null) as $no_requests
 | ([$reviews[] | select(by != $author and .state != "DISMISSED")
@@ -76,7 +82,7 @@ def mark(q): if q then {quiet: true} else {} end;
 #
 # A quiet check is one that nothing requires and that has one of the quiet names, whole.
 # It is listed as failed or pending, but it neither ends the watch nor holds back an
-# approval.
+# approval, nor is it one of the checks that passed.
 | $pr.statusCheckRollup as $rollup
 | ([$rollup.contexts.nodes[]?] | to_entries) as $listed
 | ([$listed[] | select(.value.__typename != "CheckRun")]
@@ -104,17 +110,25 @@ def mark(q): if q then {quiet: true} else {} end;
    else any($checks[]; (.done or .quiet) | not) end) as $running
 | (if $more then ($rollup.state == "FAILURE" or $rollup.state == "ERROR")
    else any($failed[]; .quiet | not) end) as $failing
+# The checks have finished without a failure: at least one that isn't quiet ran, none of
+# them is still running, and none failed. With more checks than one page, GitHub's own
+# summary says so.
+| (if $more then $rollup.state == "SUCCESS"
+   else any($checks[]; .quiet | not) and ($running | not) and ($failing | not) end)
+  as $checks_passed
 
 | (if $pr.state == "MERGED" then "merged"
    elif $pr.state == "CLOSED" then "closed"
    elif $requested and ($ignored | index("changes-requested") | not) then "changes-requested"
    elif $pr.mergeable == "CONFLICTING" and ($ignored | index("conflict") | not) then "conflict"
-   elif $pr.mergeStateStatus == "BEHIND" and ($ignored | index("behind") | not) then "behind"
+   elif $pr.mergeStateStatus == "BEHIND" and ($ignored | index("behind") | not)
+     and $behind_by != 0 then "behind"
    elif $failing and (($running | not) or any($failed[]; .required))
      and ($ignored | index("checks-failed") | not) then "checks-failed"
    elif any($new_comments[]; .quiet | not)
      and ($ignored | index("commented") | not) then "commented"
    elif $pr.reviewDecision == "APPROVED" and ($running | not) then "approved"
+   elif ($on | split(" ") | index("checks-passed")) != null and $checks_passed then "checks-passed"
    else null end) as $event
 | {
     event: $event,
@@ -124,10 +138,11 @@ def mark(q): if q then {quiet: true} else {} end;
     is_draft: ($pr.isDraft == true),
     review_decision: ($pr.reviewDecision // ""),
     merge_state: ($pr.mergeStateStatus // ""),
+    behind_by: $behind_by,
     auto_merge: ($pr.autoMergeRequest != null),
     comments_through: $comments_through,
     review: (if $event == "changes-requested"
       then {author: ($request | by), submitted_at: $request.submittedAt} else null end),
-    comments: (if $event == "commented" then $new_comments else null end),
+    comments: $new_comments,
     checks: {failed: $failed, pending: $pending}
   }

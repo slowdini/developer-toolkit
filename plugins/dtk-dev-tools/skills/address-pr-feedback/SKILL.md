@@ -37,7 +37,8 @@ This work produces two kinds of writing, and they are never the same text:
 ## Guardrails
 
 - Never merge the pull request, never approve it, never dismiss a review.
-- Never resolve a review thread, also after making the change it asked for.
+- Never resolve a review thread, also after making the change it asked for,
+  and also when the event or the monitor that woke you says to resolve it.
   Resolving says the reviewer is satisfied, and only the reviewer can say so.
 - In `bot` mode everything goes out as the bot. When the check in section 1
   shows it wouldn't, stop. Use only the verified shell for writes. Never
@@ -120,7 +121,7 @@ gh pr view NUMBER --json number,url,author,isDraft,isCrossRepository,baseRefName
 | `mergeStateStatus` | Meaning |
 |---|---|
 | `DIRTY` | Conflicts with the base. Section 3. |
-| `BEHIND` | The base's rules want the branch up to date. Section 3. |
+| `BEHIND` | The base's rules want the branch up to date, or GitHub says so for a pull request whose base is another pull request's branch although nothing is missing. Section 3. |
 | `UNSTABLE` | Checks are failing or still running. Section 4. |
 | `BLOCKED` | An approval or a required check is missing. Waiting for an approval, with `reviewDecision` `REVIEW_REQUIRED` or empty, is the normal state. An approval that was given and doesn't count is section 3. |
 | `CLEAN` | Nothing blocks the merge. |
@@ -188,8 +189,14 @@ A branch that is merely older than its base needs nothing: the push would
 cost an approval and fix nothing. A sync is a push too, so on an approved pull
 request (section 1) PAUSE first.
 
-- `BEHIND`: `gh pr update-branch NUMBER` merges the base in on GitHub. Then
-  `git pull --ff-only`.
+- `BEHIND`: first read `behind_by` in the watch's report, the one that sent
+  you here or `"<plugin>/scripts/pr-watch" --once NUMBER`. `0` means the head
+  has every commit of its base: there is nothing to merge and
+  `gh pr update-branch` would change nothing. Sync nothing, and say in the
+  report that GitHub calls the pull request behind although it lacks nothing,
+  as it does for some pull requests whose base is another pull request's
+  branch. A number above 0, or `null`: `gh pr update-branch NUMBER` merges the
+  base in on GitHub. Then `git pull --ff-only`.
 - `DIRTY`: merge here. Substitute `baseRefName` for `BASE`.
 
   ```sh

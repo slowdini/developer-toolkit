@@ -2,8 +2,8 @@
 # pr-watch: watches one pull request and says what happened to it. It only reads.
 #
 #   pr-watch [--repo owner/repo] [--interval SECONDS] [--timeout SECONDS] [--once]
-#            [--after TIMESTAMP] [--ignore EVENT]... [--quiet-check NAME]...
-#            [--quiet-login LOGIN]... NUMBER
+#            [--after TIMESTAMP] [--ignore EVENT]... [--on EVENT]...
+#            [--quiet-check NAME]... [--quiet-login LOGIN]... NUMBER
 #
 # It looks at the pull request every --interval seconds, 60 unless told otherwise, and
 # prints one JSON object when something needs doing or the pull request is finished.
@@ -12,13 +12,15 @@
 #   merged, closed      the pull request is
 #   changes-requested   a review asks for changes, and its author hasn't answered since
 #   conflict            it conflicts with its base branch
-#   behind              the base branch's rules want it up to date, and it isn't
+#   behind              GitHub says it is behind its base, and it lacks commits of that base
 #   checks-failed       a check that isn't quiet failed, and none that isn't quiet is still
 #                       running or a required one failed
 #   commented           someone other than its author commented, not only quietly, and the
 #                       author hasn't answered since
 #   approved            it is approved, no check that isn't quiet is still running, and it
 #                       hasn't merged
+#   checks-passed       only with --on checks-passed: at least one check that isn't quiet
+#                       ran, none of them failed, and none is still running
 #   timeout             none of these within --timeout seconds, two days unless told otherwise
 #
 # --once looks one time and prints the report at once, to read where a pull request
@@ -27,9 +29,23 @@
 #
 # A review that comments or asks for changes, and a comment on the pull request, end the
 # watch when they come from anyone but the author. So does an approval that carries line
-# comments, but not one that has only a body. `comments` lists them, oldest first, and
-# says which come from a bot. A reviewer's approval answers what they said before it, and
-# a running check doesn't end the watch.
+# comments, but not one that has only a body. `comments` lists the new ones, oldest first,
+# in every report, whatever its event, and says which come from a bot. It is empty when
+# there are none. A reviewer's approval answers what they said before it, and a running
+# check doesn't end the watch.
+#
+# GitHub can call a pull request behind that lacks nothing, as it does for some whose base
+# is another pull request's branch. When it says behind, pr-watch compares the two, and the
+# event is `behind` only when the head lacks commits or the comparison couldn't be read.
+# `behind_by` is the number of commits it lacks, and null when nothing was compared: the
+# pull request isn't open, GitHub doesn't call it behind, or behind is ignored.
+#
+# --on EVENT adds an event that is only reported when asked for, and can be given more
+# than once. Its one value is checks-passed, which comes after `approved`: an approved
+# pull request whose checks passed is `approved`. Without it, passing checks are never
+# reported. A pull request with no checks, or with only quiet ones, never gives it.
+# SKIPPED and NEUTRAL count as passed. With more checks than one page holds, GitHub's own
+# summary of them decides.
 #
 # A check that ran more than once on the commit, as one does when the pull request goes
 # from draft to ready, counts by its latest run alone. Runs of one workflow, started by
@@ -39,7 +55,8 @@
 # or a comment then counts only when it is newer than that. --ignore EVENT leaves out
 # changes-requested, conflict, behind, checks-failed or commented, and can be given more
 # than once. Leaving out changes-requested leaves out every review that asks for
-# changes, so none comes back as `commented`.
+# changes, so none comes back as `commented`. Leaving out behind also leaves out the
+# comparison, so `behind_by` is null.
 #
 # --quiet-check NAME makes the check with that whole name quiet, and --quiet-login LOGIN
 # the conversation comments of that account, compared without case and with or without
@@ -48,12 +65,11 @@
 # option, and the options add to them. `pr-policy --help` says how they are set. A value
 # there that it can't use is left out, with a line on stderr.
 #
-# Something quiet doesn't end the watch, and a
-# quiet check that is still running doesn't hold back `approved`. A report still lists
-# it, with "quiet": true: a quiet check that failed in `checks.failed`, and a quiet
-# comment in `comments` when another comment ends the watch. A required check is never
-# quiet, and the account's reviews aren't either. --ignore still leaves a whole event
-# out.
+# Something quiet doesn't end the watch, and a quiet check that is still running doesn't
+# hold back `approved` or `checks-passed`. A report still lists it, with "quiet": true: a
+# quiet check that failed in `checks.failed`, and a quiet comment in `comments` when
+# another comment ends the watch. A required check is never quiet, and the account's
+# reviews aren't either. --ignore still leaves a whole event out.
 #
 # It runs gh as you. A review you are still writing shows to it before you submit it,
 # and it leaves that one out.
@@ -81,6 +97,7 @@ QUERY='query($owner:String!,$name:String!,$number:Int!){
       number url state isDraft
       reviewDecision mergeable mergeStateStatus
       headRefOid
+      baseRef{ target{ oid } }
       author{ login }
       autoMergeRequest{ enabledAt }
       reviews(last:100){ nodes{ state submittedAt author{ login __typename } comments{ totalCount } } }
@@ -116,10 +133,43 @@ look() {
   graphql "$QUERY" -f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$number"
 }
 
+# Prints how many commits of its base branch the head of the pull request in GitHub's
+# answer $1 lacks, or null. GitHub says BEHIND of some pull requests that lack nothing, so
+# it compares the two, but only for an open pull request that GitHub calls behind, and
+# not when behind is ignored. It prints null for anything it couldn't read, so that
+# GitHub's word stands. It runs in $(...), so it checks each step itself.
+commits_behind() {
+  local ids base head compared
+  case "$ignore " in
+    *" behind "*)
+      echo null
+      return 0
+      ;;
+  esac
+  ids=$(printf '%s' "$1" | jq -r '.data.repository.pullRequest
+    | select(.state == "OPEN" and .mergeStateStatus == "BEHIND")
+    | [.baseRef.target.oid // "", .headRefOid // ""] | join(" ")' 2>/dev/null) || ids=""
+  base=${ids%% *} head=${ids#* }
+  if ! [[ $base =~ ^[0-9a-f]{40,64}$ && $head =~ ^[0-9a-f]{40,64}$ ]]; then
+    echo null
+    return 0
+  fi
+  compared=$(get "repos/$repo/compare/$base...$head")
+  if is_error "$compared"; then
+    echo null
+    return 0
+  fi
+  printf '%s' "$compared" \
+    | jq -c 'if (.behind_by | type) == "number" then .behind_by else null end' 2>/dev/null \
+    || echo null
+}
+
 # Reads GitHub's answer and prints the report, on one line. It prints nothing for an
-# answer that doesn't hold a pull request.
+# answer that doesn't hold a pull request. $behind_by is what commits_behind printed,
+# and $on the events that --on asked for.
 decide() {
-  jq -c --arg after "$after" --arg ignore "$ignore" \
+  jq -c --arg after "$after" --arg ignore "$ignore" --arg on "$on" \
+    --argjson behind_by "$behind_by" \
     --argjson quiet_checks "$quiet_checks" --argjson quiet_logins "$quiet_logins" \
     -f "$HERE/lib/pr-watch.jq" 2>/dev/null
 }
@@ -132,7 +182,7 @@ json_lines() {
 }
 
 # The quiet checks and logins are collected one to a line: a check's name can hold spaces.
-repo="" number="" interval=60 timeout="" once="" after="" ignore="" quiet_checks="" quiet_logins=""
+repo="" number="" interval=60 timeout="" once="" after="" ignore="" on="" quiet_checks="" quiet_logins=""
 while [ $# -gt 0 ]; do
   case $1 in
     --once)
@@ -145,7 +195,7 @@ while [ $# -gt 0 ]; do
 "
       shift 2
       ;;
-    --repo | --interval | --timeout | --after | --ignore | --quiet-login)
+    --repo | --interval | --timeout | --after | --ignore | --on | --quiet-login)
       [ $# -ge 2 ] || die "$1 needs a value"
       case $1 in
         --repo) repo=$2 ;;
@@ -166,6 +216,12 @@ while [ $# -gt 0 ]; do
           case $2 in
             changes-requested | conflict | behind | checks-failed | commented) ignore="$ignore $2" ;;
             *) die "--ignore takes changes-requested, conflict, behind, checks-failed or commented. Got: $2" ;;
+          esac
+          ;;
+        --on)
+          case $2 in
+            checks-passed) on="$on $2" ;;
+            *) die "--on takes checks-passed. Got: $2" ;;
           esac
           ;;
         --quiet-login)
@@ -207,8 +263,9 @@ looks=0 failed=0 approved="" last=""
 while :; do
   looks=$((looks + 1))
   answer=$(look)
-  report=""
+  report="" behind_by=null
   if ! is_error "$answer"; then
+    behind_by=$(commits_behind "$answer")
     report=$(printf '%s' "$answer" | decide) || report=""
   fi
 
