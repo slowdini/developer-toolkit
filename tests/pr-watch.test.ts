@@ -113,6 +113,33 @@ describe('pr-watch', () => {
       expect(result.stdout).toContain('--quiet-login LOGIN')
     })
 
+    test('refuses an --on that names no event it knows, and says what it takes', async () => {
+      const result = await sandbox.run([PR_WATCH, '--repo', REPO, '--on', 'nothing', '41'])
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toBe('pr-watch: --on takes checks-passed. Got: nothing\n')
+      expect(sandbox.calls('gh')).toEqual([])
+    })
+
+    test('refuses an --on without a value', async () => {
+      const result = await sandbox.run([PR_WATCH, '--repo', REPO, '41', '--on'])
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toBe('pr-watch: --on needs a value\n')
+      expect(sandbox.calls('gh')).toEqual([])
+    })
+
+    test('--help names --on and the event it asks for', async () => {
+      const result = await sandbox.run([PR_WATCH, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('--on EVENT')
+      expect(result.stdout).toContain('checks-passed')
+      expect(result.stdout).toContain('behind_by')
+    })
+
     test('refuses --once together with --timeout, and says why', async () => {
       const result = await sandbox.run([PR_WATCH, '--repo', REPO, '--once', '--timeout', '5', '41'])
 

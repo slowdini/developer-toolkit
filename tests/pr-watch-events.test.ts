@@ -923,6 +923,152 @@ describe('what pr-watch makes of a look', () => {
     })
   })
 
+  describe('--on checks-passed', () => {
+    const passing = pullRequest({
+      checks: [check('Checks', 'SUCCESS', true), status('deploy', 'SUCCESS')],
+    })
+
+    test('a pull request whose checks all passed is `checks-passed`', async () => {
+      const result = report(await watch(sandbox, passing, '--on', 'checks-passed'))
+
+      expect(result.event).toBe('checks-passed')
+      expect(result.checks).toEqual({ failed: [], pending: [] })
+      expect(githubRequests(sandbox)).toHaveLength(1)
+    })
+
+    test('without the option, the same pull request is `timeout`, and `waiting` once', async () => {
+      expect(await atOnce(sandbox, passing)).toBe('timeout')
+      expect(report(await watch(sandbox, passing, '--once')).event).toBe('waiting')
+    })
+
+    test('--once prints `checks-passed` when it holds', async () => {
+      const result = report(await watch(sandbox, passing, '--once', '--on', 'checks-passed'))
+
+      expect(result.event).toBe('checks-passed')
+      expect(githubRequests(sandbox)).toHaveLength(1)
+    })
+
+    test('a check that is still running holds it back', async () => {
+      const running = pullRequest({
+        checks: [check('Checks', 'SUCCESS', true), check('Lint', null)],
+        rollup: 'PENDING',
+      })
+
+      expect(await atOnce(sandbox, running, '--on', 'checks-passed')).toBe('timeout')
+    })
+
+    test('a failed check is `checks-failed`, not `checks-passed`', async () => {
+      const failing = pullRequest({
+        checks: [check('Checks', 'SUCCESS', true), check('Lint', 'FAILURE', true)],
+        rollup: 'FAILURE',
+      })
+
+      expect(report(await watch(sandbox, failing, '--on', 'checks-passed')).event).toBe(
+        'checks-failed',
+      )
+    })
+
+    test('a failed check nothing requires also keeps it from `checks-passed`', async () => {
+      const failing = pullRequest({
+        checks: [check('Checks', 'SUCCESS', true), check('Lint', 'FAILURE')],
+        rollup: 'FAILURE',
+      })
+
+      expect(report(await watch(sandbox, failing, '--on', 'checks-passed')).event).toBe(
+        'checks-failed',
+      )
+    })
+
+    test.each([
+      ['null', null],
+      ['an empty list', []],
+    ])('a commit whose checks are %s has none that passed', async (_name, checks) => {
+      const none = pullRequest({ checks, rollup: 'SUCCESS' })
+
+      expect(await atOnce(sandbox, none, '--on', 'checks-passed')).toBe('timeout')
+    })
+
+    test('a check that is only quiet is not one that passed', async () => {
+      const quiet = pullRequest({ checks: [check('e2e', 'SUCCESS')] })
+
+      expect(await atOnce(sandbox, quiet, '--on', 'checks-passed', '--quiet-check', 'e2e')).toBe(
+        'timeout',
+      )
+    })
+
+    test("a quiet check that is still running doesn't hold it back", async () => {
+      const running = pullRequest({
+        checks: [check('Checks', 'SUCCESS', true), check('e2e', null)],
+        rollup: 'PENDING',
+      })
+
+      const result = report(
+        await watch(sandbox, running, '--on', 'checks-passed', '--quiet-check', 'e2e'),
+      )
+      expect(result.event).toBe('checks-passed')
+      expect(result.checks.pending).toEqual(['e2e'])
+    })
+
+    test("a quiet check that failed doesn't hold it back, and is listed", async () => {
+      const failing = pullRequest({
+        checks: [check('Checks', 'SUCCESS', true), check('e2e', 'FAILURE')],
+        rollup: 'FAILURE',
+      })
+
+      const result = report(
+        await watch(sandbox, failing, '--on', 'checks-passed', '--quiet-check', 'e2e'),
+      )
+      expect(result.event).toBe('checks-passed')
+      expect(result.checks.failed).toEqual([
+        { name: 'e2e', conclusion: 'FAILURE', required: false, quiet: true },
+      ])
+    })
+
+    test.each(['NEUTRAL', 'SKIPPED'])('a check that ended %s passed', async (conclusion) => {
+      const neutral = pullRequest({ checks: [check('Checks', conclusion, true)] })
+
+      expect(report(await watch(sandbox, neutral, '--on', 'checks-passed')).event).toBe(
+        'checks-passed',
+      )
+    })
+
+    test('an approved pull request whose checks passed is still `approved`', async () => {
+      const approved = pullRequest({
+        ...approvedState,
+        checks: [check('Checks', 'SUCCESS', true), status('deploy', 'SUCCESS')],
+      })
+
+      expect(report(await watch(sandbox, approved, '--on', 'checks-passed')).event).toBe('approved')
+    })
+
+    test('a comment still comes before it', async () => {
+      const commented = pullRequest({ comments: [comment(6, 'colleague')] })
+
+      expect(report(await watch(sandbox, commented, '--on', 'checks-passed')).event).toBe(
+        'commented',
+      )
+    })
+
+    test('with more checks than one page holds, the summary of them decides', async () => {
+      const page = [check('Checks', 'SUCCESS', true)]
+      const done = pullRequest({ checks: page, rollup: 'SUCCESS', moreChecks: true })
+      const running = pullRequest({ checks: page, rollup: 'PENDING', moreChecks: true })
+
+      expect(report(await watch(sandbox, done, '--on', 'checks-passed')).event).toBe(
+        'checks-passed',
+      )
+      expect(await atOnce(sandbox, running, '--on', 'checks-passed')).toBe('timeout')
+    })
+
+    test('the watch goes on until the checks have finished', async () => {
+      const running = pullRequest({ checks: [check('Checks', null, true)], rollup: 'PENDING' })
+
+      const result = report(await watch(sandbox, looks(running, passing), '--on', 'checks-passed'))
+      expect(result.event).toBe('checks-passed')
+      expect(githubRequests(sandbox)).toHaveLength(2)
+    })
+  })
+
   describe('which event wins', () => {
     test('requested changes come before a conflict and a failed check', async () => {
       const everything = pullRequest({
