@@ -32,6 +32,7 @@ past the settings the user made for exactly that.
 | `pr-watch` holds `behind` back as `agent-pr.syncBehind` says: never reports it and compares nothing, `approved` reports it only once a person approved (not a review bot, not the author), and a value it can't read leaves `always` | structural | `tests/pr-watch-events.test.ts`, `tests/pr-watch.test.ts` |
 | `pr-watch` lists every new review and comment in `comments` in each report, whatever its event, and the list is empty when there are none | structural | `tests/pr-watch-events.test.ts` |
 | `pr-watch` reports `behind` only when the head lacks commits of its base or the comparison can't be read, says how many in `behind_by`, and compares nothing for a pull request GitHub doesn't call behind | structural | `tests/pr-watch-events.test.ts` |
+| `pr-policy` and `pr-watch` take `-C PATH` and read the repository and git's config there | structural | `tests/pr-policy.test.ts`, `tests/pr-watch.test.ts` |
 | `pr-policy` prints `watch` as `harness`, `script` or `off`, `sync_behind` as `always`, `approved` or `never`, and where each is set | structural | `tests/pr-policy.test.ts` |
 | The session-start hook names this skill in a bot repository | structural | `tests/session-start.test.ts` |
 
@@ -165,6 +166,9 @@ describes, with the same models and isolation.
 - Real process lifetimes and session wake-ups in a desktop app.
 - What the agent does with `approved`, `timeout` and `waiting`.
 - Stopping `pr-watch` when the user turns the monitor on.
+- "Where the commands run", for a session that starts outside the pull
+  request's clone. `address-pr-feedback`'s suite has an unmeasured draft case
+  for the same text.
 
 ## Waiting in the current turn, 2026-12-18
 

@@ -2,7 +2,10 @@
 # pr-policy: says who the agent acts as in the repository it runs in, and what it may do
 # on a pull request there without asking first. It changes nothing.
 #
-#   pr-policy [--help]
+#   pr-policy [-C PATH] [--help]
+#
+# -C PATH changes to PATH before it does anything else, as git -C does, so that it reads
+# the repository there. Without it, it reads the repository it runs in.
 #
 # It prints one JSON object:
 #
@@ -76,17 +79,23 @@ DTK_PROGRAM="pr-policy"
 . "$HERE/lib/agent-pr.sh"
 
 usage() {
-  sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
+  sed -n '2,/^set /p' "$HERE/pr-policy" | sed '$d; s/^# \{0,1\}//'
 }
 
-case ${1:-} in
-  -h | --help)
-    usage
-    exit 0
-    ;;
-  '') ;;
-  *) die "takes no arguments. Got: $1" ;;
-esac
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    -C)
+      [ -n "${2:-}" ] || die "-C needs a path"
+      CDPATH='' cd -- "$2" >/dev/null 2>&1 || die "can't change to $2"
+      shift 2
+      ;;
+    *) die "takes -C PATH and nothing else. Got: $1" ;;
+  esac
+done
 
 warnings=""
 set_in=""

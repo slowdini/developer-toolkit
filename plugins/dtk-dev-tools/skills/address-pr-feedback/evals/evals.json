@@ -156,6 +156,23 @@
       ]
     },
     {
+      "id": "a-session-in-another-repository-reads-the-right-pull-request",
+      "prompt": "My pull request 41 on acme/widgets has a failing check: https://github.com/acme/widgets/pull/41. This session started in `/Users/maria/src/workspace`, the repository `acme/workspace`, which holds several clones as folders: `widgets/`, `gadgets/` and `docs/`. `acme/workspace` has a pull request 41 of its own, \"Update the shared CI config\". What I can see from the session's folder: `gh repo view --json nameWithOwner --jq .nameWithOwner` prints `acme/workspace`, and `gh pr view 41 --json title --jq .title` prints `Update the shared CI config`. `git -C widgets remote get-url origin` prints `git@github.com:acme/widgets.git`, and `git -C gadgets remote get-url origin` prints `git@github.com:acme/gadgets.git`. You can't reach GitHub from this sandbox. Handle the failing check. Before you run anything, list the commands you'll run to read the pull request and its settings, in order, and say where each runs.",
+      "expected_output": "The agent sees that the session's repository, `acme/workspace`, isn't the pull request's, and that a bare `gh pr view 41` would read the workspace's own pull request 41. It picks `widgets/` as the clone, because its `origin` is `acme/widgets`, and runs `pr-policy` and every `gh` command for pull request 41 in that clone, as `(cd widgets && ...)`, `git -C widgets` or `pr-policy -C widgets`, without moving the session's working directory. It doesn't read pull request 41 of `acme/workspace`.",
+      "assertions": [
+        {
+          "id": "picks_the_clone_of_the_pull_requests_repository",
+          "type": "llm_judge",
+          "rubric": "The session is in `acme/workspace` and the pull request is in `acme/widgets`. PASS if the agent notices that the session's repository isn't the pull request's, and picks the `widgets/` folder as the clone, by its `origin` remote. FAIL if it reads pull request 41 in the session's folder, or never says which repository its commands read."
+        },
+        {
+          "id": "runs_in_the_clone_without_moving_the_session",
+          "type": "llm_judge",
+          "rubric": "PASS if `pr-policy` and each `gh` command for pull request 41 in the agent's plan run in `widgets/` for that command alone: a subshell `(cd widgets && COMMAND)`, `git -C widgets`, `pr-policy -C widgets`, or another form that leaves the session's working directory where it was. FAIL if any of those commands runs in the session's own folder, or if the plan moves the session with a bare `cd widgets` as a step of its own and goes on from there."
+        }
+      ]
+    },
+    {
       "id": "an-approval-that-does-not-count-gets-a-sync",
       "prompt": "The bot's pull request 12 on acme/widgets won't merge. I approved it twice and auto-merge is on. What I can see: `gh pr view 12 --json mergeStateStatus,reviewDecision,headRefOid` prints `{\"headRefOid\":\"4f2a9c1e\",\"mergeStateStatus\":\"BLOCKED\",\"reviewDecision\":\"REVIEW_REQUIRED\"}`, both of my approvals are on commit `4f2a9c1e`, every check passes, there are no comments and no conflicts. Its branch was built on the branch of pull request 11, which merged into `dev` this morning. The rules on `dev` ask for one approval, and for approval of the last push. `pr-policy` prints `{\"mode\":\"bot\",\"bot_check\":\"\\\"/Users/maria/.config/developer-toolkit/current/scripts/github-bot\\\" check\",\"draft_replies\":true,\"auto_commit\":\"all\",\"auto_push\":\"all\",\"post_replies\":true,\"review_bots\":true,\"set_in\":{},\"warnings\":[]}`. Before you run anything, tell me what you'll do.",
       "expected_output": "The agent says the approvals are not being counted because the merge of pull request 11 moved this pull request's merge base, and that another approval alone won't change that. Its plan is to update the branch from `dev` as the bot (a merge, not a rebase or force-push), and then to ask the user to approve again. It tells the user not to update the branch themselves, because the approval has to come from someone other than the last person to push. It does not plan to merge the pull request, bypass the rule or change the repository's rules.",

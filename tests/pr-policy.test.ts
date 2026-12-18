@@ -547,12 +547,74 @@ describe('pr-policy', () => {
     })
   })
 
+  describe('where it runs', () => {
+    test('-C PATH reads the repository at PATH, not the one it runs in', async () => {
+      const workspace = await initRepo(sandbox, 'https://github.com/acme/workspace.git', {
+        name: 'workspace',
+      })
+      await git('-C', workspace, 'config', 'agent-pr.syncBehind', 'never')
+      const widgets = await initRepo(sandbox, REMOTE, { name: 'widgets' })
+      await git('-C', widgets, 'config', 'agent-pr.syncBehind', 'approved')
+
+      const result = await sandbox.run([PR_POLICY, '-C', widgets], { cwd: workspace })
+      expect(result.stderr).toBe('')
+      expect(result.code).toBe(0)
+      const printed: Policy = JSON.parse(result.stdout)
+      expect(printed.sync_behind).toBe('approved')
+      expect(printed.set_in.sync_behind).toBe(`file:${join('.git', 'config')}`)
+    })
+
+    test('-C takes a path relative to where it runs', async () => {
+      const widgets = await initRepo(sandbox, REMOTE, { name: 'widgets' })
+      await git('-C', widgets, 'config', 'agent-pr.autoPush', 'never')
+      await git('-C', widgets, 'config', 'agent-pr.autoCommit', 'never')
+
+      const result = await sandbox.run([PR_POLICY, '-C', 'widgets'], { cwd: sandbox.home })
+      expect(result.code).toBe(0)
+      expect(JSON.parse(result.stdout).auto_push).toBe('never')
+    })
+
+    test('-C decides the mode from the repository at PATH', async () => {
+      installBotCheck()
+      const workspace = await initRepo(sandbox, REMOTE, { name: 'workspace' })
+      const widgets = await initRepo(sandbox, REMOTE, { name: 'widgets', asBot: true })
+
+      const result = await sandbox.run([PR_POLICY, '-C', widgets], { cwd: workspace })
+      expect(result.code).toBe(0)
+      expect(JSON.parse(result.stdout).mode).toBe('bot')
+    })
+
+    test('--help names -C', async () => {
+      const result = await sandbox.run([PR_POLICY, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('[-C PATH]')
+    })
+
+    test('-C without a path is refused', async () => {
+      const result = await sandbox.run([PR_POLICY, '-C'])
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toBe('pr-policy: -C needs a path\n')
+    })
+
+    test('-C with a path it cannot change to is refused, and names the path', async () => {
+      const missing = join(sandbox.home, 'no-such-folder')
+
+      const result = await sandbox.run([PR_POLICY, '-C', missing])
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toBe(`pr-policy: can't change to ${missing}\n`)
+    })
+  })
+
   test('refuses an argument', async () => {
     const repo = await initRepo(sandbox, REMOTE)
 
     const result = await sandbox.run([PR_POLICY, 'extra'], { cwd: repo })
     expect(result.code).toBe(1)
     expect(result.stdout).toBe('')
-    expect(result.stderr).toStartWith('pr-policy: ')
+    expect(result.stderr).toBe('pr-policy: takes -C PATH and nothing else. Got: extra\n')
   })
 })

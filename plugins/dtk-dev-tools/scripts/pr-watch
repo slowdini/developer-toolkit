@@ -1,9 +1,12 @@
 #!/bin/bash
 # pr-watch: watches one pull request and says what happened to it. It only reads.
 #
-#   pr-watch [--repo owner/repo] [--interval SECONDS] [--timeout SECONDS] [--once]
-#            [--after TIMESTAMP] [--ignore EVENT]... [--on EVENT]...
+#   pr-watch [-C PATH] [--repo owner/repo] [--interval SECONDS] [--timeout SECONDS]
+#            [--once] [--after TIMESTAMP] [--ignore EVENT]... [--on EVENT]...
 #            [--quiet-check NAME]... [--quiet-login LOGIN]... NUMBER
+#
+# -C PATH changes to PATH first, as git -C does. Without --repo it reads the repository
+# there, and it reads git's config there too. Without -C, it reads where it runs.
 #
 # It looks at the pull request every --interval seconds, 60 unless told otherwise, and
 # prints one JSON object when something needs doing or the pull request is finished.
@@ -136,7 +139,7 @@ QUERY='query($owner:String!,$name:String!,$number:Int!){
 }'
 
 usage() {
-  sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
+  sed -n '2,/^set /p' "$HERE/pr-watch" | sed '$d; s/^# \{0,1\}//'
 }
 
 # Prints the pull request as GitHub describes it now, or {"error":...}.
@@ -204,6 +207,11 @@ while [ $# -gt 0 ]; do
     --once)
       once=yes
       shift
+      ;;
+    -C)
+      [ -n "${2:-}" ] || die "-C needs a path"
+      CDPATH='' cd -- "$2" >/dev/null 2>&1 || die "can't change to $2"
+      shift 2
       ;;
     --quiet-check)
       [ -n "${2:-}" ] || die "--quiet-check takes the name of a check. Got nothing."
