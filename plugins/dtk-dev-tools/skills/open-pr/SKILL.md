@@ -144,6 +144,20 @@ gh api "repos/{owner}/{repo}/pulls/NUMBER/reviews?per_page=100" --jq '
     removed, was renamed or means something else.
   - The type the repository uses for such work, such as `chore`, `docs` or
     `test`: no user would notice the change.
+- Where most of the subjects in that log start with a ticket's ID, such as
+  `ABC-123: summary` or `ABC-123 | summary`, that prefix belongs to work that
+  has a ticket.
+  - The ID comes from what the user said, from the branch's name, or from an
+    issue or ticket the user named for this work. Use it in the repository's
+    own form, separator included.
+  - Never make an ID up, and never take one from another commit or another
+    branch.
+  - Work without a ticket gets the summary alone: written as the subjects in
+    that log that carry no ID are written, where there are any, and as a plain
+    sentence otherwise.
+  - Section 5's report then says that the commits and the title carry no
+    ticket ID, so the user can name one. That is a line in the report, not a
+    PAUSE.
 - `git push -u origin HEAD`. If the push is refused, report the message. In
   `bot` mode, a refusal that says a GitHub App may not create or update a
   workflow means the App lacks the Workflows permission, which the user adds
@@ -192,7 +206,7 @@ Closes #N
 ```
 
 - The title says what the change does, in the form the repository's recent
-  pull requests use.
+  pull requests use. The ticket rule of section 3 applies to the title too.
 - Under Verification, list only commands that ran in this session against the
   code that was pushed.
 - `Closes #N` is for an issue the pull request resolves completely. Use
@@ -253,6 +267,8 @@ Give the URL, then:
     auto-merge is off, so the owner merges it after approving.
 - what was not verified
 - changes in the working tree that were left out
+- that the commits and the title carry no ticket ID, where the repository's
+  subjects usually carry one and this work has none
 - for a stacked pull request: which one to approve first, and that this one
   needs a sync from the agent after that one merges, before its own approval
   counts
