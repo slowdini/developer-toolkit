@@ -8,24 +8,32 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
-  pull-requests: read
+  contents: read
 
 jobs:
   release:
     name: Tag and publish the release
     runs-on: ubuntu-latest
+    # A ruleset lets only repository admins create, move or delete v* tags, so the tags
+    # are made with RELEASE_TOKEN, an admin's token. It is a secret of this environment,
+    # which only main may deploy to, so a workflow pushed to any other branch can't read
+    # it. RELEASE.md says how it is set up.
+    environment: release
     steps:
       - uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.RELEASE_TOKEN }}
 
       - uses: ./actions/publish-release
         id: release
         with:
           version-command: jq -r .version plugins/dtk-dev-tools/.claude-plugin/plugin.json
           title: developer-toolkit {tag}
+          token: ${{ secrets.RELEASE_TOKEN }}
 
       # Other repositories call the actions as slowdini/developer-toolkit/actions/NAME@v0.
-      # That tag moves to each release of the same major version.
+      # That tag moves to each release of the same major version. The push goes out with
+      # the checkout's token.
       - name: Move the major version tag
         if: steps.release.outputs.is-new == 'true'
         env:
