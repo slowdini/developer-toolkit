@@ -31,8 +31,8 @@ answer before continuing.
 
 ## Guardrails
 
-- Never merge the pull request and never approve it. Not with the bot's
-  credentials, and not with the user's.
+- Never approve or directly merge a pull request. Section 4 lets the bot
+  request auto-merge while GitHub still requires someone else's approval.
 - In `bot` mode everything goes out as the bot. When section 1 shows it
   wouldn't, stop. Don't retry as the user: no `env -u GH_TOKEN`, no other
   `gh`, no SSH remote. Use the verified shell for all writes. App controls
@@ -56,7 +56,8 @@ track it in the conversation.
 - [ ] Read who the pull request comes from, and confirm the bot in `bot` mode
 - [ ] Look for a pull request the branch already has
 - [ ] Run the project's checks, commit, and push the branch
-- [ ] Open the pull request against the default branch, with auto-merge in `bot` mode if an approval is required
+- [ ] Open or update the pull request against the default branch
+- [ ] In `bot` mode, confirm auto-merge on GitHub or explain why it's off or unconfirmed
 - [ ] Report the URL and what happens next
 - [ ] Watch the pull request until it merges
 
@@ -207,24 +208,36 @@ read it, that setting decides instead, on or off, and `draft` isn't used.
 Where either one makes the pull request a draft, set no auto-merge below,
 also on a pull request the branch already had, and never run `gh pr ready`.
 
-**In `you` mode, stop here.** Don't set auto-merge: whether an approval merges
-the pull request is the user's decision.
+### Auto-merge
 
-**In `bot` mode,** set auto-merge, which is what lets the owner's approval
-merge it:
+In `you` mode or for a draft, skip to section 5. Otherwise finish this step
+in the verified bot shell **before** waiting for checks or starting the watch.
+Read the pull request you just opened or updated.
 
 ```sh
-gh pr view NUMBER --json reviewDecision --jq .reviewDecision
+gh pr view NUMBER --json state,isDraft,headRefOid,reviewDecision,autoMergeRequest
 ```
 
-| It prints | Then |
-|---|---|
-| `REVIEW_REQUIRED` | `gh pr merge --auto --merge NUMBER` |
-| nothing | Don't run it. No rule on the base requires an approval, so the pull request would merge with no review. Say so. Where installed, `dtk-maintainer-tools:set-up-repo` adds the rule. |
+Only proceed on an open, ready pull request whose head matches the commit
+you pushed. If the read fails or the head changed, report that and leave
+auto-merge alone. If `autoMergeRequest` is populated, it's already on, so
+go to section 5.
 
-If `gh pr merge --auto` is refused, report the message and leave the pull
-request open: the owner merges it by hand after approving. Don't change the
-repository's settings. Where installed, `dtk-maintainer-tools:set-up-repo` has them.
+When `autoMergeRequest` is null, use `reviewDecision` to decide what to do.
+
+| `reviewDecision` | Then |
+|---|---|
+| `REVIEW_REQUIRED` | Request auto-merge now, even while CI runs. Substitute the verified `headRefOid` for `SHA` in `gh pr merge --auto --merge --match-head-commit SHA NUMBER`. |
+| Empty | Leave it off. Tell the owner the base branch requires no approval and auto-merge could merge the PR immediately, before their review. Where installed, `dtk-maintainer-tools:set-up-repo` adds the rule. |
+| Anything else | Leave it off and report the decision. |
+
+After requesting auto-merge, repeat the read even if the command succeeded.
+Only say it's on when GitHub shows the request on the same open head.
+If the PR merged or closed, report that outcome. If the request is still
+null, say it's off and the owner may need to merge after approval and
+checks. If verification fails, say it's unconfirmed. Include any refusal
+or error, leave repository settings alone and continue to the watch for
+an open PR.
 
 ## 5. Report
 
@@ -233,8 +246,8 @@ Give the URL, then:
 - what happens next. Section 6 adds what watches the pull request, and so
   what brings the agent back to it.
   - In `you` mode: the user merges it once it is approved.
-  - In `bot` mode: approving merges it once the checks pass, or auto-merge is
-    off, and why.
+  - In `bot` mode, give the verified auto-merge status from section 4 and
+    what the owner still needs to do.
   - For a draft, in either mode: say that it is a draft and which setting made
     it one, and that the user marks it ready. In `bot` mode, also say that
     auto-merge is off, so the owner merges it after approving.

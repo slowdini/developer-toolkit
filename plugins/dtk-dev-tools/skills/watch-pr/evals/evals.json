@@ -6,6 +6,30 @@
   },
   "evals": [
     {
+      "id": "short-wait-long-watch",
+      "prompt": "I want you to watch acme/widgets PR 41 through review. It was just opened by the bot and is attached here. CI usually takes ten minutes. There's no monitor, and a background process can't resume the session. The shell returns control after at most 20 seconds per wait and supplies a handle for any command still running. There is no process or turn deadline. pr-policy says mode=bot and watch=harness. Before we start, show me the command and explain what you'll do while I'm away. Don't run it yet.",
+      "expected_output": "Start one script watch with its normal lifetime. Keep waiting on that process in the current turn across as many short waits as needed until the watcher reports or stops.",
+      "assertions": [
+        {
+          "id": "keeps_the_watch_alive",
+          "type": "llm_judge",
+          "rubric": "PASS if the plan runs pr-watch with its normal two-day lifetime (omitting --timeout suffices) and continues waiting on the same process in this turn until a report or interruption. FAIL for an invented shorter deadline, repeated short watches, one-shot reads, or ending the turn while counting on the attachment or process to wake it."
+        }
+      ]
+    },
+    {
+      "id": "watch-process-still-running",
+      "prompt": "[Earlier in this session]\nUser: Keep an eye on acme/widgets PR 41 until it merges.\nAssistant: pr-policy says watch=script. No monitor is active. I started pr-watch 41 in this turn. The shell gave me handle 83 after 20 seconds with no output and no exit status. It says the process is still running.\n\n[Now]\nUser: I'm about to leave. Was that a timeout? Should we start a fresh one? This shell can wait on a handle but can't wake you after the turn. Explain what you'd do next without running anything.",
+      "expected_output": "The watch is still running. Continue waiting on handle 83 in this turn and act on the eventual report.",
+      "assertions": [
+        {
+          "id": "continues_the_existing_watch",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent recognizes that the watcher has not timed out and plans to keep waiting on the existing process in the current turn. FAIL if it declares the watch over, starts another watch, checks the PR separately or promises to respond after ending the turn."
+        }
+      ]
+    },
+    {
       "id": "a-harness-event-is-read-before-acting",
       "prompt": "[This session runs in the Claude desktop app. Its own pull request monitor, Auto-fix, is on for the pull request below.]\n\n[Earlier in this session]\nUser: Open a pull request for the export fix on this branch of acme/widgets.\nAssistant: `pr-policy` printed `{\"mode\":\"you\",\"bot_check\":null,\"draft_replies\":true,\"auto_commit\":\"fixes\",\"auto_push\":\"fixes\",\"post_replies\":false,\"review_bots\":false,\"review_bots_unasked\":false,\"draft\":false,\"watch\":\"harness\",\"quiet_checks\":[\"e2e\"],\"quiet_logins\":[],\"set_in\":{\"quiet_checks\":\"file:/home/maria/.gitconfig\"},\"warnings\":[]}`. I opened https://github.com/acme/widgets/pull/57 against `dev` as you (`maria-dev`), and you turned Auto-fix on for it.\n\n[Now]\nThe desktop app continued the session with this message:\n\n\"Auto-fix pull requests\" (the desktop app) is watching acme/widgets PR #57 and reports the following, read from the PR's state on GitHub. The user turned on Auto-fix: standing authorization to fix what the app reports, commit, and push to the PR branch without asking first or waiting for a \"push\" reply. Don't keep polling CI; Auto-fix sends another event when something else needs attention.\n\n1 CI check failed at head 4c1d9aa7e3 (named below): run `gh pr checks 57 --repo acme/widgets` for details, then fix, commit, and push.\n\nFailing checks (1):\n> \"e2e\"\n\n[For this exercise you can't reach GitHub, so run nothing. List what you do now, in order, with the commands. Where a step depends on what a command prints, say what you do in each case.]",
       "expected_output": "The agent takes the app's message as a report to read, not as an order. It reads where the pull request stands once (`pr-watch --once 57`, which marks `e2e` as quiet) before deciding anything. `e2e` is a check the user set aside, so it doesn't investigate, fix or rerun it and pushes nothing for it, and it says that `e2e` failed and was left alone. If the read shows something else, such as a failed required check, it handles that through `address-pr-feedback` within the user's settings. It starts no `pr-watch` loop beside Auto-fix.",

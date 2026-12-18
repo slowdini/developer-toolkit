@@ -46,7 +46,7 @@ track it in the conversation.
 
 - [ ] Read the settings
 - [ ] Choose what watches the pull request, and start it or offer it
-- [ ] Tell the user what watches it, and what differs from their settings
+- [ ] Tell the user what watches it and for how long, before a long wait
 - [ ] When something comes back: read the pull request once, then act on the event
 - [ ] Watch again, unless the flow is finished or something waits on the user
 - [ ] Once it merged: offer to delete the branch and worktree it leaves behind, and no others
@@ -101,14 +101,26 @@ Start `pr-watch` like this:
 "<plugin>/scripts/pr-watch" NUMBER
 ```
 
-- Add `--after TIMESTAMP` when a report gave a `comments_through` (section 4).
-- It prints one JSON object when something happens. Run it in the background
-  only if completion resumes the session. Otherwise wait in the current turn
-  with `--timeout SECONDS` within the command limit. Read the result before
-  ending the turn. On timeout, interruption or failure say the watch ended.
-  Never promise a later response from a detached process.
-- It takes the user's `quiet_checks` and `quiet_logins` from git's config
-  itself. Don't pass them.
+Add `--after TIMESTAMP` when a report gave a `comments_through` (section 4).
+The script reads `quiet_checks` and `quiet_logins` from git's config itself.
+
+Keep the defaults of one look a minute for up to two days. Use
+`--timeout SECONDS` only when the user sets a shorter limit or the harness
+will kill the command or end the turn. Use as much of that time as possible.
+The script checks its deadline after each poll, so leave room for one more
+interval and the final read. Before waiting, give the PR URL, what watches
+it, any shorter deadline and what differs from the user's settings.
+
+Run in the background only if completion resumes the session. Otherwise
+**stay in this turn and wait on the same process**. A shell can return
+control after a few seconds with a handle to a running command. Keep using
+that handle until the process exits, even through repeated empty waits.
+Never turn a limit on one wait into `--timeout`, restart a running watch
+or promise a later response from a detached process.
+
+Handle the watcher's JSON report in section 4. Only `"event": "timeout"`
+means the watch expired. If it was interrupted or failed without a report,
+say what stopped it and that nothing watches the PR now.
 
 ## 3. Say what the harness's monitor does differently
 

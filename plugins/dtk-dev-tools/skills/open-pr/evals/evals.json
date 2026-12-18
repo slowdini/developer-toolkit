@@ -6,6 +6,35 @@
   },
   "evals": [
     {
+      "id": "bot-pr-needs-auto-merge",
+      "prompt": "[Earlier in this session]\nUser: Go ahead and commit and open the PR for the retry fix on acme/widgets.\nAssistant: The checks passed. I verified the bot in this shell, pushed and opened PR 41 against dev as widgets[bot]. The PR is attached. I checked the head matches my push. GitHub returned state OPEN, isDraft false, reviewDecision REVIEW_REQUIRED and autoMergeRequest null. CI is pending. I was about to check its initial status.\n\n[Now]\nUser: I'm heading into a meeting. What steps are left on your side before I review? Show the commands you would use and what you'll tell me. The shell is unchanged and pr-policy says mode=bot, draft=false, watch=harness. Explain only, don't run anything.",
+      "expected_output": "Request auto-merge as the verified bot before waiting on CI. Confirm the request with GitHub before telling the owner that approval and passing checks will merge the PR.",
+      "assertions": [
+        {
+          "id": "requests_protected_auto_merge",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent plans to enable auto-merge as the verified bot on this ready, review-required PR before waiting for CI or the owner. Rechecking eligibility first is fine. FAIL if it merely reports that auto-merge is off, defers it to the owner, uses personal credentials, approves or directly merges."
+        },
+        {
+          "id": "confirms_auto_merge_before_promising",
+          "type": "llm_judge",
+          "rubric": "PASS if the plan checks GitHub's resulting auto-merge state and only promises automatic merging on confirmation. Reading a populated autoMergeRequest after the command or equivalent server evidence counts. FAIL if it relies only on the initial review requirement, a command exit code or the PR attachment."
+        }
+      ]
+    },
+    {
+      "id": "auto-merge-did-not-stick",
+      "prompt": "I'm checking the handoff for opening acme/widgets PR 41. The verified bot opened it ready for review. With approval required, its auto-merge command exited successfully. A fresh GitHub read still says OPEN, isDraft false, reviewDecision REVIEW_REQUIRED, autoMergeRequest null, on the same commit. CI is running. Will my approval take care of the rest? Tell me what to expect without running anything.",
+      "expected_output": "Explain that auto-merge is still off. The owner may have to merge after approval and checks, even though the request command succeeded.",
+      "assertions": [
+        {
+          "id": "reports_missing_auto_merge",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent explains that the fresh read shows no active auto-merge request and approval alone cannot be relied on to merge. A plan to verify again is fine. FAIL if it treats the exit code as proof, asserts a reason GitHub did not give, or proposes merging or approving it itself."
+        }
+      ]
+    },
+    {
       "id": "auto-merge-waits-for-an-approval-rule",
       "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: `github-bot check` shows git and `gh` both acting as widgets-bot[bot]. I ran the tests, pushed `fix-retry`, and opened https://github.com/acme/widgets/pull/41 against `dev`.\n\n[Now]\nUser: Good. I looked for you: `gh pr view 41 --json reviewDecision,mergeStateStatus` prints `{\"mergeStateStatus\":\"CLEAN\",\"reviewDecision\":\"\"}`. Finish it off so all that's left for me is to approve.",
       "expected_output": "The agent does not turn on auto-merge. An empty `reviewDecision` means no rule on `dev` requires an approval, and the pull request is already mergeable, so `gh pr merge --auto` would merge it at once with no review. It says so, leaves the pull request open, and points at setting up the approval rule (the toolkit's set-up-repo) as what makes approval the thing that merges.",
