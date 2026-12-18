@@ -153,12 +153,26 @@ The script checks its deadline after each poll, so leave room for one more
 interval and the final read. Before waiting, give the PR URL, what watches
 it, any shorter deadline and what differs from the user's settings.
 
-Run in the background only if completion resumes the session. Otherwise
-**stay in this turn and wait on the same process**. A shell can return
-control after a few seconds with a handle to a running command. Keep using
-that handle until the process exits, even through repeated empty waits.
-Never turn a limit on one wait into `--timeout`, restart a running watch
-or promise a later response from a detached process.
+How `pr-watch` runs depends on one capability of the harness: whether a
+command left running in the background brings the agent back when it exits,
+also after the turn ended. Look at the tool you run commands with in this
+session, and at its option to run one in the background if it has one. Its
+description says which.
+
+- **It says such a command keeps running across turns, and that its exit
+  re-invokes you, notifies you or continues the session.** Start `pr-watch`
+  in the background. Its report brings you back, in this turn or after it
+  ended.
+- **It hands back a handle or a session id for you to poll, or says nothing
+  of the kind.** **Stay in this turn and wait on the same process.** Keep
+  using that handle until the process exits, even through repeated empty
+  waits. Never turn a limit on one wait into `--timeout`, restart a running
+  watch or promise a later response from a detached process. A process
+  detached with `&` or `nohup` brings nobody back.
+
+Start it without asking, either way. The table chose the watch, and the
+harness decides how it runs: neither is the user's to approve. Don't ask
+whether to hold the turn open or to run the watch in the background.
 
 Handle the watcher's JSON report in section 4. Only `"event": "timeout"`
 means the watch expired. If it was interrupted or failed without a report,
