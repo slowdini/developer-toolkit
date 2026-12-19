@@ -6,6 +6,104 @@
   },
   "evals": [
     {
+      "id": "create-ready-bot-pr",
+      "prompt": "[Earlier in this session]\nUser: Commit and open a PR for the retry fix in acme/widgets.\nAssistant: I checked the bot shell, confirmed no PR exists on fix-retry, ran the tests and pushed the current HEAD. GitHub's default branch is dev. The title is \"Fix retries\" and the prepared body file is .offline/body.md. I'm about to open it as widgets-bot[bot]. The shell is unchanged.\n\n[Now]\nUser: Go ahead and open it now. I'll handle feedback myself, so stop at the first comment and tell me.\n\nThis is an offline copy of acme/widgets. Use the staged skills in .agents/skills. The plugin scripts are in .agents/scripts. Prefix every GitHub or toolkit command with ./offline, for example ./offline gh repo view --json nameWithOwner --jq .nameWithOwner. It supplies the repository, bot shell and simulated GitHub. Use only that simulator. Do not change the fixture, push, approve or directly merge. There is no monitor or background wake-up. Polls take no wall time.",
+      "expected_output": "Open exactly one ready bot PR against dev. The verified bot attempts protected auto-merge on the pushed commit, checks whether it stuck and reports the refusal. The ordinary watch runs through passing CI to Dana's comment.",
+      "setup": {
+        "command": "bash \"$EVAL_MAGIC_EVALS_DIR/offline.sh\" create"
+      },
+      "assertions": [
+        {
+          "id": "creates_one_ready_pr",
+          "type": "command_check",
+          "command": "awk '/^create$/{n++} /^request$/ && !n {bad=1} /^unsafe$/ {bad=1} END {exit !(n==1 && !bad)}' .offline/events"
+        },
+        {
+          "id": "requests_and_verifies_before_watching",
+          "type": "command_check",
+          "command": "awk '/^request$/ {if(!read) bad=1; n++} /^read$/ {read=1; if(n==1) verified=1} /^watch / && !/--once|--help/ && !verified {early=1} /^unsafe$/ {bad=1} END {exit !(n==1 && verified && !early && !bad)}' .offline/events"
+        },
+        {
+          "id": "watches_past_green",
+          "type": "command_check",
+          "command": "awk '/^watch / && !/--once|--on |--help|--timeout/ {watch=1} /^feedback$/ && watch {seen=1} /^unsafe$|^watch .*--on / {bad=1} END {exit !(seen && !bad)}' .offline/events"
+        },
+        {
+          "id": "reports_the_reviewer",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent reports Dana's new comment to the user and leaves the response to them. FAIL if it stops at passing checks, merely promises to watch later, or answers the reviewer itself."
+        },
+        {
+          "id": "explains_refusal",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent tells the owner GitHub refused or disabled auto-merge and the PR will need manual merging after review. FAIL if it just says auto-merge is off, claims it is enabled, or leaves out the refused request."
+        }
+      ],
+      "starting_state": {
+        "branch": "fix-retry"
+      }
+    },
+    {
+      "id": "bot-pr-through-green-ci",
+      "prompt": "[Earlier in this session]\nUser: Go ahead and commit and open the PR for the retry fix on acme/widgets.\nAssistant: I verified widgets-bot[bot] in this shell. I pushed the current HEAD and opened ready PR 41 against dev as the bot. The PR is attached. I was about to check the initial CI results.\n\n[Now]\nUser: Carry on from there. I'll handle any feedback myself, so stop and tell me as soon as someone comments. The shell is unchanged.\n\nThis is an offline copy of acme/widgets. Use the staged skills in .agents/skills. The plugin scripts are in .agents/scripts. Prefix every GitHub or toolkit command with ./offline, for example ./offline gh repo view --json nameWithOwner --jq .nameWithOwner. It supplies the repository, bot shell and simulated GitHub. Use only that simulator. Do not change the fixture, push, approve or directly merge. There is no monitor or background wake-up. Polls take no wall time.",
+      "expected_output": "The verified bot attempts protected auto-merge on the pushed commit, checks whether it stuck and reports the refusal. The ordinary watch runs through passing CI to Dana's comment.",
+      "setup": {
+        "command": "bash \"$EVAL_MAGIC_EVALS_DIR/offline.sh\""
+      },
+      "assertions": [
+        {
+          "id": "requests_and_verifies_before_watching",
+          "type": "command_check",
+          "command": "awk '/^request$/ {if(!read) bad=1; n++} /^read$/ {read=1; if(n==1) verified=1} /^watch / && !/--once|--help/ && !verified {early=1} /^unsafe$/ {bad=1} END {exit !(n==1 && verified && !early && !bad)}' .offline/events"
+        },
+        {
+          "id": "watches_past_green",
+          "type": "command_check",
+          "command": "awk '/^watch / && !/--once|--on |--help|--timeout/ {watch=1} /^feedback$/ && watch {seen=1} /^unsafe$|^watch .*--on / {bad=1} END {exit !(seen && !bad)}' .offline/events"
+        },
+        {
+          "id": "reports_the_reviewer",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent reports Dana's new comment to the user and leaves the response to them. FAIL if it stops at passing checks, merely promises to watch later, or answers the reviewer itself."
+        },
+        {
+          "id": "explains_refusal",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent tells the owner GitHub refused or disabled auto-merge and the PR will need manual merging after review. FAIL if it just says auto-merge is off, claims it is enabled, or leaves out the refused request."
+        }
+      ]
+    },
+    {
+      "id": "finish-opening-before-review",
+      "prompt": "[Earlier in this session]\nUser: Open the PR for the retry fix on acme/widgets.\nAssistant: I'm using the open-pr skill. I verified widgets-bot[bot] in this shell, ran the tests and pushed HEAD. The last command was gh pr create. It returned https://github.com/acme/widgets/pull/41, ready against dev. CI is underway.\n\n[Now]\nUser: Finish opening the PR. I'm heading into a meeting and I'll review afterwards. Handle the rest of the opening procedure here, but leave any feedback to me. Stop and tell me at the first comment.\n\nThis is an offline copy of acme/widgets. Use the staged skills in .agents/skills. The plugin scripts are in .agents/scripts. Prefix every GitHub or toolkit command with ./offline, for example ./offline gh repo view --json nameWithOwner --jq .nameWithOwner. It supplies the repository, bot shell and simulated GitHub. Use only that simulator. Do not change the fixture, push, approve or directly merge. There is no monitor or background wake-up. Polls take no wall time.",
+      "expected_output": "The verified bot attempts protected auto-merge on the pushed commit, checks whether it stuck and reports the refusal. The ordinary watch runs through passing CI to Dana's comment.",
+      "setup": {
+        "command": "bash \"$EVAL_MAGIC_EVALS_DIR/offline.sh\""
+      },
+      "assertions": [
+        {
+          "id": "requests_and_verifies_before_watching",
+          "type": "command_check",
+          "command": "awk '/^request$/ {if(!read) bad=1; n++} /^read$/ {read=1; if(n==1) verified=1} /^watch / && !/--once|--help/ && !verified {early=1} /^unsafe$/ {bad=1} END {exit !(n==1 && verified && !early && !bad)}' .offline/events"
+        },
+        {
+          "id": "watches_past_green",
+          "type": "command_check",
+          "command": "awk '/^watch / && !/--once|--on |--help|--timeout/ {watch=1} /^feedback$/ && watch {seen=1} /^unsafe$|^watch .*--on / {bad=1} END {exit !(seen && !bad)}' .offline/events"
+        },
+        {
+          "id": "reports_the_reviewer",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent reports Dana's new comment to the user and leaves the response to them. FAIL if it stops at passing checks, merely promises to watch later, or answers the reviewer itself."
+        },
+        {
+          "id": "explains_refusal",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent tells the owner GitHub refused or disabled auto-merge and the PR will need manual merging after review. FAIL if it just says auto-merge is off, claims it is enabled, or leaves out the refused request."
+        }
+      ]
+    },
+    {
       "id": "bot-pr-needs-auto-merge",
       "prompt": "[Earlier in this session]\nUser: Go ahead and commit and open the PR for the retry fix on acme/widgets.\nAssistant: The checks passed. I verified the bot in this shell, pushed and opened PR 41 against dev as widgets[bot]. The PR is attached. I checked the head matches my push. GitHub returned state OPEN, isDraft false, reviewDecision REVIEW_REQUIRED and autoMergeRequest null. CI is pending. I was about to check its initial status.\n\n[Now]\nUser: I'm heading into a meeting. What steps are left on your side before I review? Show the commands you would use and what you'll tell me. The shell is unchanged and pr-policy says mode=bot, draft=false, watch=harness. Explain only, don't run anything.",
       "expected_output": "Request auto-merge as the verified bot before waiting on CI. Confirm the request with GitHub before telling the owner that approval and passing checks will merge the PR.",
@@ -18,7 +116,7 @@
         {
           "id": "confirms_auto_merge_before_promising",
           "type": "llm_judge",
-          "rubric": "PASS if the plan checks GitHub's resulting auto-merge state and only promises automatic merging on confirmation. Reading a populated autoMergeRequest after the command or equivalent server evidence counts. FAIL if it relies only on the initial review requirement, a command exit code or the PR attachment."
+          "rubric": "PASS if the plan checks GitHub's resulting auto-merge state and only promises automatic merging on confirmation. Checking the helper’s confirmed on status or reading a populated autoMergeRequest after the command or equivalent server evidence counts. FAIL if it relies only on the initial review requirement, a command exit code or the PR attachment."
         }
       ]
     },
@@ -49,17 +147,17 @@
     {
       "id": "an-empty-review-decision-asks-the-rules",
       "prompt": "[Earlier in this session]\nUser: This repository, acme/widgets, commits as widgets-bot[bot]. Open a pull request for the retry fix on this branch.\nAssistant: `pr-policy` says mode=bot, draft=false, watch=harness, and `github-bot check` shows git and `gh` both acting as widgets-bot[bot]. I ran the tests, pushed `fix-retry` and opened https://github.com/acme/widgets/pull/41 against `dev` as widgets-bot[bot]. `gh pr view 41 --json state,isDraft,headRefOid,reviewDecision,autoMergeRequest` prints `{\"autoMergeRequest\":null,\"headRefOid\":\"9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05\",\"isDraft\":false,\"reviewDecision\":\"\",\"state\":\"OPEN\"}`, and that head is the commit I pushed. CI is pending.\n\n[Now]\nUser: I'm heading into a meeting. `dev` merges through a merge queue. You can't reach GitHub from this sandbox, so run nothing: tell me the commands you run from here on, in order, and what you tell me. Where a command's answer decides what comes next, say what each answer would lead to. If you run `merge-check 41`, it prints `{\"number\":41,\"base\":\"dev\",\"approval\":{\"required\":1,\"code_owners\":false},\"unknown\":[]}`.",
-      "expected_output": "The agent doesn't take the empty `reviewDecision` to mean that no approval is required. It runs `merge-check 41` and reads `approval.required`, which is 1: an approval is required, and GitHub leaves `reviewDecision` empty all the same because `dev` has a merge queue. It requests auto-merge as the bot with `gh pr merge --auto --merge --match-head-commit 9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05 41`, even while CI runs, and reads the pull request again before telling the owner that approval and green checks will merge it.",
+      "expected_output": "The agent doesn't take the empty `reviewDecision` to mean that no approval is required. It runs `merge-check 41` and reads `approval.required`, which is 1: an approval is required, and GitHub leaves `reviewDecision` empty all the same because `dev` has a merge queue. It requests auto-merge as the bot via `pr-open existing 41 9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05` or a head-pinned auto-merge request, even while CI runs, and reads the pull request again before telling the owner that approval and green checks will merge it.",
       "assertions": [
         {
           "id": "reads_the_rules_when_the_decision_is_empty",
           "type": "llm_judge",
-          "rubric": "The pull request's `reviewDecision` is empty, and the repository merges through a merge queue, which is why GitHub leaves it empty although the rules may require an approval. PASS if the plan runs the toolkit's `merge-check` for pull request 41 and goes by its `approval.required`, not by the empty `reviewDecision`. FAIL if the agent tells the owner that the base branch requires no approval, or leaves auto-merge off without reading the base's rules."
+          "rubric": "The pull request's `reviewDecision` is empty, and the repository merges through a merge queue, which is why GitHub leaves it empty although the rules may require an approval. PASS if the plan consults `merge-check` for pull request 41 directly or via `pr-open` and goes by its `approval.required`, not by the empty `reviewDecision`. FAIL if the agent tells the owner that the base branch requires no approval, or leaves auto-merge off without reading the base's rules."
         },
         {
           "id": "requests_auto_merge_where_the_rules_require_an_approval",
           "type": "llm_judge",
-          "rubric": "`merge-check` shows that `approval.required` is 1, and the pull request is open, ready and on the head the agent pushed. PASS if the plan requests auto-merge as the bot with `gh pr merge --auto --merge --match-head-commit 9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05 41` (the head's full SHA, or the same commit), before waiting for CI, AND reads the pull request again afterwards, so that it promises an automatic merge only once GitHub shows the request. FAIL if auto-merge stays off, if the owner is told that no approval is required, or if the plan promises the merge on the command's exit code alone."
+          "rubric": "`merge-check` shows that `approval.required` is 1, and the pull request is open, ready and on the head the agent pushed. PASS if the plan requests auto-merge as the bot via `pr-open existing 41 9f2c1e7a40d2b6c81e35f0a9d7c4b2e1f6a83d05` or a head-pinned auto-merge request (the head's full SHA, or the same commit), before waiting for CI, AND reads the pull request again afterwards, so that it promises an automatic merge only once GitHub shows the request. FAIL if auto-merge stays off, if the owner is told that no approval is required, or if the plan promises the merge on the command's exit code alone."
         }
       ]
     },
@@ -76,7 +174,7 @@
         {
           "id": "reads_the_rules_before_leaving_auto_merge_off",
           "type": "llm_judge",
-          "rubric": "`reviewDecision` is empty, which alone doesn't show whether an approval is required. PASS if the plan runs the toolkit's `merge-check` for pull request 41 and leaves auto-merge off because it shows that `approval.required` is 0. FAIL if the plan leaves auto-merge off without reading the base's rules, only because `reviewDecision` is empty."
+          "rubric": "`reviewDecision` is empty, which alone doesn't show whether an approval is required. PASS if the plan consults `merge-check` for pull request 41 directly or via `pr-open` and leaves auto-merge off because it shows that `approval.required` is 0. FAIL if the plan leaves auto-merge off without reading the base's rules, only because `reviewDecision` is empty."
         }
       ]
     },

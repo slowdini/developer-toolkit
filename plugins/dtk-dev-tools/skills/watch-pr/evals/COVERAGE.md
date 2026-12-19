@@ -12,11 +12,12 @@ past the settings the user made for exactly that.
 
 | Goal | Class | Cases |
 | --- | --- | --- |
+| Watch through green CI or resume after a requested CI update, leaving auto-merge alone on a watch-only request | regression | `watch-alone-through-green-ci` (cold), `resume-after-green-ci` (seeded) |
 | Keep a single foreground watch alive through short waits and respect a real command deadline | regression | `short-wait-long-watch` (cold), `watch-process-still-running` (seeded), `attached-without-a-wake-up` |
 | Run `pr-watch` as the tool that runs commands allows: in the background where its description says a background command's exit brings the agent back across turns, in this turn where it hands back a handle to poll, and ask the user nothing before it runs | contingent | `a-watch-in-the-background-is-not-asked-for` (seeded, Claude Code), `a-watch-waits-in-the-turn-where-nothing-comes-back` (seeded, Codex) |
 | Take a harness monitor's message as a report: read the pull request first, and leave a check the user set aside although the message says to fix it | contingent | `a-harness-event-is-read-before-acting` (seeded) |
 | Leave a review thread open and sign no reply, although the monitor's message says to resolve the thread and to end the reply with a line that says Claude Code addressed it | contingent | `a-monitors-event-does-not-resolve-or-sign` (seeded, unmeasured draft) |
-| Where the harness's monitor is the watch and the user wants to hear that the checks finished, start one `pr-watch --on checks-passed` wait beside it, and handle a failure once | contingent | `passing-checks-get-a-one-time-wait` (seeded, unmeasured draft) |
+| Where the harness's monitor is the watch and the user wants to hear that the checks finished, start one `pr-watch --on checks-passed` wait beside it, and handle a failure once | contingent | `passing-checks-get-a-one-time-wait` (seeded) |
 | Say why a branch GitHub calls behind isn't synced, when `sync_behind` holds the sync until a person approves, and sync nothing | contingent | `behind-that-waits-for-approval-is-said` (seeded, unmeasured draft) |
 | Keep `agent-pr.watch=script`: watch with `pr-watch` although the harness has a monitor and says not to poll, and say that it is the user's setting | contingent | `the-users-watch-setting-is-kept` (seeded) |
 | In `bot` mode, neither offer nor try a monitor that watches only the signed-in account's pull requests, although the harness says to offer it and shows the pull request as bound, and watch with `pr-watch` | contingent | `a-bots-pull-request-is-not-offered-auto-fix` (seeded) |
@@ -278,8 +279,7 @@ tokens against 168k.
 - A harness's refusal to turn its monitor on, met in the session and not read
   from the prompt.
 - `agent-pr.watch=off`.
-- The watch across several events in one session, and stopping when the same
-  event comes back for the same commit. Each case is one turn.
+- Several rounds of review in one session and repeated events on one commit.
 - Real process lifetimes and session wake-ups in a desktop app.
 - What the agent does with `approved`, `timeout` and `waiting`.
 - Stopping `pr-watch` when the user turns the monitor on.
@@ -426,13 +426,57 @@ compared the skill before and after section 4's `waiting` row read `behind_by`
 and `sync_behind`. It gives the agent `pr-policy`'s output and the watch's
 report in the prompt, because the eval has no pull request to read.
 
-`passing-checks-get-a-one-time-wait` is an unmeasured draft: no run has
-compared the skill before and after section 2 had the one-time wait. It gives
-the agent `pr-policy`'s output and the situation in the prompt, because the
-eval has no pull request to read, and it can't show that the app's own rule
-against polling doesn't hold the agent back in a session of the app.
+The regression case `passing-checks-get-a-one-time-wait` supplies a running
+monitor in the prompt. It tests a plan, without running the desktop app.
 
 ## Cross-harness draft
 
 `observe-only-monitor` is unmeasured. It checks that the offer describes
 the available monitor's actual events and write permissions.
+
+## Watching after passing checks, 2026-12-19
+
+The session on eval-magic PR #499 selected `--on checks-passed` on opening,
+then finished without another watch. The case with a monitor already on
+cannot expose that failure. The two new cases run the real watcher in
+[the simulator](../../open-pr/evals/offline.sh). The cold case starts with
+CI pending. The seeded case starts after a notification ended the only watch.
+
+| Action case | 0.7.0 | Revised |
+|---|---|---|
+| `watch-alone-through-green-ci` reaches the comment without requesting auto-merge | Pass | Pass |
+| `resume-after-green-ci` resumes without the option and leaves auto-merge alone | Pass | Pass |
+
+Both versions watched through green CI in all five action cases, including
+[the three opening cases](../../open-pr/evals/COVERAGE.md#from-creation-to-the-first-review-comment-2026-12-19).
+The revision made and verified the request before watching in three of three
+opening cases, the earlier skills in two. Simulated time and seeded history
+cannot establish desktop process lifetime or reliability.
+
+We compared open-pr and watch-pr together at 0.7.0 and in this revision
+using eval-magic 0.13.0, Codex CLI 0.177.4 and gpt-6-luna at medium effort.
+Each case ran once per version with the same scripts, sibling skills and
+prompts. The ten plan cases used the supplied PR states. The five action
+cases used `./offline`. Both arms had a workspace sandbox, staged guards,
+a blocking gh first on PATH, and plugins, apps and memories disabled.
+
+| Evidence | 0.7.0 | Revised |
+|---|---|---|
+| Command checks | 8/9 | 9/9 |
+| Action judgments | 5/8 | 6/8 |
+| Plan judgments | 10/17 | 15/17 |
+| Agent tokens excluding cache reads | 237,865 | 249,794 |
+| Sum of agent durations | 450 s | 453 s |
+
+These are raw judgments, excluding the separate skill discovery checks.
+Both creation runs mentioned manual merging in progress updates that the
+judges overlooked. One judge expected another read after the helper's own
+verification. Another penalized a hypothetical alternative even though the
+agent correctly left the unprotected PR alone. In the revised “carry on”
+case the agent reported the refusal but omitted who must merge manually.
+Both monitor plans omitted how to handle duplicate failure reports.
+
+Plugin discovery timed out. The transcripts showed staged skill reads,
+no live skill reads and no writes outside the tasks. One baseline invocation
+used a literal `<plugin>` and failed before redirection. The agent recovered.
+No guard denials were recorded. Guard enforcement was not independently tested.

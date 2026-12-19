@@ -67,7 +67,8 @@ taken from the directory the command runs in.
   requests: never offer it or try it there, whatever those rules say
   (section 2).
 - Never merge the pull request, never approve it, and never mark a draft
-  ready. In `bot` mode, never use a merge or auto-merge control of the
+  ready. Section 1 covers the bot’s pending auto-merge request when opening.
+  In `bot` mode, never use a merge or auto-merge control of the
   harness: it acts as the owner.
 
 ## Checklist
@@ -76,10 +77,11 @@ Before starting, copy the checklist into the task tracker or, if unavailable,
 track it in the conversation.
 
 - [ ] Read the settings
+- [ ] If you just opened a ready bot PR, get the `pr-open` result before watching
 - [ ] Choose what watches the pull request, and start it or offer it
 - [ ] Tell the user what watches it and for how long, before a long wait
 - [ ] When something comes back: read the pull request once, then act on the event
-- [ ] Watch again, unless the flow is finished or something waits on the user
+- [ ] Keep watching through green CI and pending review. Stop for a PAUSE or escalation
 - [ ] Once it merged: offer to delete the branch and worktree it leaves behind, and no others
 
 ## 1. Settings
@@ -94,6 +96,27 @@ It prints JSON. This skill reads `mode`, `watch`, `sync_behind`,
 `quiet_checks`, `quiet_logins` and `set_in`. If it fails, report its message and
 stop.
 
+### First watch after opening or updating a bot PR
+
+Check the earlier steps in this session before any status read or watch.
+
+- **You just pushed and opened or updated a ready PR as the verified bot.**
+  `pr-open create` already handled auto-merge. Keep its result. Only if
+  you used a separate create command or updated an existing PR and have
+  no result, finish `dtk-dev-tools:open-pr` section 4 in that same shell.
+  Use the full commit ID you pushed. An attached PR, a status read showing
+  auto-merge off, or a plan to check initial CI leaves this step outstanding.
+
+  ```sh
+  "<plugin>/scripts/pr-open" existing NUMBER SHA
+  ```
+
+  Report the result as section 4 says. Only `on` confirms auto-merge. Keep
+  watching an open PR even after a refusal. Never retry a request already
+  made for this push.
+- **You only picked up a watch, a status request or a watcher event.**
+  Leave auto-merge alone. A watch by itself authorizes no changes.
+
 ## 2. Choose what watches
 
 A monitor must cover this pull request and resume the session on events.
@@ -104,7 +127,7 @@ Take the first row that holds.
 
 | When | Then |
 |---|---|
-| Something waits on the user: a PAUSE or an escalation | No watch. Their answer comes first. |
+| A PAUSE or escalation needs an answer. Ordinary review and approval do not count | No watch. Their answer comes first. |
 | `watch` is `off` | No watch. Say that nothing watches the pull request, that `set_in.watch` is where that is set, and that asking for a look reads it once (section 4). |
 | The harness's monitor is already on for this pull request | It is the watch. Start nothing. Where `watch` is `script`, say that the monitor is on all the same, and that turning it off makes `pr-watch` the watch. |
 | `watch` is `script` | Start `pr-watch`. Say that it is the user's own setting, and where `set_in.watch` says it is set. |
@@ -137,7 +160,8 @@ request the bot opened, which is why it isn't offered. `watch` `harness` means
 `pr-watch` wherever the harness's monitor doesn't cover the pull request. If
 the user turns the monitor on for it themselves, stop `pr-watch`.
 
-Start `pr-watch` like this:
+After opening a PR, start the ordinary watch. It stays alive through green
+CI and pending approval, so it can catch the next comment or merge.
 
 ```sh
 "<plugin>/scripts/pr-watch" NUMBER
@@ -182,17 +206,19 @@ Handle the watcher's JSON report in section 4. Only `"event": "timeout"`
 means the watch expired. If it was interrupted or failed without a report,
 say what stopped it and that nothing watches the PR now.
 
-### Waiting for the checks to finish
+### Only when the user asks for a notification on passing checks
 
-Passing checks end no watch, and nothing else reports them. When the user or
-the task needs to hear that the checks finished without a failure, such as
-after a push made to turn a failing check green or when a run is being timed,
-add `--on checks-passed` to the watch. A report whose `head_oid` isn't the
-commit just pushed describes the commit before it: start the wait again.
+Use `--on checks-passed` only for an explicit request to hear when checks
+pass. Opening or updating a pull request alone calls for the ordinary watch.
+This option **ends the process** when CI passes. Check that `head_oid` matches
+the push before reporting success. For a stale head, wait for the pushed commit.
 
-- Where `pr-watch` is the watch and runs without it, stop that process and
-  start it again with `--on checks-passed` and the last `comments_through` as
-  `--after`. That is still one watch.
+- When the script is the only watch, give the CI result as a progress
+  update. Immediately start `"<plugin>/scripts/pr-watch" NUMBER` again
+  **without** `--on checks-passed` and wait as above, unless the user asked
+  to stop at CI. If a watch is already running when the user asks for the
+  notification, replace it with one using the option. Keep the same
+  `--after` and quiet or ignored events across both changes.
 - Where the harness's monitor is the watch, a one-time wait may run beside it,
   because the monitor doesn't report passing checks:
 
@@ -258,7 +284,7 @@ Then act on the report's `event`:
 |---|---|
 | `changes-requested`, `commented`, `base-failed`, `checks-failed`, `conflict`, `behind` | **REQUIRED:** `dtk-dev-tools:address-pr-feedback`. Then section 2 again, with the `comments_through` this report printed, when it printed one. |
 | `approved` | It has its approval and didn't merge. In `you` mode, it is the user's to merge: say so. In `bot` mode, say why it didn't merge, from `auto_merge`, `merge_state` and `checks`. Push nothing and merge nothing. |
-| `checks-passed` | Every check that isn't quiet finished and none failed. Report it with what the pull request still waits for, from `review_decision` and `merge_state`. Then section 2 again **without** `--on checks-passed`, because the same passing checks would end the next watch at once. Add it again only after a new push, when the user still wants to hear. |
+| `checks-passed` | Every check that isn't quiet finished and none failed. Report it with what the pull request still waits for, from `review_decision` and `merge_state`. If this was the only watch, resume it now without `--on checks-passed` as in section 2. A pending review still needs a watch. |
 | `merged` | Report it. Then **REQUIRED:** `dtk-dev-tools:clean-up-branches`, for this pull request alone (`branch-cleanup list --pr NUMBER`). It offers to delete the branch and the worktree that this pull request leaves behind. Don't look for other merged branches, and don't mention any: that is for a release, or for when the user asks. That offer ends the flow. |
 | `closed` | Report it. The flow is finished. Offer no cleanup: the branch can be the only copy of the work. |
 | `timeout` | Report that it still waits and that nothing watches it now. Where `merge_state` is `BEHIND`, say why the branch isn't synced, as for `waiting`. The user asks for the watch again. |
