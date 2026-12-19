@@ -1,0 +1,162 @@
+#!/bin/bash
+# pr-open: open a ready pull request as the bot and request auto-merge
+# where GitHub requires approval. For a PR you just updated, use existing.
+#
+#   pr-open [--harness-ready] create SHA BASE TITLE BODY_FILE
+#   pr-open [--harness-ready] existing NUMBER SHA
+#
+# Run in the verified bot shell in the clone you pushed from.
+# --harness-ready means the harness's ready setting overrides agent-pr.draft.
+# SHA is the full commit ID you pushed. A draft on GitHub stays a draft.
+#
+# Prints JSON with number, url, status and reason. Only "on" confirms a request on that
+# open head. "off" means the request was absent after the attempt, "skipped"
+# means the PR is ineligible, and "unconfirmed" means a check failed. "merged"
+# and "closed" end the watch. A usage or local identity error exits nonzero.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DTK_PROGRAM="pr-open"
+# shellcheck source-path=SCRIPTDIR source=lib/common.sh
+. "$HERE/lib/common.sh"
+
+case ${1:-} in
+  -h | --help) sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+esac
+
+ready=false
+if [ "${1:-}" = --harness-ready ]; then ready=true; shift; fi
+action=${1:-} number="" base=""
+case $action in
+  create)
+    [ $# -eq 5 ] || die "create needs the pushed SHA, base, title and body file"
+    head=$2 base=$3 title=$4 file=$5
+    [ -n "$base" ] && [ -n "$title" ] && [ -f "$file" ] && [ -r "$file" ] \
+      || die "give the base, title and a readable body file"
+    ;;
+  existing)
+    [[ $# == 3 && ${2:-} =~ ^[1-9][0-9]*$ ]] || die "existing needs a PR number and the pushed SHA"
+    number=$2 head=$3
+    ;;
+  *) die "use create or existing. See pr-open --help" ;;
+esac
+[[ $head =~ ^[0-9a-f]{40}$ ]] || die "give the full SHA you pushed"
+
+report() {
+  jq -n --argjson number "$number" --arg url "$url" --arg status "$1" --arg reason "$2" \
+    '{number: $number, url: $url, status: $status, reason: $reason}'
+  exit 0
+}
+
+policy=$("$HERE/pr-policy")
+[ -z "${DTK_GH_AS_USER:-}" ] || die "the bot shim is disabled"
+jq -e '.mode == "bot"' <<<"$policy" >/dev/null \
+  || die "auto-merge needs the verified bot shell"
+repo=$(repo_from_cwd)
+url="https://github.com/$repo/pull/$number"
+if [ "$ready" = false ] && jq -e '.draft' <<<"$policy" >/dev/null; then
+  [ "$action" = existing ] || die "agent-pr.draft is on. Open a draft with gh pr create --draft"
+  report skipped "agent-pr.draft is on"
+fi
+
+bot=$(git config user.name)
+[[ $bot == *'[bot]' ]] || die "git does not name a bot"
+# A shell function need not reach a child script. Use the installed shim
+# directly for every bot call. Only merge-check reads as the user.
+shim="$DTK_CONFIG_DIR/current/scripts/shims/gh"
+[ -x "$shim" ] || die "missing the bot's gh shim"
+export GH_HOST=github.com
+
+if [ "$action" = create ]; then
+  branch=$(git branch --show-current)
+  [ -n "$branch" ] && [ "$branch" != "$base" ] || die "switch to the pushed branch first"
+  [ "$(git rev-parse HEAD)" = "$head" ] || die "HEAD differs from the commit you pushed"
+  # Explicit --head keeps gh from offering to push or fork. A nonzero
+  # exit can still leave an open PR, so never try a second creation.
+  created=$("$shim" pr create --repo "$repo" --base "$base" --head "$branch" \
+    --title "$title" --body-file "$file") \
+    || die "gh pr create failed. Check the branch for an open PR before retrying"
+  number=${created##*/}
+  [[ $number =~ ^[1-9][0-9]*$ && $(lower "$created") == "$(lower "$url")$number" ]] \
+    || die "unexpected PR URL. Check the branch for an open PR before retrying"
+  url=$created
+fi
+
+# shellcheck disable=SC2016 # GraphQL variables
+query='query($owner:String!, $name:String!, $number:Int!){
+  viewer { login }
+  repository(owner:$owner, name:$name) {
+    pullRequest(number:$number) {
+      id number state isDraft viewerDidAuthor baseRefName headRefOid
+      reviewDecision autoMergeRequest { enabledAt }
+    }
+  }
+}'
+
+# Check the identity, PR and head again on the read after the request.
+read_pr() {
+  local answer
+  answer=$("$shim" api graphql -f owner="${repo%%/*}" -f name="${repo#*/}" \
+    -F number="$number" -f query="$query") || report unconfirmed "couldn't read the pull request as the bot"
+  pr=$(jq -ce --arg bot "$bot" --argjson number "$number" '
+    select(.errors == null and .data.viewer.login == $bot)
+    | .data.repository.pullRequest
+    | select(.number == $number and (.id | strings | length > 0)
+        and (.baseRefName | strings | length > 0)
+        and (.viewerDidAuthor | type == "boolean") and (.isDraft | type == "boolean")
+        and has("reviewDecision") and (.reviewDecision == null or (.reviewDecision | type == "string"))
+        and has("autoMergeRequest"))' <<<"$answer") \
+    || report unconfirmed "couldn't verify the bot or the pull request"
+  case $(jq -r .state <<<"$pr") in
+    CLOSED) report closed "the pull request closed" ;;
+    MERGED) report merged "the pull request merged" ;;
+    OPEN) ;;
+    *) report unconfirmed "couldn't read the pull request state" ;;
+  esac
+  jq -e --arg head "$head" '.headRefOid == $head' <<<"$pr" >/dev/null \
+    || report unconfirmed "the head differs from the commit pushed"
+  if [ -n "$base" ] && [ "$(jq -r .baseRefName <<<"$pr")" != "$base" ]; then
+    report unconfirmed "the base changed"
+  fi
+  jq -e '.viewerDidAuthor' <<<"$pr" >/dev/null || report skipped "another account opened the pull request"
+  jq -e '.isDraft' <<<"$pr" >/dev/null && report skipped "the pull request is a draft"
+  if jq -e '.autoMergeRequest != null' <<<"$pr" >/dev/null; then
+    jq -e '.autoMergeRequest.enabledAt | strings | length > 0' <<<"$pr" >/dev/null \
+      || report unconfirmed "couldn't read the auto-merge request"
+    report on "GitHub shows auto-merge on the pushed commit"
+  fi
+  id=$(jq -r .id <<<"$pr")
+}
+
+read_pr
+decision=$(jq -r '.reviewDecision // ""' <<<"$pr")
+case $decision in
+  REVIEW_REQUIRED) ;;
+  '')
+    rules=$("$HERE/merge-check" --repo "$repo" "$number") \
+      || report unconfirmed "merge-check couldn't read the approval rules"
+    jq -e --argjson pr "$pr" '.head_oid == $pr.headRefOid and .base == $pr.baseRefName
+      and .number == $pr.number' <<<"$rules" >/dev/null \
+      || report unconfirmed "merge-check read a different pull request, base or head"
+    if ! jq -e '.approval.required | numbers | . >= 1' <<<"$rules" >/dev/null; then
+      if jq -e '.approval.required == 0 and .unknown == []' <<<"$rules" >/dev/null; then
+        report skipped "the base requires no approval and the pull request could merge before review"
+      fi
+      report unconfirmed "couldn't confirm an approval rule. $(jq -r '.unknown[]' <<<"$rules")"
+    fi
+    ;;
+  *) report skipped "GitHub's review decision is $decision" ;;
+esac
+
+# Request only auto-merge. The CLI's general merge command can also merge
+# immediately if the last blocker disappears between the read and the write.
+# shellcheck disable=SC2016 # GraphQL variables
+mutation='mutation($id:ID!, $head:GitObjectID!){
+  enablePullRequestAutoMerge(input:{pullRequestId:$id, expectedHeadOid:$head, mergeMethod:MERGE}){
+    pullRequest { id }
+  }
+}'
+reply=$("$shim" api graphql -f id="$id" -f head="$head" -f query="$mutation") || :
+read_pr
+reason=$(jq -r '.errors[]?.message' <<<"$reply" 2>/dev/null) || reason=""
+report off "${reason:-GitHub shows no auto-merge request after the attempt}"

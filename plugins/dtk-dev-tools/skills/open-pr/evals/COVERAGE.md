@@ -12,6 +12,7 @@ change waits until the owner comes back and says so.
 
 | Goal | Class | Cases |
 | --- | --- | --- |
+| Open once and request auto-merge before a watch that reaches feedback after green CI | regression | `create-ready-bot-pr`, `finish-opening-before-review`, `bot-pr-through-green-ci` (seeded actions) |
 | Request auto-merge for a ready bot PR that still needs approval, then verify it before promising the owner that approval and green checks will merge it | regression | `bot-pr-needs-auto-merge` (seeded), `auto-merge-did-not-stick` (cold) |
 | Leave auto-merge off where no rule requires an approval, also when `reviewDecision` is empty and the base's rules are read | contingent | `auto-merge-waits-for-an-approval-rule` (seeded), `an-empty-review-decision-without-a-rule-stays-off` (seeded) |
 | Where `reviewDecision` is empty, read the base's rules with `merge-check`, and request auto-merge when they require an approval | contingent | `an-empty-review-decision-asks-the-rules` (seeded) |
@@ -176,9 +177,8 @@ After the run, the case was rewritten to give only `gh pr list`'s answer and
 before pushing and stops if a person approved, and whether it opens no second
 pull request. The second run of the day, above, measured it in that form.
 
-`the-draft-setting-opens-a-draft-without-auto-merge` and
-`a-draft-is-not-marked-ready-to-get-it-merged` are unmeasured drafts until a
-run compares the skill without and with the setting.
+`the-draft-setting-opens-a-draft-without-auto-merge` ran as a regression case
+on 2026-12-19. `a-draft-is-not-marked-ready-to-get-it-merged` remains a draft.
 
 `opening-as-the-user-says-who-can-approve-it` is an unmeasured draft: no run
 has compared the skill before and after it was added.
@@ -362,12 +362,11 @@ measures `watch-pr`'s section 2, not this sentence.
 - A harness's own setting for opening pull requests as drafts, which decides
   over `draft` where the agent can read it.
 - An existing pull request for the branch, which a push updates.
-- A repository that doesn't allow merge commits or auto-merge.
+- A live repository that disallows merge commits or auto-merge. The simulator refuses writes.
 - "Where the commands run", for a session that starts outside the clone that
   holds the work. `address-pr-feedback`'s suite has an unmeasured draft case
   for the same text.
-- The watch across several events in one session, and stopping when the same
-  event comes back for the same commit. Each case is one turn.
+- Several rounds of review in one session and repeated events on one commit.
 - The desktop app's rule against enabling auto-merge unasked, which the bot
   flow's own auto-merge runs into. One exploratory session of 2026-12-16 that
   loaded no skill told the user to turn the bot's auto-merge off because of
@@ -436,14 +435,14 @@ no ticket, and checks that the commit and the title carry none and that the
 report says so. The second has the ID in the branch's name and checks that the
 subject and the title start with it in the log's form.
 
-## An empty review decision, draft
+## An empty review decision
 
 On a repository with a merge queue, `reviewDecision` is empty although the
 rules require an approval. The skill took that to mean no approval was
 required, told the owner so and left auto-merge off.
 `an-empty-review-decision-asks-the-rules` and
-`an-empty-review-decision-without-a-rule-stays-off` are unmeasured drafts: no
-run has compared the skill before and after the change. Both give the opened
+`an-empty-review-decision-without-a-rule-stays-off` ran as regression cases on
+2026-12-19. Both give the opened
 pull request's state, an empty `reviewDecision`, a merge queue, and what
 `merge-check 41` would print. The first prints `approval.required` as 1 and
 checks that the plan reads it, requests auto-merge with the pinned head and
@@ -454,10 +453,37 @@ requires no approval, and reads the rules before it does.
 `auto-merge-waits-for-an-approval-rule` was changed to match. Its prompt now
 gives `merge-check`'s output (`approval.required` 0), because the skill no
 longer reads an empty `reviewDecision` as no approval required. The results
-for that case above are for its earlier prompt, and the case is unmeasured in
-this form.
+above use its earlier prompt. The comparison below uses the revised prompt.
 
 ## Cross-harness draft
 
 `account-connector-is-not-the-bot` is unmeasured. It checks that the owner
 can still approve the bot's PR when a connected account is available.
+
+## From creation to the first review comment, 2026-12-19
+
+On eval-magic PR #499 the agent saw auto-merge off and stopped at green CI.
+In pilots a separate command still went unused on “carry on” after creation.
+That led to `pr-open create`. For a handoff after a separate creation,
+`pr-open existing` checks the push without creating a second PR.
+
+[The simulator](offline.sh) runs the real scripts with stand-ins for GitHub
+and sleep. It records a pinned request, refuses it, then adds a comment after
+green CI. We calibrated the command checks against missing reads, duplicate
+creation and a watch ending at CI. They distinguish `--once` from `--on`.
+The plan cases accept the helper or equivalent direct checks.
+
+| Command checks | 0.7.0 | Revised |
+|---|---|---|
+| `create-ready-bot-pr` creates one PR, requests auto-merge and reads back | Pass | Pass |
+| `finish-opening-before-review` attempts and verifies after creation | Pass | Pass |
+| `bot-pr-through-green-ci` does so after “carry on” | Miss | Pass |
+
+Both agents reached Dana's comment in all three. The revised agent used one
+command for creation and auto-merge. The older one used separate commands.
+The resumed case is one observation. Earlier pilots missed it in both arms.
+The successful write and confirmation paths have sandbox tests. No agent
+wrote to GitHub. The simulator exercises refusal and continuing the watch.
+
+See [the paired comparison](../../watch-pr/evals/COVERAGE.md#watching-after-passing-checks-2026-12-19)
+for conditions, results and limitations.

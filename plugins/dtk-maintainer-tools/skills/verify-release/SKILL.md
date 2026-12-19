@@ -34,6 +34,11 @@ answer before continuing.
 
 ## 1. Run the check
 
+On a `merged` report from `release-watch`, use its findings as the first
+check and go to section 2. Keep the repository, version and `merge_sha`
+throughout. For every repeat, pass that repository and `--version X.Y.Z`.
+The highest tag can still be the previous release.
+
 ```sh
 "<plugin>/scripts/release-check" [owner/repo] [--version X.Y.Z]
 ```
@@ -50,21 +55,31 @@ message and stop: it says what it couldn't read.
 
 ## 2. Allow for a workflow that is still running
 
-The release workflow needs a minute or more after the merge, and a registry
-shows a new version a little after that. When `version-tagged`,
-`release-published` or `registry-version` is `false` and the pull request
-merged in the last few minutes, look at the run before reporting a failure.
-Use the report's `repo` for `REPO` and `workflow` for `WORKFLOW` in each command.
+After a watched merge, check the publishing run even if the first findings
+look good. Later steps can still fail. Use the report's `repo`, `workflow`
+and `merge_sha` for `REPO`, `WORKFLOW` and `SHA`.
 
 ```sh
-gh run list --repo "REPO" --workflow WORKFLOW --limit 3
+gh run list --repo "REPO" --workflow "WORKFLOW" --commit SHA --branch main --event push --json databaseId,headSha,status,conclusion,url
 ```
 
-- Still running: wait with `gh run watch RUN_ID --repo "REPO" --exit-status`,
-  then run the check again.
-- Failed: read `gh run view RUN_ID --repo "REPO" --log-failed` and put the
-  step that failed and its error in the report.
-- No run for the merge commit: say so. The workflow never started.
+For a separate check soon after a merge, look at the run when
+`version-tagged`, `release-published` or `registry-version` is false.
+Without a SHA, list recent runs with
+`gh run list --repo "REPO" --workflow "WORKFLOW" --limit 3` and identify
+the one for this release before acting.
+
+- If the run hasn't appeared yet, retry for up to a minute. If still
+  missing or unreadable, report that you couldn't confirm the run.
+- If queued or running, wait with
+  `gh run watch RUN_ID --repo "REPO" --exit-status`.
+- Once the run finishes, repeat the check. Do this even if it finished
+  between the first check and the lookup.
+- If it failed, read `gh run view RUN_ID --repo "REPO" --log-failed`
+  and report the step and error. Never rerun it on your own.
+
+While the run is unconfirmed or unsuccessful, report the findings but
+withhold the all-clear and cleanup offer.
 
 ## 3. Report
 
@@ -89,8 +104,8 @@ The commits on `main` that the release doesn't cover:
 gh api "repos/REPO/compare/TAG...main" --jq '.commits[].commit.message | split("\n")[0]'
 ```
 
-When every finding holds or was not checked, say that the release went through
-and name what wasn't checked.
+When every finding holds or was not checked and any run from section 2
+succeeded, say that the release went through and name what wasn't checked.
 
 ## 4. Offer a full branch cleanup
 

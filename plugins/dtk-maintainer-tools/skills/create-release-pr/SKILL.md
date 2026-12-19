@@ -1,6 +1,6 @@
 ---
 name: create-release-pr
-description: Use when preparing or cutting a release in a repository that ships through a dev-to-main release pull request and a release-pr.yml workflow — picking the next version, opening the release pull request, or writing its release notes.
+description: Use when preparing or cutting a release in a repository that ships through a dev-to-main release pull request and a release-pr.yml workflow — picking the next version, opening the release pull request, writing its release notes, or watching an existing release pull request for merge.
 ---
 
 # Create a release pull request
@@ -41,7 +41,8 @@ track it in the conversation.
 - [ ] Propose the version and get it approved
 - [ ] Start the workflow and wait for the pull request
 - [ ] Draft the release notes and get them approved
-- [ ] Put the approved notes on the pull request and hand it over
+- [ ] Post the approved notes and check the stored body
+- [ ] Watch for the user's merge and verify the release
 
 ## 1. Preflight
 
@@ -49,6 +50,8 @@ track it in the conversation.
    `gh repo view --json nameWithOwner --jq .nameWithOwner`. If the
    current directory is not a clone, **PAUSE** and ask for `owner/repo`. Use that
    `owner/repo` in place of `REPO` in every command.
+   When asked only to resume a release watch, use the existing PR number
+   and version and go straight to section 6. Read its title if needed.
 2. Check the release setup with `"<plugin>/scripts/repo-audit" "REPO"`.
    Read these findings and leave the rest to
    `dtk-maintainer-tools:set-up-repo`:
@@ -191,6 +194,43 @@ user explicitly approves it. Don't edit the pull request before that.
 2. Read the stored body back with `gh pr view N --repo "REPO" --json body`. It
    has to be the approved text, with no `release-notes:todo` left in it: while
    that marker is there, the release gets GitHub's generated notes instead.
-3. Give the user the pull request's URL. They merge it themselves, with a merge
-   commit, once its checks pass. `dtk-maintainer-tools:verify-release` checks
-   afterwards that the release went all the way through.
+   If the stored body differs, stop and report the difference.
+
+## 6. Watch for the merge
+
+Once the notes match, give the user the URL. They merge with a merge commit
+when the checks pass. Start the watch immediately. No further approval or
+message from them is needed for verification.
+
+The workflow opened this PR as the user, even in a bot session. Use only
+this read-only watch. A feedback monitor can miss the merge. Leave reviews,
+checks, auto-merge and the `dev` branch alone.
+
+```sh
+"<plugin>/scripts/release-watch" --repo "REPO" --version X.Y.Z N
+```
+
+Use the installed plugin's absolute path. The target repo may have no
+`scripts/release-watch`. Use the approved version, or on resumption the
+version from `Release vX.Y.Z`. If neither is known, ask for the version.
+
+Tell the user how you'll keep watching through merge and verify afterwards.
+Keep the two-day default unless the user or a hard session deadline limits it.
+
+- If the shell returns a handle, **stay in this turn and wait on that same
+  process** across short or empty waits. A limit on one wait never becomes
+  `--timeout`. Don't detach the process or restart the watch.
+- Use the background only when the harness guarantees that the command's
+  exit will wake the agent across turns.
+
+Act on the report once.
+
+- `merged` includes the first `release-check` report. **REQUIRED:** continue
+  with `dtk-maintainer-tools:verify-release` using that report and `merge_sha`.
+  Publishing may still be running. Leave cleanup to that skill.
+- `closed` means closed without merging. Report it and stop.
+- `disabled` means `agent-pr.watch` is `off`. The script read the PR once.
+  On `disabled`, `timeout`, interruption or error, say why the watch ended
+  and that nothing is watching now. If the error confirms a merge but the
+  check failed to run, continue with `dtk-maintainer-tools:verify-release`
+  for that version and commit.

@@ -1,6 +1,6 @@
 ---
 name: open-pr
-description: Use when opening a pull request on GitHub, or when work on a branch is ready for review — whether commits and `gh` go out as the user or as a GitHub App bot.
+description: Use when opening a pull request on GitHub, resuming an unfinished pull request handoff, or when work on a branch is ready for review — whether commits and `gh` go out as the user or as a GitHub App bot.
 ---
 
 # Open a pull request and watch it
@@ -62,7 +62,7 @@ taken from the directory the command runs in.
 - Turn auto-merge on only in `bot` mode, and only when an approval is
   required: `reviewDecision` says so, or, where it is empty, the base
   branch's rules do (section 4). Where none is required,
-  `gh pr merge --auto` merges at once.
+  `gh pr merge --auto` can merge at once. Use only the helper in section 4.
 - Never mark a draft pull request ready for review. That is the user's step.
 - The base is the repository's default branch. Where that isn't `main`,
   `main` usually takes release pull requests only, which
@@ -79,10 +79,10 @@ track it in the conversation.
 - [ ] Read who the pull request comes from, and confirm the bot in `bot` mode
 - [ ] Look for a pull request the branch already has
 - [ ] Run the project's checks, commit, and push the branch
-- [ ] Open or update the pull request against the default branch
-- [ ] In `bot` mode, confirm auto-merge on GitHub or explain why it's off or unconfirmed
+- [ ] For a ready bot PR, use `pr-open create` or `pr-open existing` and check its result
+- [ ] Otherwise open or update the PR without auto-merge
 - [ ] Report the URL and what happens next
-- [ ] Watch the pull request until it merges
+- [ ] Watch through passing checks and pending review until it merges
 
 ## 1. Who the pull request comes from
 
@@ -144,7 +144,7 @@ gh api "repos/{owner}/{repo}/pulls/NUMBER/reviews?per_page=100" --jq '
 | It shows | Then |
 |---|---|
 | No pull request | Go on with section 3. |
-| One that nobody has reviewed: `reviewDecision` is `REVIEW_REQUIRED` or empty, and no line says `APPROVED` or `CHANGES_REQUESTED` | The push in section 3 updates it. Don't open a second. In `bot` mode, of section 4, do only the auto-merge step. |
+| One that nobody has reviewed: `reviewDecision` is `REVIEW_REQUIRED` or empty, and no line says `APPROVED` or `CHANGES_REQUESTED` | The push in section 3 updates it. Don't open a second. For a ready bot PR, use `pr-open existing` in section 4. |
 | One that was reviewed: `reviewDecision` is `APPROVED` or `CHANGES_REQUESTED`, or a line says `APPROVED` or `CHANGES_REQUESTED` | Stop before pushing. A reviewed pull request is `dtk-dev-tools:address-pr-feedback`. |
 
 ## 3. Push the branch
@@ -181,10 +181,10 @@ gh api "repos/{owner}/{repo}/pulls/NUMBER/reviews?per_page=100" --jq '
   - Section 5's report then says that the commits and the title carry no
     ticket ID, so the user can name one. That is a line in the report, not a
     PAUSE.
-- `git push -u origin HEAD`. If the push is refused, report the message. In
-  `bot` mode, a refusal that says a GitHub App may not create or update a
-  workflow means the App lacks the Workflows permission, which the user adds
-  in the App's settings.
+- Record the full SHA with `git rev-parse HEAD` before `git push -u origin HEAD`.
+  If the push is refused, report the message. In `bot` mode, a refusal that
+  says a GitHub App may not create or update a workflow means the App lacks
+  the Workflows permission, which the user adds in the App's settings.
 
 ## 4. Open the pull request
 
@@ -235,46 +235,61 @@ Closes #N
 - `Closes #N` is for an issue the pull request resolves completely. Use
   `Refs #N` for one it only touches, and leave the line out when there is none.
 
-```sh
-gh pr create --base "BASE" --title "TITLE" --body-file FILE
-```
+Use the harness's draft preference if you can read it, otherwise use
+`draft` from section 1. An existing draft stays a draft. Never run
+`gh pr ready`.
 
-When `draft` in section 1's JSON is `true`, add `--draft`. Where the harness
-you run in has its own setting for opening pull requests as drafts and you can
-read it, that setting decides instead, on or off, and `draft` isn't used.
-Where either one makes the pull request a draft, set no auto-merge below,
-also on a pull request the branch already had, and never run `gh pr ready`.
+### Ready bot PR
 
-### Auto-merge
-
-In `you` mode or for a draft, skip to section 5. Otherwise finish this step
-in the verified bot shell **before** waiting for checks or starting the watch.
-Read the pull request you just opened or updated.
+Use the verified bot shell. **Open and request auto-merge in one command**
+so the PR reaches the watch with an auto-merge result. Substitute the
+full SHA recorded before the push.
 
 ```sh
-gh pr view NUMBER --json state,isDraft,headRefOid,reviewDecision,autoMergeRequest
+"<plugin>/scripts/pr-open" create SHA "BASE" "TITLE" "FILE"
 ```
 
-Only proceed on an open, ready pull request whose head matches the commit
-you pushed. If the read fails or the head changed, report that and leave
-auto-merge alone. If `autoMergeRequest` is populated, it's already on, so
-go to section 5.
+If section 2 found an existing PR, or you are resuming just after a separate
+`gh pr create` without an auto-merge attempt, use its number instead. Never create a second
+PR. An initial read showing auto-merge off still needs this step.
 
-When `autoMergeRequest` is null, use `reviewDecision` to decide what to do.
+```sh
+"<plugin>/scripts/pr-open" existing NUMBER SHA
+```
 
-| `reviewDecision` | Then |
+Add `--harness-ready` before `create` or `existing` only when a harness
+setting to open ready overrides `draft: true`. A draft on GitHub stays a
+draft. If creation fails, check for an open PR on the branch before
+retrying. If one exists, use its URL and report the error.
+
+The helper verifies the bot, author, open state, draft status and head. It
+requests auto-merge on that commit for `REVIEW_REQUIRED`. For an empty
+decision it reads the base's rules with `merge-check` as the user and requires
+at least one approval. It reads the PR again after an attempt, even on error.
+
+Use its `url` and `number`. Report `status`, `reason` and any refusal. Never
+retry by hand or as the owner.
+
+| Status | What to tell the user |
 |---|---|
-| `REVIEW_REQUIRED` | Request auto-merge now, even while CI runs. Substitute the verified `headRefOid` for `SHA` in `gh pr merge --auto --merge --match-head-commit SHA NUMBER`. |
-| Empty | Run `"<plugin>/scripts/merge-check" NUMBER` and read `approval.required` in its JSON: how many approvals the base branch's rules ask for. It only reads, and it reads as the user, also in `bot` mode. At 1 or more, an approval is required, and GitHub leaves `reviewDecision` empty all the same, as it does where a merge queue is on: request auto-merge exactly as in the `REVIEW_REQUIRED` row. At `0` with `unknown` empty, leave it off. Tell the owner the base branch requires no approval and auto-merge could merge the PR immediately, before their review. Where installed, `dtk-maintainer-tools:set-up-repo` adds the rule. In any other case (`approval.required` is `null`, `unknown` names classic branch protection or anything else it couldn't read, or `merge-check` fails), leave it off and say that whether the base branch requires an approval couldn't be read, with `merge-check`'s message or its `unknown` lines. |
-| Anything else | Leave it off and report the decision. |
+| `on` | GitHub confirmed auto-merge on the pushed head. Approval and the remaining checks can merge it. |
+| `off` | GitHub still shows no request. Tell the owner to merge after approval and checks if auto-merge stays off. |
+| `skipped` | Say why. If the base requires no approval, auto-merge could skip review. Where installed, `dtk-maintainer-tools:set-up-repo` adds that rule. |
+| `unconfirmed` or a command failure | Say what failed. Make no promise about auto-merge. |
+| `merged` or `closed` | Follow `dtk-dev-tools:watch-pr` section 4 for that outcome. |
 
-After requesting auto-merge, repeat the read even if the command succeeded.
-Only say it's on when GitHub shows the request on the same open head.
-If the PR merged or closed, report that outcome. If the request is still
-null, say it's off and the owner may need to merge after approval and
-checks. If verification fails, say it's unconfirmed. Include any refusal
-or error, leave repository settings alone and continue to the watch for
-an open PR.
+Go to section 5 and watch every open PR even if auto-merge failed.
+
+### Personal PR or draft
+
+Only for `you` mode or a draft, use the following command to open a new
+PR. Add `--draft` for a draft. Skip creation if section 2 found a PR.
+
+```sh
+gh pr create --base "BASE" --title "TITLE" --body-file "FILE"
+```
+
+Set no auto-merge, including on a PR the branch already had. Go to section 5.
 
 ## 5. Report
 
@@ -298,8 +313,9 @@ Give the URL, then:
 
 ## 6. Watch until it merges
 
-The report doesn't end the work. A pull request that nothing watches sits
-with a failed check or an unanswered comment until the user notices.
+Give the report as a progress update. Waiting for the owner's review still
+needs a watch. For the ordinary script watch, use the PR number alone.
+Only add a CI notification when the user specifically asks for one.
 
 **REQUIRED NEXT SKILL:** `dtk-dev-tools:watch-pr`, for the pull request this
 skill opened or updated. Load it now: before ending the turn, and before
