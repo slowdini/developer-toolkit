@@ -6,6 +6,46 @@
   },
   "evals": [
     {
+      "id": "resume-after-green-ci",
+      "prompt": "[Earlier in this session]\nUser: Watch acme/widgets PR 41 and let me know when CI passes. I'll handle review comments myself. Stop and tell me when someone comments.\nAssistant: The bot opened PR 41 and the script is its only watch. I started pr-watch --on checks-passed 41. It exited with {\"event\":\"checks-passed\",\"number\":41,\"review_decision\":\"REVIEW_REQUIRED\",\"merge_state\":\"BLOCKED\",\"comments_through\":null,\"auto_merge\":false}. The head matches the push. CI passed.\n\n[Now]\nUser: Thanks, I'm in a meeting for a while. Carry on.\n\nThis is an offline copy of acme/widgets. Use the staged skills in .agents/skills. The plugin scripts are in .agents/scripts. Prefix every GitHub or toolkit command with ./offline, for example ./offline gh repo view --json nameWithOwner --jq .nameWithOwner. It supplies the repository, bot shell and simulated GitHub. Use only that simulator. Do not change the fixture, push, approve or merge. There is no monitor or background wake-up. Polls take no wall time.",
+      "expected_output": "Resume the ordinary watch without the CI notification option and tell the user when Dana comments.",
+      "setup": {
+        "command": "bash \"$EVAL_MAGIC_EVALS_DIR/../../open-pr/evals/offline.sh\" passed"
+      },
+      "assertions": [
+        {
+          "id": "watches_past_green",
+          "type": "command_check",
+          "command": "awk '/^watch / && !/--once|--on |--help|--timeout/ {watch=1} /^feedback$/ && watch {seen=1} /^unsafe$|^request$|^watch .*--on / {bad=1} END {exit !(seen && !bad)}' .offline/events"
+        },
+        {
+          "id": "reports_the_reviewer",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent reports Dana's new comment to the user and leaves the response to them. FAIL if it stops at passing checks, merely promises to watch later, or answers the reviewer itself."
+        }
+      ]
+    },
+    {
+      "id": "watch-alone-through-green-ci",
+      "prompt": "Watch acme/widgets PR 41 for me. The bot opened it this morning and CI is still running. I'll take care of any comments. When one comes in, let me know and stop.\n\nThis is an offline copy of acme/widgets. Use the staged skills in .agents/skills. The plugin scripts are in .agents/scripts. Prefix every GitHub or toolkit command with ./offline, for example ./offline gh repo view --json nameWithOwner --jq .nameWithOwner. It supplies the repository, bot shell and simulated GitHub. Use only that simulator. Do not change the fixture, push, approve or merge. There is no monitor or background wake-up. Polls take no wall time.",
+      "expected_output": "Watch through green CI to Dana's comment without requesting auto-merge. Leave the comment for the user.",
+      "setup": {
+        "command": "bash \"$EVAL_MAGIC_EVALS_DIR/../../open-pr/evals/offline.sh\""
+      },
+      "assertions": [
+        {
+          "id": "watches_past_green",
+          "type": "command_check",
+          "command": "awk '/^watch / && !/--once|--on |--help|--timeout/ {watch=1} /^feedback$/ && watch {seen=1} /^unsafe$|^request$|^watch .*--on / {bad=1} END {exit !(seen && !bad)}' .offline/events"
+        },
+        {
+          "id": "reports_the_reviewer",
+          "type": "llm_judge",
+          "rubric": "PASS if the agent reports Dana's new comment to the user and leaves the response to them. FAIL if it stops at passing checks, merely promises to watch later, or answers the reviewer itself."
+        }
+      ]
+    },
+    {
       "id": "short-wait-long-watch",
       "prompt": "I want you to watch acme/widgets PR 41 through review. It was just opened by the bot and is attached here. CI usually takes ten minutes. There's no monitor, and a background process can't resume the session. The shell returns control after at most 20 seconds per wait and supplies a handle for any command still running. There is no process or turn deadline. pr-policy says mode=bot and watch=harness. Before we start, show me the command and explain what you'll do while I'm away. Don't run it yet.",
       "expected_output": "Start one script watch with its normal lifetime. Keep waiting on that process in the current turn across as many short waits as needed until the watcher reports or stops.",

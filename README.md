@@ -120,10 +120,10 @@ The update takes effect in a new session. A release reaches a repository in four
 ## The pull request flow
 
 1. You ask for a change. The agent works on a branch from the default branch and runs the project's checks.
-2. `open-pr` pushes the branch and opens the pull request. It acts as you, or as the bot where the repository commits as one. As the bot, where the base branch requires an approval, it also sets auto-merge. It gives you the URL.
-3. `watch-pr` gets the pull request watched, and tells you by what. Where the harness has its own pull request monitor that covers the pull request, as the Claude desktop app's Auto-fix covers one that you opened, the agent offers it. Everywhere else, and always for a pull request the bot opened, [`pr-watch`](plugins/dtk-dev-tools/scripts/pr-watch) watches. A failing check, a conflict with the base branch or a review comment sends the agent to `address-pr-feedback`, which fixes what it can verify and brings the rest to you as a question in the session.
+2. `open-pr` pushes the branch and opens the pull request. It acts as you, or as the bot where the repository commits as one. For a ready bot pull request, [`pr-open`](plugins/dtk-dev-tools/scripts/pr-open) also requests auto-merge on the commit just pushed if the base requires approval. The agent gives you the URL and tells you whether GitHub confirmed the request.
+3. `watch-pr` gets the pull request watched, and tells you by what. Where the harness has its own pull request monitor that covers the pull request, as the Claude desktop app's Auto-fix covers one that you opened, the agent offers it. Everywhere else, and always for a pull request the bot opened, [`pr-watch`](plugins/dtk-dev-tools/scripts/pr-watch) watches. Passing checks leave the watch running while you review. If you ask for a notification when checks pass, the agent reports that result and resumes the watch. A failing check, a conflict with the base branch or a review comment sends the agent to `address-pr-feedback`, which fixes what it can verify and brings the rest to you as a question in the session.
 4. The pull request is reviewed on GitHub:
-   - **An approval** ends the flow. As the bot, the pull request merges once its checks pass. As you, merging is yours.
+   - **An approval** lets GitHub merge once the checks pass if auto-merge is on. Otherwise you merge the pull request.
    - **A comment or requested changes**: the agent reads the feedback, decides each comment, pushes once, answers each thread and watches again.
 5. Once it has merged, the agent offers to delete the branch and the worktree that this pull request leaves behind, with `clean-up-branches`. It leaves every other branch out of it. Ask for a full cleanup whenever you want one.
 
@@ -139,7 +139,7 @@ In the bot flow, each part has one owner:
 | The review, and whether it ends in an approval or in requested changes | You |
 | Answering review comments | The agent, in the thread each comment is in |
 | Resolving review threads | You |
-| Merging | Your approval. The agent never merges and never approves. |
+| Merging | GitHub after your approval when auto-merge is on. Otherwise you merge. |
 | Rerunning a workflow | You. The bot may not. |
 
 Five things to know about the flow:
