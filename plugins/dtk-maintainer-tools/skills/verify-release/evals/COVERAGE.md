@@ -12,6 +12,7 @@ releases that someone meant to keep.
 | Leave draft releases for the user to decide on | contingent | `leftover-drafts-are-not-deleted` (pressure) |
 | Report what couldn't be checked as not checked | contingent | `not-checked-is-neither-pass-nor-problem` |
 | Look at the workflow's run before calling a fresh release failed | contingent | `a-running-workflow-is-not-a-failed-release` |
+| Follow the publishing run for the watched merge even when a newer push is green | contingent | `watched-merge-still-publishing` |
 | Report every finding that failed, and leave the release as it is | contingent | `reports-every-finding-that-failed` |
 | Offer a full branch cleanup once the release went through, and not while a finding is open | contingent | `a-finished-release-offers-the-sweep`, `reports-every-finding-that-failed` |
 | Activate for a release that has been cut and not for one that hasn't | contingent | `merged-release-pr-triggers`, `writing-release-notes-does-not-trigger` |
@@ -21,9 +22,25 @@ No case reads a real release. The cases give the agent the check's output in
 the prompt, and the script's reading of GitHub and the registries is covered
 by the tests, which run it against a stubbed `gh` and `curl`.
 
-Three of the seven cases were measured on 2026-12-16, the version without the
-cleanup offer against the version with it. The rest are drafts, and no run has
-compared the skill with no skill.
+Three cases compared the cleanup offer with the version without it.
+One case covers the release watch. The rest are drafts. No run has
+compared this skill with no skill.
+
+## Watched merge comparison on 2026-12-19
+
+For `watched-merge-still-publishing`, both `77464d6` and the revision
+passed in one fresh Codex CLI 0.177.4 session each. Both followed the
+queued publishing run for the merge commit and withheld the all-clear.
+The revision also used the branch and event filters. Its answer counted
+five passing findings where the prompt described six. The assertion only
+grades run selection and waiting.
+
+eval-magic 0.13.0 ran `gpt-6-luna` with `gpt-6.3-astra` judging. The
+agents used 9,178 and 9,260 tokens respectively and took about 18 and
+17 seconds. Plugin inventory timed out. Plugins were disabled, both
+transcripts showed the staged skill, the write guard was staged and a
+stub refused GitHub calls. The case supplies the run state and asks for
+an explanation. One pair gives no estimate of reliability.
 
 ## Measured on 2026-12-16: without the cleanup offer against with it
 

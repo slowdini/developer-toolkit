@@ -14,6 +14,7 @@ const PROGRAMS: Record<string, string> = {
   'pr-watch': DEV_SCRIPTS,
   'release-check': MAINTAINER_SCRIPTS,
   'release-dispatch': MAINTAINER_SCRIPTS,
+  'release-watch': MAINTAINER_SCRIPTS,
   'repo-apply': MAINTAINER_SCRIPTS,
   'repo-audit': MAINTAINER_SCRIPTS,
   'upgrade-check': MAINTAINER_SCRIPTS,
