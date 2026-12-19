@@ -25,6 +25,17 @@ requests still have to pass their checks.
 | `auto-merge` | A bot sets auto-merge when it opens a pull request, so approving is the only click. It doesn't apply with `--approvals 0`. |
 | `delete-branch-on-merge` | Merged branches don't pile up. |
 
+Without the up-to-date rule, a pull request's checks test it merged with the
+default branch as the branch was when they ran, and nothing runs them again
+when it moves. Two pull requests that each pass can merge and break it
+together. In the release flow, `after-merge.yml` covers that without a rule.
+It builds `dev` after each merge, as `After merge / Checks`, and re-runs each
+open pull request's checks against the new `dev`, so one that no longer passes
+waits. A merge in the seconds before the re-runs start can still break `dev`.
+The "After merge" run of each merge shows which one did. Open a pull request
+that fixes `dev`, or revert that merge. Once it merges, the re-runs clear the
+pull requests that were waiting.
+
 Repository admins can bypass the default branch's ruleset. The release workflow
 pushes its version commit to `dev` with the owner's token, and the bypass is
 what lets it. A bot is not an admin, so it can't push there. An agent that

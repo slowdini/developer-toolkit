@@ -151,19 +151,21 @@ Three things to know about the flow:
 
 ## The release flow
 
-1. Pull requests merge into `dev`.
+1. Pull requests merge into `dev`. Where the repository has the optional **After merge** workflow, each merge builds `dev` and runs every open pull request's checks again against the new `dev`, so a pull request that no longer passes waits instead of merging.
 2. `create-release-pr` first asks about the checks the repository lists under "Before a release" in its `RELEASE.md`, if any. Then it starts the **Release PR** workflow, which raises the version on `dev` and opens a `dev` to `main` pull request.
 3. You replace the placeholder in its body with the release notes and merge it. Only a repository admin can merge into `main`, so the bot can't.
 4. The **Release** workflow tags the merge commit `vX.Y.Z` and publishes the GitHub release.
 5. `verify-release` checks that all of it happened. When it did, the agent offers a full cleanup of the merged branches and leftover worktrees in your clone.
 
-The logic is in three GitHub Actions in this repository, so a fix reaches every repository that calls them:
+The logic is in GitHub Actions in this repository, so a fix reaches every repository that calls them:
 
 | Action | What it does |
 |---|---|
 | [`release-guard`](actions/release-guard/action.yml) | Fails a pull request into `main` that doesn't come from the repository's own `dev` or `hotfix/*` branches, or doesn't raise the version |
 | [`open-release-pr`](actions/open-release-pr/action.yml) | Raises the version and opens the release pull request |
 | [`publish-release`](actions/publish-release/action.yml) | Tags the version and publishes the release with the pull request's body as its notes |
+| [`recheck-pull-requests`](actions/recheck-pull-requests/action.yml) | Re-runs each open pull request's checks when `dev` moves |
+| [`merge-base-in`](actions/merge-base-in/action.yml) | Makes a pull request's checks test it merged with its base as the base is now, also in a re-run |
 
 A repository calls them at the major version tag:
 
@@ -173,7 +175,7 @@ A repository calls them at the major version tag:
     version-command: jq -r .version package.json
 ```
 
-[`plugins/dtk-maintainer-tools/baseline/workflows/`](plugins/dtk-maintainer-tools/baseline/workflows) has the three workflows a repository is set up from, and [`plugins/dtk-maintainer-tools/baseline/RELEASE.md`](plugins/dtk-maintainer-tools/baseline/RELEASE.md) describes the flow for people who don't use the toolkit.
+[`plugins/dtk-maintainer-tools/baseline/workflows/`](plugins/dtk-maintainer-tools/baseline/workflows) has the workflows a repository is set up from, and [`plugins/dtk-maintainer-tools/baseline/RELEASE.md`](plugins/dtk-maintainer-tools/baseline/RELEASE.md) describes the flow for people who don't use the toolkit.
 
 ## Limits
 
