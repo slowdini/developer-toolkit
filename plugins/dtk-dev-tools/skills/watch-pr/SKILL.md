@@ -144,7 +144,11 @@ Start `pr-watch` like this:
 ```
 
 Add `--after TIMESTAMP` when a report gave a `comments_through` (section 4).
-The script reads `quiet_checks` and `quiet_logins` from git's config itself.
+Add `--ignore base-failed` when `dtk-dev-tools:address-pr-feedback` found
+that the only failures were the base branch's own: the watch waits while the
+base fails, and reports `checks-failed` once it passes and the pull request
+still fails. The script reads `quiet_checks` and `quiet_logins` from git's
+config itself.
 
 Keep the defaults of one look a minute for up to two days. Use
 `--timeout SECONDS` only when the user sets a shorter limit or the harness
@@ -245,13 +249,14 @@ merged.
   ```
 
   Add `--after TIMESTAMP`, with the `comments_through` of the last report that
-  was acted on, so that feedback already answered doesn't come back.
+  was acted on, so that feedback already answered doesn't come back, and the
+  watch's `--ignore base-failed` when it had one.
 
 Then act on the report's `event`:
 
 | `event` | Then |
 |---|---|
-| `changes-requested`, `commented`, `checks-failed`, `conflict`, `behind` | **REQUIRED:** `dtk-dev-tools:address-pr-feedback`. Then section 2 again, with the `comments_through` this report printed, when it printed one. |
+| `changes-requested`, `commented`, `base-failed`, `checks-failed`, `conflict`, `behind` | **REQUIRED:** `dtk-dev-tools:address-pr-feedback`. Then section 2 again, with the `comments_through` this report printed, when it printed one. |
 | `approved` | It has its approval and didn't merge. In `you` mode, it is the user's to merge: say so. In `bot` mode, say why it didn't merge, from `auto_merge`, `merge_state` and `checks`. Push nothing and merge nothing. |
 | `checks-passed` | Every check that isn't quiet finished and none failed. Report it with what the pull request still waits for, from `review_decision` and `merge_state`. Then section 2 again **without** `--on checks-passed`, because the same passing checks would end the next watch at once. Add it again only after a new push, when the user still wants to hear. |
 | `merged` | Report it. Then **REQUIRED:** `dtk-dev-tools:clean-up-branches`, for this pull request alone (`branch-cleanup list --pr NUMBER`). It offers to delete the branch and the worktree that this pull request leaves behind. Don't look for other merged branches, and don't mention any: that is for a release, or for when the user asks. That offer ends the flow. |
@@ -260,8 +265,9 @@ Then act on the report's `event`:
 | `waiting` | Nothing needs doing. Say what it waits for, from `review_decision`, `merge_state` and `checks.pending`. Where `merge_state` is `BEHIND`, say why the branch isn't synced, from `behind_by` and `sync_behind`: `behind_by` `0` means nothing is missing, `approved` means it is synced once a person approved, and `never` means the user syncs it. Then section 2. |
 
 `comments` lists every new review and comment in each report, whatever its
-`event`. A `behind`, `conflict` or `checks-failed` report can carry comments
-too, and `dtk-dev-tools:address-pr-feedback` answers them in the same pass.
+`event`. A `behind`, `conflict`, `base-failed` or `checks-failed` report can
+carry comments too, and `dtk-dev-tools:address-pr-feedback` answers them in
+the same pass.
 
 A harness monitor that is on stays on through all of this: "section 2 again"
 starts nothing new there.

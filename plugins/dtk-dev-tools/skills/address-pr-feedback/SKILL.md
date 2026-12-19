@@ -300,6 +300,11 @@ A failed check that the watch's report marks `quiet` is one the user set
 aside: don't investigate, fix or rerun it, and name it in the report as
 failed and set aside.
 
+When `base.failed` in the watch's report isn't empty, or a failing log has a
+line `Checking HEAD merged with BASE@SHA`, read
+[a failing base branch](references/failing-base.md) first. A failure the base
+has too isn't this pull request's to fix.
+
 One job at a time:
 
 1. Read the log: `gh run view RUN_ID --log-failed`.
@@ -411,10 +416,13 @@ report that sent you here, when it printed one, so that the feedback just
 answered doesn't come back. It says what each event means, and what to do when
 one repeats or the user says to leave one.
 
-`changes-requested`, `commented`, `checks-failed`, `conflict` and `behind`
-start this skill again. `approved`, `merged`, `closed` and `timeout` end the
-flow: `dtk-dev-tools:watch-pr` says what to report for each, and what to
-offer after a merge.
+A base that fails on its own waits on nobody: when the only failures were the
+base's, watch with `--ignore base-failed`.
+
+`changes-requested`, `commented`, `base-failed`, `checks-failed`, `conflict`
+and `behind` start this skill again. `approved`, `merged`, `closed` and
+`timeout` end the flow: `dtk-dev-tools:watch-pr` says what to report for each,
+and what to offer after a merge.
 
 ## The escalation bar
 

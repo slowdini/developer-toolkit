@@ -7,6 +7,7 @@ import { answerPaths, selectedPaths, sentQuery } from './helpers/graphql.ts'
 import {
   approvedState,
   atOnce,
+  baseRun,
   comparison,
   PR_WATCH,
   report,
@@ -16,6 +17,7 @@ import {
 } from './helpers/pr-watch.ts'
 import {
   at,
+  BASE,
   botReview,
   check,
   comment,
@@ -218,6 +220,7 @@ describe('pr-watch', () => {
           status('legacy/ci', 'SUCCESS'),
           { ...run('Build', 'SUCCESS', false, { id: 7 }), startedAt: at(1) },
         ],
+        baseChecks: [baseRun('Checks', 'FAILURE')],
         autoMerge: true,
       })
 
@@ -310,6 +313,7 @@ describe('pr-watch', () => {
           failed: [{ name: 'Checks', conclusion: 'FAILURE', required: true }],
           pending: ['Lint'],
         },
+        base: { oid: BASE, failed: [], pending: [] },
       })
     })
 
