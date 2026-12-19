@@ -14,7 +14,7 @@ Work merges into `dev`, the default branch. It reaches users when a release merg
 List what has to be checked by hand before a release, one item per line. `create-release-pr` reads this list and asks about each item before it proposes a version. With no list, it asks nothing.
 
 - `bun run check:codex` passes, with the Codex CLI on `PATH`. CI doesn't run it.
-- `agy plugin validate --strict` passes on each plugin. `bun run check` runs it when `agy` is on `PATH`, and CI doesn't have `agy`.
+- `agy plugin validate --strict` passes on each plugin's folder: `for p in plugins/*/; do agy plugin validate --strict "$p"; done`. Run without a path, it validates the repository root, which isn't a plugin, and fails. `bun run check` runs it when `agy` is on `PATH`, and CI doesn't have `agy`.
 
 ## Choosing the version
 
