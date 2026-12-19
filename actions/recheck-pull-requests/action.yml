@@ -1,0 +1,29 @@
+name: Recheck pull requests
+description: >-
+  Runs on a push to a branch, and re-runs the checks of each open pull request into
+  that branch, so they test it merged with the branch as it is now. A pull request
+  that no longer passes then can't merge until it does. The workflow it re-runs has to
+  merge the base in with merge-base-in, and the job needs the actions write and
+  pull-requests read permissions.
+
+inputs:
+  workflow:
+    description: The file name of the workflow that reports the pull requests' checks, as in .github/workflows.
+    default: ci.yml
+  base:
+    description: The branch whose pull requests to recheck.
+    default: ${{ github.ref_name }}
+  github-token:
+    description: A token that may re-run workflow runs and read pull requests.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Re-run the open pull requests' checks
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        WORKFLOW: ${{ inputs.workflow }}
+        BASE: ${{ inputs.base }}
+      run: '"$GITHUB_ACTION_PATH/recheck.sh"'

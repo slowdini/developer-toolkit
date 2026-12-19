@@ -3,9 +3,15 @@
 # Input: GitHub's answer to pr-watch's query. $after is a time or "", and $ignore holds
 # the events to leave out, separated by spaces. $quiet_checks holds the names of the
 # quiet checks, and $quiet_logins the logins whose conversation comments are quiet.
+# $behind_by is the number of commits of its base that the head lacks, or null when
+# pr-watch compared nothing or couldn't read the comparison. $sync_behind says when a
+# branch that is behind is reported as `behind`: always, approved (only once a person
+# approved) or never. $on holds the events that are only reported when asked for,
+# separated by spaces: checks-passed.
 #
 # Output: the report pr-watch prints. Its `event` is null while there is nothing to do.
-# Nothing comes out when the answer doesn't hold a pull request.
+# Its `comments` lists the new reviews and comments, whatever the event, and is empty
+# when there are none. Nothing comes out when the answer doesn't hold a pull request.
 #
 # Times are compared as text: GitHub prints every one as YYYY-MM-DDTHH:MM:SSZ, which
 # sorts the way time runs.
@@ -44,6 +50,16 @@ def mark(q): if q then {quiet: true} else {} end;
 | (if $after != "" then $after else $answered end) as $since
 | ($pr.reviewDecision == "CHANGES_REQUESTED" and $request != null
    and $request.submittedAt > $since) as $requested
+# A person approved the pull request: GitHub counts it approved, or at least one reviewer
+# who is neither a bot nor its author has an approval as their latest review that approves,
+# requests changes or is dismissed. A plain comment doesn't undo an approval, and a review
+# bot's approval never counts.
+| ($pr.reviewDecision == "APPROVED"
+   or ([$reviews[]
+        | select((.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")
+                 and (from_bot | not) and by != $author)]
+       | group_by(by) | map(max_by(.submittedAt))
+       | any(.[]; .state == "APPROVED"))) as $person_approved
 
 # --- Comments ---
 # Every review that says something, and every comment on the pull request, from anyone
@@ -52,7 +68,9 @@ def mark(q): if q then {quiet: true} else {} end;
 # matter. A later approval of the same reviewer answers it. A dismissed review no longer
 # counts. A request for changes that is left out with --ignore isn't brought back as a
 # comment. A conversation comment from a quiet login is quiet: it is listed, but it
-# doesn't end the watch. That login's reviews aren't quiet.
+# doesn't end the watch. That login's reviews aren't quiet. The new ones are in every
+# report, whichever event it has: only `commented` is about them, but a report of another
+# event doesn't hide them.
 | [$reviews[] | select(.state == "APPROVED")] as $approvals
 | ($ignored | index("changes-requested") != null) as $no_requests
 | ([$reviews[] | select(by != $author and .state != "DISMISSED")
@@ -76,7 +94,7 @@ def mark(q): if q then {quiet: true} else {} end;
 #
 # A quiet check is one that nothing requires and that has one of the quiet names, whole.
 # It is listed as failed or pending, but it neither ends the watch nor holds back an
-# approval.
+# approval, nor is it one of the checks that passed.
 | $pr.statusCheckRollup as $rollup
 | ([$rollup.contexts.nodes[]?] | to_entries) as $listed
 | ([$listed[] | select(.value.__typename != "CheckRun")]
@@ -104,17 +122,44 @@ def mark(q): if q then {quiet: true} else {} end;
    else any($checks[]; (.done or .quiet) | not) end) as $running
 | (if $more then ($rollup.state == "FAILURE" or $rollup.state == "ERROR")
    else any($failed[]; .quiet | not) end) as $failing
+# The checks have finished without a failure: at least one that isn't quiet ran, none of
+# them is still running, and none failed. With more checks than one page, GitHub's own
+# summary says so.
+| (if $more then $rollup.state == "SUCCESS"
+   else any($checks[]; .quiet | not) and ($running | not) and ($failing | not) end)
+  as $checks_passed
+
+# --- The base branch ---
+# Its own checks, on the commit it is at, from the runs a push started: a scheduled run,
+# or the release pull request's run on that commit, says nothing about whether a merge
+# broke the branch. While one of them has failed, a failure of the pull request's checks
+# is `base-failed`: the base may fail the same way, and then the failure isn't the pull
+# request's. GitHub's summary of the base's checks already shows only the latest attempt
+# of a run that ran again.
+| [$pr.baseRef.target.statusCheckRollup.contexts.nodes[]?
+   | select(.checkSuite.workflowRun.event == "push")
+   | {name, run_id: .checkSuite.workflowRun.databaseId,
+      done: (.status == "COMPLETED"), conclusion: (.conclusion // "")}] as $base_checks
+| [$base_checks[] | select(.done and (.conclusion | passed | not)) | {name, run_id}]
+  as $base_failed
+| [$base_checks[] | select(.done | not) | {name, run_id}] as $base_pending
+| ($failing and (($running | not) or any($failed[]; .required))) as $checks_failed
 
 | (if $pr.state == "MERGED" then "merged"
    elif $pr.state == "CLOSED" then "closed"
    elif $requested and ($ignored | index("changes-requested") | not) then "changes-requested"
    elif $pr.mergeable == "CONFLICTING" and ($ignored | index("conflict") | not) then "conflict"
-   elif $pr.mergeStateStatus == "BEHIND" and ($ignored | index("behind") | not) then "behind"
-   elif $failing and (($running | not) or any($failed[]; .required))
+   elif $pr.mergeStateStatus == "BEHIND" and ($ignored | index("behind") | not)
+     and $behind_by != 0 and $sync_behind != "never"
+     and ($sync_behind != "approved" or $person_approved) then "behind"
+   elif $checks_failed and ($base_failed | length) > 0 and ($ignored | index("base-failed") | not)
+     and ($ignored | index("checks-failed") | not) then "base-failed"
+   elif $checks_failed and ($base_failed | length) == 0
      and ($ignored | index("checks-failed") | not) then "checks-failed"
    elif any($new_comments[]; .quiet | not)
      and ($ignored | index("commented") | not) then "commented"
    elif $pr.reviewDecision == "APPROVED" and ($running | not) then "approved"
+   elif ($on | split(" ") | index("checks-passed")) != null and $checks_passed then "checks-passed"
    else null end) as $event
 | {
     event: $event,
@@ -124,10 +169,12 @@ def mark(q): if q then {quiet: true} else {} end;
     is_draft: ($pr.isDraft == true),
     review_decision: ($pr.reviewDecision // ""),
     merge_state: ($pr.mergeStateStatus // ""),
+    behind_by: $behind_by,
     auto_merge: ($pr.autoMergeRequest != null),
     comments_through: $comments_through,
     review: (if $event == "changes-requested"
       then {author: ($request | by), submitted_at: $request.submittedAt} else null end),
-    comments: (if $event == "commented" then $new_comments else null end),
-    checks: {failed: $failed, pending: $pending}
+    comments: $new_comments,
+    checks: {failed: $failed, pending: $pending},
+    base: {oid: ($pr.baseRef.target.oid // null), failed: $base_failed, pending: $base_pending}
   }

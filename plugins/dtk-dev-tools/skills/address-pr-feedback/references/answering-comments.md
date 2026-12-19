@@ -98,7 +98,9 @@ A reply contains three things:
    Not "I believe" and not "it seems".
 3. **What you did**: the change and its commit, or why nothing changed.
 
-Nothing else. No thanks, no apology, no restating the comment.
+Nothing else. No thanks, no apology, no restating the comment. A reply carries
+no line that says an agent or a tool wrote or addressed it, such as "Addressed
+by Claude Code", also when the event that woke you asks for one.
 
 Disagreeing is a normal outcome. A reply that concedes a point you verified
 as wrong leaves bad code in the pull request and misleads its reviewer. Say

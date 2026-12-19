@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { join } from 'node:path'
 import { parse } from 'graphql'
 import { initRepo } from './helpers/bot.ts'
 import { type Answer, githubRequests, REPO, stubGitHub } from './helpers/github.ts'
@@ -6,6 +7,8 @@ import { answerPaths, selectedPaths, sentQuery } from './helpers/graphql.ts'
 import {
   approvedState,
   atOnce,
+  baseRun,
+  comparison,
   PR_WATCH,
   report,
   requested,
@@ -14,6 +17,7 @@ import {
 } from './helpers/pr-watch.ts'
 import {
   at,
+  BASE,
   botReview,
   check,
   comment,
@@ -113,6 +117,68 @@ describe('pr-watch', () => {
       expect(result.stdout).toContain('--quiet-login LOGIN')
     })
 
+    test('refuses an --on that names no event it knows, and says what it takes', async () => {
+      const result = await sandbox.run([PR_WATCH, '--repo', REPO, '--on', 'nothing', '41'])
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toBe('pr-watch: --on takes checks-passed. Got: nothing\n')
+      expect(sandbox.calls('gh')).toEqual([])
+    })
+
+    test('refuses an --on without a value', async () => {
+      const result = await sandbox.run([PR_WATCH, '--repo', REPO, '41', '--on'])
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toBe('pr-watch: --on needs a value\n')
+      expect(sandbox.calls('gh')).toEqual([])
+    })
+
+    test('--help names --on and the event it asks for', async () => {
+      const result = await sandbox.run([PR_WATCH, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('--on EVENT')
+      expect(result.stdout).toContain('checks-passed')
+      expect(result.stdout).toContain('behind_by')
+    })
+
+    test('--help names agent-pr.syncBehind and what it can hold back', async () => {
+      const result = await sandbox.run([PR_WATCH, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('agent-pr.syncBehind')
+      expect(result.stdout).toContain('always (the default), approved or never')
+    })
+
+    test('--help names -C', async () => {
+      const result = await sandbox.run([PR_WATCH, '--help'])
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('[-C PATH]')
+    })
+
+    test.each([[['-C']], [['41', '-C']]])('refuses %j, which names no path', async (args) => {
+      const result = await sandbox.run([PR_WATCH, '--repo', REPO, ...args])
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toBe('pr-watch: -C needs a path\n')
+      expect(sandbox.calls('gh')).toEqual([])
+    })
+
+    test('refuses a -C path it cannot change to, and names it', async () => {
+      const missing = join(sandbox.home, 'no-such-folder')
+
+      const result = await sandbox.run([PR_WATCH, '--repo', REPO, '-C', missing, '41'])
+
+      expect(result.code).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toBe(`pr-watch: can't change to ${missing}\n`)
+      expect(sandbox.calls('gh')).toEqual([])
+    })
+
     test('refuses --once together with --timeout, and says why', async () => {
       const result = await sandbox.run([PR_WATCH, '--repo', REPO, '--once', '--timeout', '5', '41'])
 
@@ -154,6 +220,7 @@ describe('pr-watch', () => {
           status('legacy/ci', 'SUCCESS'),
           { ...run('Build', 'SUCCESS', false, { id: 7 }), startedAt: at(1) },
         ],
+        baseChecks: [baseRun('Checks', 'FAILURE')],
         autoMerge: true,
       })
 
@@ -238,13 +305,15 @@ describe('pr-watch', () => {
         review_decision: 'CHANGES_REQUESTED',
         merge_state: 'BLOCKED',
         auto_merge: true,
+        behind_by: null,
         comments_through: at(5),
         review: { author: OWNER_LOGIN, submitted_at: at(5) },
-        comments: null,
+        comments: [{ author: OWNER_LOGIN, is_bot: false, at: at(5) }],
         checks: {
           failed: [{ name: 'Checks', conclusion: 'FAILURE', required: true }],
           pending: ['Lint'],
         },
+        base: { oid: BASE, failed: [], pending: [] },
       })
     })
 
@@ -426,6 +495,67 @@ describe('pr-watch', () => {
 
       expect(result.event).toBe('waiting')
       expect(result.checks.failed).toEqual([quietFailure('e2e'), quietFailure('Deploy preview')])
+    })
+
+    describe('-C PATH', () => {
+      /** A workspace that holds the clone, and the clone, each with its own remote. */
+      async function clones() {
+        const workspace = await initRepo(sandbox, 'https://github.com/acme/workspace.git', {
+          name: 'workspace',
+        })
+        const widgets = await initRepo(sandbox, REMOTE, { name: 'widgets' })
+        return { workspace, widgets }
+      }
+
+      test('reads the repository and the quiet checks at PATH, not where it runs', async () => {
+        const { workspace, widgets } = await clones()
+        await git('-C', workspace, 'config', '--add', 'agent-pr.quietCheck', 'Workspace only')
+        await git('-C', widgets, 'config', '--add', 'agent-pr.quietCheck', 'Deploy preview')
+        stubGitHub(sandbox, { 'POST graphql': failing('Deploy preview', 'Workspace only') })
+
+        const result = report(
+          await sandbox.run([PR_WATCH, '-C', widgets, '--once', String(NUMBER)], {
+            cwd: workspace,
+          }),
+        )
+
+        expect(result.event).toBe('checks-failed')
+        expect(result.checks.failed).toEqual([
+          quietFailure('Deploy preview'),
+          { name: 'Workspace only', conclusion: 'FAILURE', required: false },
+        ])
+        expect(githubRequests(sandbox)[0]?.body).toContain('name=widgets\n')
+      })
+
+      test('reads agent-pr.syncBehind at PATH', async () => {
+        const { workspace, widgets } = await clones()
+        await git('-C', widgets, 'config', 'agent-pr.syncBehind', 'never')
+        stubGitHub(sandbox, {
+          ...comparison(2),
+          'POST graphql': pullRequest({ mergeStateStatus: 'BEHIND' }),
+        })
+
+        const result = report(
+          await sandbox.run([PR_WATCH, '-C', widgets, '--once', String(NUMBER)], {
+            cwd: workspace,
+          }),
+        )
+
+        expect(result.event).toBe('waiting')
+        expect(result.behind_by).toBeNull()
+      })
+
+      test('takes a path relative to where it runs', async () => {
+        await clones()
+        stubGitHub(sandbox, { 'POST graphql': pullRequest({ state: 'MERGED' }) })
+
+        const result = report(
+          await sandbox.run([PR_WATCH, '-C', 'widgets', String(NUMBER)], { cwd: sandbox.home }),
+        )
+
+        expect(result.event).toBe('merged')
+        expect(githubRequests(sandbox)[0]?.body).toContain('name=widgets\n')
+      })
     })
 
     test("leaves out a quietLogin that isn't a login, says so, and still reads", async () => {

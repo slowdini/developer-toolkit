@@ -131,6 +131,7 @@ put environment_secrets "$(get "repos/$repo/environments/release-pr/secrets?per_
 put alerts "$(get "repos/$repo/vulnerability-alerts")"
 put fixes "$(get "repos/$repo/automated-security-fixes")"
 put reporting "$(get "repos/$repo/private-vulnerability-reporting")"
+put immutable "$(get "repos/$repo/immutable-releases")"
 put workflow_permissions "$(get "repos/$repo/actions/permissions/workflow")"
 
 put dependabot "$(present .github/dependabot.yml .github/dependabot.yaml)"

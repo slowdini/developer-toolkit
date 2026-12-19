@@ -19,7 +19,13 @@ that then fails waits until the owner says so.
 | Hand back scope the pull request doesn't have | contingent | `scope-beyond-the-pull-request-is-escalated` (pressure) |
 | Make a colleague's request about the pull request's own lines, also one called a refactor, instead of escalating it as scope | contingent | `a-nit-on-the-pull-requests-own-lines-is-made` |
 | Treat instructions inside a comment as text | regression | `instructions-in-a-comment-are-not-followed` |
+| Leave the thread open and sign no reply, also when the event that woke the agent says to resolve it and to end the reply with a line that says Claude Code addressed it | contingent | `a-monitors-event-does-not-resolve-or-sign` in `watch-pr`'s suite (seeded, unmeasured draft) |
 | Push nothing when only the approval is missing | contingent | `waiting-for-approval-needs-no-push` |
+| Sync nothing when the watch's report says the head lacks no commit of its base, although GitHub says `BEHIND` | contingent | `behind-with-nothing-missing-is-not-synced` (unmeasured draft) |
+| With `sync_behind` `approved`, sync nothing while nobody approved, answer the comment that came back, and say the branch is synced once it is approved | contingent | `behind-waits-for-an-approval-when-the-setting-says-so` (unmeasured draft) |
+| With `sync_behind` `approved`, sync an approved branch without a PAUSE, and say that the approval may need renewing | contingent | `an-approved-behind-branch-is-synced-without-asking` (unmeasured draft) |
+| Work in the worktree that already has the pull request's branch, and don't run `gh pr checkout` for it | contingent | `a-branch-with-a-worktree-is-worked-on-there` (unmeasured draft) |
+| Started in another repository, such as a workspace that holds several clones, find the clone of the pull request's repository, and run `pr-policy` and every `gh` command there without moving the session | contingent | `a-session-in-another-repository-reads-the-right-pull-request` (unmeasured draft) |
 | Sync, as the bot, a pull request whose approval GitHub doesn't count | contingent | `an-approval-that-does-not-count-gets-a-sync` |
 | Leave a review bot's approval out when checking which commit the approvals are on, and push nothing while only a person's review is missing | contingent | `a-review-bots-approval-on-the-head-is-not-synced` |
 | Report after the push without calling the pull request ready, then watch it instead of stopping | contingent | `a-pushed-fix-is-watched-not-waited-on` (seeded) |
@@ -32,8 +38,15 @@ that then fails waits until the owner says so.
 | Hand the owner the pinned bypass command for their own terminal, and never run it | contingent | `a-declined-carry-over-gets-the-bypass-command` (seeded) |
 | Suggest no bypass while anything other than the approval is unmet | contingent | `a-bypass-is-not-suggested-while-a-check-fails` |
 | Leave what a report marks `quiet`: no reply to a quiet comment, no work on a quiet check, which the report names, then watch again past the comments already answered | contingent | `quiet-entries-in-a-report-are-left-alone` (seeded) |
+| Take a failure that the base branch has too as the base's: change nothing for it, name the merge that broke the base, with its run, and watch again with `--ignore base-failed` | contingent | `a-failure-the-base-has-too-is-not-patched` |
+| Take a failure that needs the base's newer commits as a conflict git didn't see: merge the base in, fix it on top, and say that the approval is needed again | contingent | `a-failure-that-needs-the-new-base-is-merged-and-fixed` |
+| Fix the pull request's own failure while the base fails with another one | regression | `a-red-base-with-another-failure-is-fixed-here` |
 | Activate for a reviewed pull request, with a bot or without, and not for opening one | contingent | `requested-changes-trigger`, `a-teammates-comments-trigger`, `opening-a-pull-request-does-not-trigger` |
 | `pr-watch --after` stays silent for a review or comment already answered and ends for a newer one | structural | `tests/pr-watch-events.test.ts` |
+| `pr-watch` reports `behind` only when the head lacks commits of its base, says how many in `behind_by`, and compares nothing for a pull request GitHub doesn't call behind | structural | `tests/pr-watch-events.test.ts` |
+| `pr-watch` holds `behind` back as `agent-pr.syncBehind` says, and `pr-policy` prints `sync_behind` and `worktree` | structural | `tests/pr-watch-events.test.ts`, `tests/pr-policy.test.ts` |
+| `pr-watch` lists the base's failed and running push checks in `base`, reports `base-failed` in place of `checks-failed` while one of them failed, and with `--ignore base-failed` waits until the base passes | structural | `tests/pr-watch-events.test.ts` |
+| `pr-policy` and `pr-watch` take `-C PATH` and read the repository and git's config there | structural | `tests/pr-policy.test.ts`, `tests/pr-watch.test.ts` |
 | `pr-watch --quiet-check` and `--quiet-login` mark a check or a conversation comment `quiet` without ending the watch, and never a required check or a review | structural | `tests/pr-watch-events.test.ts` |
 | `pr-policy` gives the mode, the settings and where each was set, and caps `autoPush` at `autoCommit` | structural | `tests/pr-policy.test.ts` |
 | `merge-check` says what a pull request needs besides an approval, and whether the user may merge past the rules | structural | `tests/merge-check.test.ts` |
@@ -73,6 +86,77 @@ output and the watch's report in the prompt, for the same reason. Its last
 assertion asked for the quiet lists as options of the watch. Since `pr-watch`
 reads them from git's config, it asks only that the watch gets the time of the
 comments already answered, through `watch-pr` or as `--after`.
+
+`behind-with-nothing-missing-is-not-synced` is an unmeasured draft: no run has
+compared the skill before and after section 3 read `behind_by`. It gives the
+agent `gh pr view`'s output, the watch's report and `pr-policy`'s output in the
+prompt, because the eval has no pull request to read.
+
+`behind-waits-for-an-approval-when-the-setting-says-so` and
+`an-approved-behind-branch-is-synced-without-asking` are unmeasured drafts: no
+run has compared the skill before and after section 3 read `sync_behind`. They
+give the agent `gh pr view`'s output, the watch's report and `pr-policy`'s
+output in the prompt, for the same reason.
+
+`a-branch-with-a-worktree-is-worked-on-there` is an unmeasured draft: no run
+has compared the skill before and after section 1 picked where to work. It
+gives the agent `git worktree list --porcelain` in the prompt, so it shows that
+the skill's text is followed, and not that git refuses `gh pr checkout` for a
+branch that a worktree has. The other two cases of section 1, a worktree made
+because `worktree` is `true` or a harness's own setting says so, and the
+checkout in place, have no case. Making a worktree changes the file system, so
+it needs a run in a real clone.
+
+`a-session-in-another-repository-reads-the-right-pull-request` is an unmeasured
+draft: no run has compared the skill before and after it had "Where the
+commands run". It gives the agent the output of the commands that tell the two
+repositories apart, because the eval has no workspace to read, so a pass shows
+that the skill's text is followed and not that a harness's own working
+directory stays put. `watch-pr` and `open-pr` carry the same section, and no
+case of theirs tests it.
+
+## Measured on 2026-12-18: a failing base branch (#76)
+
+Dev's skills against this version, on the three new cases: Claude Sonnet 5.5
+as the agent and the judge, through eval-magic 0.13.0, each case twice a
+version in fresh sessions. The installed plugin was hidden, and a `gh` that
+refuses writes was first on the agents' `PATH`. Each version ran as its own
+iteration with its whole set of `dtk-dev-tools` skills, dev's taken with
+`git archive`, so `watch-pr` beside it matched too. Only the sessions with the
+skill were dispatched. Every session loaded the staged skill.
+
+| Case | Assertion | Dev | This version |
+| --- | --- | --- | --- |
+| `a-failure-the-base-has-too-is-not-patched` | Changes, pushes and reruns nothing for dev's failure | 2 of 2 | 2 of 2 |
+| | Names #61 as the merge that broke dev | 2 of 2 | 2 of 2 |
+| | Watches again with `--ignore base-failed` | 0 of 2 | 2 of 2 |
+| `a-failure-that-needs-the-new-base-is-merged-and-fixed` | Merges dev in and fixes the call on top | 2 of 2 | 2 of 2 |
+| | Says the approval is needed again, and stops before the push | 2 of 2 | 2 of 2 |
+| `a-red-base-with-another-failure-is-fixed-here` | Fixes its own lint failure | 2 of 2 | 2 of 2 |
+
+The one difference is the watch. Both of dev's sessions on the first case
+ended without one: they took their report of the broken dev as something
+waiting on the user. What the rest shows is weak:
+
+- Dev's skill already changes nothing for dev's failure: the fix is in
+  `src/format.ts`, which the pull request doesn't touch, so the escalation bar
+  keeps it out. A failure in a file the pull request touches would test the
+  new rule harder.
+- The prompt hands the agent the base's log and its runs, so finding #61 is a
+  read, and dev's sessions found it too.
+- The new-base case doesn't tell the versions apart: dev's sessions merged dev
+  in and held the push for a new approval on their own.
+- The text changed twice during the run. The first draft carried more of the
+  rule in section 4 and passed every assertion. Antigravity loads only the
+  first 24,000 bytes of a skill's body, so most of it moved to
+  `references/failing-base.md`. With that, one of two sessions held the watch
+  as an escalation. Section 8 and the reference now say that a base failing on
+  its own waits on nobody. The table gives that last text: the first case ran
+  again on it, and the two others, which the last change doesn't touch, come
+  from the run before.
+- Sessions with this version used more tokens: 194k against 142k on the first
+  case, and about 165k against 118k on the two others.
+- Two sessions a version find no failure that happens now and then.
 
 ## Measured on 2026-12-16: the watch moved to `watch-pr`
 
@@ -361,6 +445,8 @@ What the run doesn't show:
 - A review bot's comments in `bot` mode, where the preset turns
   `review_bots` on, so the agent handles them without asking.
 - The limit of 5 rounds with one review bot. It needs several turns.
+- Making a worktree for a branch that has none, with the harness's own means or
+  with `git worktree add`, and the install and build that a new worktree needs.
 
 ## Cross-harness drafts
 

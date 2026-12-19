@@ -2,7 +2,8 @@ name: Publish release
 description: >-
   Tags the version that reached the release branch and publishes its GitHub
   release, with the merged pull request's body as the notes. Does nothing when
-  the version is tagged already.
+  the version is released already, and fails when its tag was made some other
+  way.
 
 inputs:
   version-command:

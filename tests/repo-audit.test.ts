@@ -628,6 +628,7 @@ describe('the security baseline', () => {
     delete routes[at('vulnerability-alerts')]
     routes[at('automated-security-fixes')] = { body: { enabled: false } }
     routes[at('private-vulnerability-reporting')] = { body: { enabled: false } }
+    routes[at('immutable-releases')] = { body: { enabled: false, enforced_by_owner: false } }
     routes[at('actions/permissions/workflow')] = {
       body: { default_workflow_permissions: 'write', can_approve_pull_request_reviews: true },
     }
@@ -645,9 +646,38 @@ describe('the security baseline', () => {
       'private-vulnerability-reporting',
       'security-policy',
       'workflow-token-read-only',
+      'immutable-releases',
     ])
     expect(finding(report, 'dependabot-alerts').fix).toBe('repo-apply security')
+    expect(finding(report, 'immutable-releases').fix).toBe('repo-apply security')
     expect(finding(report, 'dependabot-config').fix).toBe('file')
+  })
+
+  // Without it, anyone who can push, the bot included, can move a published release's tag
+  // to code nobody reviewed.
+  test('flags releases that are not immutable, also when GitHub answers 404 for off', async () => {
+    for (const answer of [
+      { body: { enabled: false, enforced_by_owner: false } },
+      { status: 404 },
+    ]) {
+      const routes = baselineRepo()
+      routes[at('immutable-releases')] = answer
+
+      const { report } = await audit(routes)
+
+      expect(notOk(report)).toEqual(['immutable-releases'])
+      expect(finding(report, 'immutable-releases').summary).toContain('tag')
+    }
+  })
+
+  test('leaves immutable releases unknown when they cannot be read', async () => {
+    const routes = baselineRepo()
+    routes[at('immutable-releases')] = { status: 403 }
+
+    const { report } = await audit(routes)
+
+    expect(finding(report, 'immutable-releases').ok).toBeNull()
+    expect(notOk(report)).toEqual([])
   })
 
   test('finds the policy and the Dependabot config under their other names', async () => {

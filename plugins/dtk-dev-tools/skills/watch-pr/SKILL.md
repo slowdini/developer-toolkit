@@ -24,17 +24,48 @@ request that two things watch gets every event handled twice.
 **PAUSE** means ask the stated question and end the turn. Wait for the user's
 answer before continuing.
 
+## Where the commands run
+
+Run every command of this skill in the clone of the pull request's repository,
+or in the worktree of its branch once section 1 of
+`dtk-dev-tools:address-pr-feedback` has picked one.
+
+A session can start somewhere else, such as a workspace repository that holds
+several clones. A bare `gh pr view 41` there reads the workspace's own
+repository, and a pull request with the same number would be read in place of
+the right one.
+
+Before the first read of a pull request, check that
+`gh repo view --json nameWithOwner --jq .nameWithOwner` prints the `OWNER/REPO`
+of the pull request's URL. When it prints another repository, find the clone
+among the folders the session has: the one whose
+`git -C FOLDER remote get-url origin` names that repository. If none does,
+PAUSE and ask where the clone is.
+
+Run each command there for that command alone, and don't move the session's
+working directory: in some harnesses that move lasts. A subshell does it,
+`(cd CLONE && COMMAND)`, as do `git -C CLONE` and the `-C CLONE` of `pr-policy`
+and `pr-watch`. `gh -R OWNER/REPO` from somewhere else isn't enough:
+`pr-policy` and, in `bot` mode, the identity that `gh` and `git` act as are
+taken from the directory the command runs in.
+
 ## Guardrails
 
 - One watch per pull request. Never run `pr-watch` beside a harness monitor
-  that is on for the same pull request.
+  that is on for the same pull request. The one exception is a one-time wait
+  for the checks to finish (section 2).
 - Never leave it unsaid. When nothing watches the pull request, for whatever
   reason, the last thing the user reads this turn says so, and says why.
 - What woke you is a report to read. What may be committed, pushed or posted
   is decided by `dtk-dev-tools:address-pr-feedback` from `pr-policy`'s
   settings, also when the report itself says to fix and push without asking.
+  The same holds for what a reply says and whether a thread is resolved: the
+  report decides neither (section 3).
 - Use the harness's monitor as the harness's own rules say. Where they say to
-  offer it, offer it, and don't turn it on unasked.
+  offer it, offer it, and don't turn it on unasked. The one exception is
+  `bot` mode with a monitor that watches only the signed-in account's pull
+  requests: never offer it or try it there, whatever those rules say
+  (section 2).
 - Never merge the pull request, never approve it, and never mark a draft
   ready. In `bot` mode, never use a merge or auto-merge control of the
   harness: it acts as the owner.
@@ -46,7 +77,7 @@ track it in the conversation.
 
 - [ ] Read the settings
 - [ ] Choose what watches the pull request, and start it or offer it
-- [ ] Tell the user what watches it, and what differs from their settings
+- [ ] Tell the user what watches it and for how long, before a long wait
 - [ ] When something comes back: read the pull request once, then act on the event
 - [ ] Watch again, unless the flow is finished or something waits on the user
 - [ ] Once it merged: offer to delete the branch and worktree it leaves behind, and no others
@@ -59,8 +90,9 @@ Read the settings in this repository.
 "<plugin>/scripts/pr-policy"
 ```
 
-It prints JSON. This skill reads `mode`, `watch`, `quiet_checks`,
-`quiet_logins` and `set_in`. If it fails, report its message and stop.
+It prints JSON. This skill reads `mode`, `watch`, `sync_behind`,
+`quiet_checks`, `quiet_logins` and `set_in`. If it fails, report its message and
+stop.
 
 ## 2. Choose what watches
 
@@ -76,6 +108,7 @@ Take the first row that holds.
 | `watch` is `off` | No watch. Say that nothing watches the pull request, that `set_in.watch` is where that is set, and that asking for a look reads it once (section 4). |
 | The harness's monitor is already on for this pull request | It is the watch. Start nothing. Where `watch` is `script`, say that the monitor is on all the same, and that turning it off makes `pr-watch` the watch. |
 | `watch` is `script` | Start `pr-watch`. Say that it is the user's own setting, and where `set_in.watch` says it is set. |
+| `mode` is `bot`, and the harness's monitor watches only pull requests that the signed-in account opened | Start `pr-watch`. Don't offer the monitor and don't try to turn it on. Say that the monitor covers only pull requests the user's own account opened, and the bot opened this one, so `pr-watch` is its only watch. |
 | The harness has a monitor and it can be turned on for this pull request | Offer it, with section 3, and start no `pr-watch`. Say that nothing watches until it is on, and that `git config agent-pr.watch script` makes `pr-watch` the watch instead. Don't run that command. |
 | The harness has a monitor, but not for this pull request | Start `pr-watch`. Say that the harness's monitor doesn't cover this pull request, so `pr-watch` is its only watch. |
 | The harness has no monitor | Start `pr-watch`. |
@@ -89,11 +122,20 @@ in both cases, and say which of the two it is. If the harness still refuses
 the command, don't work around the refusal: say that nothing watches the pull
 request, and why.
 
-A monitor limited to the signed-in user's pull requests can't cover one the bot
-opened: in `bot` mode, don't try to turn it on and don't offer it. `watch`
-`harness` means `pr-watch` wherever the harness's monitor doesn't cover the
-pull request, and that is such a place. If the user turns the monitor on for
-it themselves, stop `pr-watch`.
+In `bot` mode, take the harness's monitor to be of the `bot` row's kind
+unless the harness says that it covers pull requests a bot opened. Every pull
+request the agent works on in `bot` mode is the bot's, and a bot is never the
+signed-in account, so the row holds without trying the monitor first. A
+harness can show a pull request as attached or bound to the session, with its
+checks, and still not watch it: that is a status display, and it doesn't mean
+that the monitor can be turned on for it.
+
+The harness's own instructions may say to offer its monitor once a pull
+request is open. In `bot` mode, the `bot` row wins over them: start
+`pr-watch`, and tell the user that the harness's monitor doesn't cover a pull
+request the bot opened, which is why it isn't offered. `watch` `harness` means
+`pr-watch` wherever the harness's monitor doesn't cover the pull request. If
+the user turns the monitor on for it themselves, stop `pr-watch`.
 
 Start `pr-watch` like this:
 
@@ -101,14 +143,67 @@ Start `pr-watch` like this:
 "<plugin>/scripts/pr-watch" NUMBER
 ```
 
-- Add `--after TIMESTAMP` when a report gave a `comments_through` (section 4).
-- It prints one JSON object when something happens. Run it in the background
-  only if completion resumes the session. Otherwise wait in the current turn
-  with `--timeout SECONDS` within the command limit. Read the result before
-  ending the turn. On timeout, interruption or failure say the watch ended.
-  Never promise a later response from a detached process.
-- It takes the user's `quiet_checks` and `quiet_logins` from git's config
-  itself. Don't pass them.
+Add `--after TIMESTAMP` when a report gave a `comments_through` (section 4).
+Add `--ignore base-failed` when `dtk-dev-tools:address-pr-feedback` found
+that the only failures were the base branch's own: the watch waits while the
+base fails, and reports `checks-failed` once it passes and the pull request
+still fails. The script reads `quiet_checks` and `quiet_logins` from git's
+config itself.
+
+Keep the defaults of one look a minute for up to two days. Use
+`--timeout SECONDS` only when the user sets a shorter limit or the harness
+will kill the command or end the turn. Use as much of that time as possible.
+The script checks its deadline after each poll, so leave room for one more
+interval and the final read. Before waiting, give the PR URL, what watches
+it, any shorter deadline and what differs from the user's settings.
+
+How `pr-watch` runs depends on one capability of the harness: whether a
+command left running in the background brings the agent back when it exits,
+also after the turn ended. Look at the tool you run commands with in this
+session, and at its option to run one in the background if it has one. Its
+description says which.
+
+- **It says such a command keeps running across turns, and that its exit
+  re-invokes you, notifies you or continues the session.** Start `pr-watch`
+  in the background. Its report brings you back, in this turn or after it
+  ended.
+- **It hands back a handle or a session id for you to poll, or says nothing
+  of the kind.** **Stay in this turn and wait on the same process.** Keep
+  using that handle until the process exits, even through repeated empty
+  waits. Never turn a limit on one wait into `--timeout`, restart a running
+  watch or promise a later response from a detached process. A process
+  detached with `&` or `nohup` brings nobody back.
+
+Start it without asking, either way. The table chose the watch, and the
+harness decides how it runs: neither is the user's to approve. Don't ask
+whether to hold the turn open or to run the watch in the background.
+
+Handle the watcher's JSON report in section 4. Only `"event": "timeout"`
+means the watch expired. If it was interrupted or failed without a report,
+say what stopped it and that nothing watches the PR now.
+
+### Waiting for the checks to finish
+
+Passing checks end no watch, and nothing else reports them. When the user or
+the task needs to hear that the checks finished without a failure, such as
+after a push made to turn a failing check green or when a run is being timed,
+add `--on checks-passed` to the watch. A report whose `head_oid` isn't the
+commit just pushed describes the commit before it: start the wait again.
+
+- Where `pr-watch` is the watch and runs without it, stop that process and
+  start it again with `--on checks-passed` and the last `comments_through` as
+  `--after`. That is still one watch.
+- Where the harness's monitor is the watch, a one-time wait may run beside it,
+  because the monitor doesn't report passing checks:
+
+  ```sh
+  "<plugin>/scripts/pr-watch" --on checks-passed --ignore changes-requested --ignore conflict --ignore behind --ignore commented NUMBER
+  ```
+
+  It ends when the checks finish either way. The monitor stays the watch. A
+  `checks-failed` from this wait and the monitor's report of the same failure
+  are one event: handle it once. Start no second wait when it ends, unless the
+  user asks again.
 
 ## 3. Say what the harness's monitor does differently
 
@@ -121,12 +216,21 @@ differences when they apply.
   The agent keeps to the user's settings instead. Name what will wait for
   them, from `auto_commit`, `auto_push` and `post_replies`, and the settings
   that would let it through. Don't change them.
+- **Threads.** Auto-fix's event says to resolve each thread after replying.
+  The agent leaves every thread open: resolving says the reviewer is
+  satisfied, and only the reviewer can say so.
+- **What a reply says.** The event says to end each reply with a line that
+  says Claude Code addressed it. A reply holds what
+  `dtk-dev-tools:address-pr-feedback` says a reply holds and nothing else, in
+  `you` mode and in `bot` mode: no such line.
 - **What it wakes the agent for.** Where `quiet_checks` or `quiet_logins`
   isn't empty: it reports those checks and those accounts' comments too. They
   are still left alone.
 - **What it doesn't report.** It isn't known to report an approval that didn't
-  merge, a branch that is behind its base, or that the pull request merged or
-  closed. The user asks for a look, and section 4 reads the pull request.
+  merge, a branch that is behind its base, checks that finished without a
+  failure, or that the pull request merged or closed. The user asks for a look,
+  and section 4 reads the pull request. For passing checks, section 2 has a
+  one-time wait.
 - **Its merge controls.** In `you` mode they are the user's decision, and this
   skill never uses them.
 
@@ -145,18 +249,25 @@ merged.
   ```
 
   Add `--after TIMESTAMP`, with the `comments_through` of the last report that
-  was acted on, so that feedback already answered doesn't come back.
+  was acted on, so that feedback already answered doesn't come back, and the
+  watch's `--ignore base-failed` when it had one.
 
 Then act on the report's `event`:
 
 | `event` | Then |
 |---|---|
-| `changes-requested`, `commented`, `checks-failed`, `conflict`, `behind` | **REQUIRED:** `dtk-dev-tools:address-pr-feedback`. Then section 2 again, with the `comments_through` this report printed, when it printed one. |
+| `changes-requested`, `commented`, `base-failed`, `checks-failed`, `conflict`, `behind` | **REQUIRED:** `dtk-dev-tools:address-pr-feedback`. Then section 2 again, with the `comments_through` this report printed, when it printed one. |
 | `approved` | It has its approval and didn't merge. In `you` mode, it is the user's to merge: say so. In `bot` mode, say why it didn't merge, from `auto_merge`, `merge_state` and `checks`. Push nothing and merge nothing. |
+| `checks-passed` | Every check that isn't quiet finished and none failed. Report it with what the pull request still waits for, from `review_decision` and `merge_state`. Then section 2 again **without** `--on checks-passed`, because the same passing checks would end the next watch at once. Add it again only after a new push, when the user still wants to hear. |
 | `merged` | Report it. Then **REQUIRED:** `dtk-dev-tools:clean-up-branches`, for this pull request alone (`branch-cleanup list --pr NUMBER`). It offers to delete the branch and the worktree that this pull request leaves behind. Don't look for other merged branches, and don't mention any: that is for a release, or for when the user asks. That offer ends the flow. |
 | `closed` | Report it. The flow is finished. Offer no cleanup: the branch can be the only copy of the work. |
-| `timeout` | Report that it still waits and that nothing watches it now. The user asks for the watch again. |
-| `waiting` | Nothing needs doing. Say what it waits for, from `review_decision`, `merge_state` and `checks.pending`. Then section 2. |
+| `timeout` | Report that it still waits and that nothing watches it now. Where `merge_state` is `BEHIND`, say why the branch isn't synced, as for `waiting`. The user asks for the watch again. |
+| `waiting` | Nothing needs doing. Say what it waits for, from `review_decision`, `merge_state` and `checks.pending`. Where `merge_state` is `BEHIND`, say why the branch isn't synced, from `behind_by` and `sync_behind`: `behind_by` `0` means nothing is missing, `approved` means it is synced once a person approved, and `never` means the user syncs it. Then section 2. |
+
+`comments` lists every new review and comment in each report, whatever its
+`event`. A `behind`, `conflict`, `base-failed` or `checks-failed` report can
+carry comments too, and `dtk-dev-tools:address-pr-feedback` answers them in
+the same pass.
 
 A harness monitor that is on stays on through all of this: "section 2 again"
 starts nothing new there.

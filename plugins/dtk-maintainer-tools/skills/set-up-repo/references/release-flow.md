@@ -65,6 +65,7 @@ the pull request against `dev`.
 | `workflows/release-pr.yml` | `.github/workflows/release-pr.yml` | `release-workflows` names it |
 | `workflows/release.yml` | `.github/workflows/release.yml` | `release-workflows` names it |
 | `workflows/ci.yml` | `.github/workflows/ci.yml` | The repository has no CI. With CI, see below. |
+| `workflows/after-merge.yml` | `.github/workflows/after-merge.yml` | The user takes it, as "Checks after a merge" below says |
 | `RELEASE.md` | `RELEASE.md` | It has none |
 
 The "Before a release" section of `RELEASE.md` takes the repository's own
@@ -157,6 +158,35 @@ required check as passed.
 
 The workflow also has to run for pull requests into both branches. If its
 `pull_request` trigger lists branches, add `dev` and `main`.
+
+#### Checks after a merge
+
+The ruleset on `dev` doesn't require a branch to be up to date, so a pull
+request's checks test it merged with `dev` as `dev` was when they ran. Two pull
+requests that each pass can merge and break `dev` together.
+`after-merge.yml` builds `dev` after each merge, and runs each open pull
+request's checks again against the new `dev`. A re-run's result replaces the
+earlier one, so a pull request that no longer passes waits, and its approval
+stands, because nothing is pushed to it.
+
+Offer it with the other files, and say what it costs: one run of the checks
+for each open pull request at every merge, free on a public repository and
+counted against the Actions minutes of a private one. The `ci.yml` template is
+ready for it. A workflow of the repository's own that reports `Checks` needs
+three changes:
+
+- `workflow_call:` among its triggers, so `after-merge.yml` can call it.
+- `slowdini/developer-toolkit/actions/merge-base-in@v0` right after
+  `actions/checkout`, in each job that `Checks` needs. A re-run checks out the
+  merge commit of its first attempt, and this step merges `dev` in as it is
+  now.
+- Where it has a `concurrency` group, a group of its own for a push run, so
+  each merge keeps its own result: `github.event_name == 'push' && github.sha ||`
+  in front of what the group is keyed on, as in the template.
+
+Where that workflow isn't `ci.yml`, put its path in `after-merge.yml`'s `uses:`,
+and give the `recheck-pull-requests` step `workflow:` with its file name. Where
+it reads secrets, give the `checks` job in `after-merge.yml` `secrets: inherit`.
 
 If the push goes out as a bot and is refused because a GitHub App may not
 create or update a workflow, the bot's App lacks the Workflows permission.

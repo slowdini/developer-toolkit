@@ -1,11 +1,19 @@
 {
+  "actions/merge-base-in/action.yml": {
+    "sha256": "7d46716e349ede2b1224870ecb4ab5e944df8cc6b6f71c9d470bb809724911e0",
+    "covered_by": "upgrade:0007-check-after-merge"
+  },
   "actions/open-release-pr/action.yml": {
     "sha256": "aeb72d3081a43dd5c4a6f67ad7dc94e6b77c75519145b20f1fb631336c2d9e1a",
     "covered_by": "upgrade:0002-version-commit-message"
   },
   "actions/publish-release/action.yml": {
-    "sha256": "ed55ec0dfa805d96e98ba2e31a2ae4948e6e1524a60ceef89eff921864cb01af",
-    "covered_by": "none: as first locked at 0.2.0"
+    "sha256": "4fc156569dd6631952e6e56b02bfc412d9dd110232235b68369eb3c28cae7e4d",
+    "covered_by": "none: only the description changed, and callers get the new check with the v0 tag"
+  },
+  "actions/recheck-pull-requests/action.yml": {
+    "sha256": "6569061ccb73088f2eb8cfb698dc1431e6468840301796e243141da0c419a64a",
+    "covered_by": "upgrade:0007-check-after-merge"
   },
   "actions/release-guard/action.yml": {
     "sha256": "762ec1bb34ae3fd67c8c56c7d8332e0ad4403b67dc44675f683e68a9622b64bb",
@@ -35,9 +43,13 @@
     "sha256": "45713c0526e3fbc4b1c746b42511e293bc8177fd37697299b7ae64407a610ba4",
     "covered_by": "none: as first locked at 0.2.0"
   },
+  "plugins/dtk-maintainer-tools/baseline/workflows/after-merge.yml": {
+    "sha256": "f922804f0946e34a16749d27f767202cd91a745b6cdefbc3ea189ad395f790ac",
+    "covered_by": "upgrade:0007-check-after-merge"
+  },
   "plugins/dtk-maintainer-tools/baseline/workflows/ci.yml": {
-    "sha256": "44e30d35fe228e7bc05f44e12803c6d0b682453c00d3cf00fd23051dd49089c6",
-    "covered_by": "none: the repository was renamed to developer-toolkit; its one user moved their repositories over by hand"
+    "sha256": "d2f1acb174a46c1954d7fac1edd7b6e6c537ead577d0ad65faea5ad0435d346c",
+    "covered_by": "upgrade:0007-check-after-merge"
   },
   "plugins/dtk-maintainer-tools/baseline/workflows/release-pr.yml": {
     "sha256": "5638aff1e4bb387f64f9e20ed2fbbaeab1f08df953c4fbad5bfb6cffbbe7362a",

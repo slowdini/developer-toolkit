@@ -11,6 +11,8 @@ export const OWNER_LOGIN = 'owner'
 export const REVIEW_BOT_LOGIN = 'review-bot'
 export const NUMBER = 41
 export const HEAD = 'abc1234abc1234abc1234abc1234abc1234abc12'
+/** The commit the pull request's base branch is at. */
+export const BASE = 'def5678def5678def5678def5678def5678def56'
 export const URL = `https://github.com/${REPO}/pull/${NUMBER}`
 
 /** A time on one day, `minutes` after ten o'clock, in the form GitHub prints. */
@@ -103,6 +105,18 @@ export function run(
   }
 }
 
+/**
+ * A check run on the commit the base branch is at, as pr-watch's query describes it: what
+ * the check run says, and the workflow run that made it. Any other kind of check there,
+ * such as a commit status, has none of these fields.
+ */
+export interface BaseCheck {
+  name?: string
+  status?: string
+  conclusion?: string | null
+  checkSuite?: { workflowRun: { event: string; databaseId: number } | null }
+}
+
 export function status(context: string, state: string, isRequired = false): Check {
   return { __typename: 'StatusContext', context, state, isRequired }
 }
@@ -124,6 +138,10 @@ export interface PullRequest {
   rollup: string
   /** True when the pull request has more checks than one page holds. */
   moreChecks: boolean
+  /** The commit the base branch is at. `null` gives a pull request whose base GitHub can't name. */
+  baseOid?: string | null
+  /** The checks on the commit the base branch is at. Without it, that commit has none. */
+  baseChecks?: BaseCheck[]
 }
 
 function opinionated(reviews: Review[]): Review[] {
@@ -156,6 +174,7 @@ export function pullRequest(overrides: Partial<PullRequest> = {}): Answer {
     moreChecks: false,
     ...overrides,
   }
+  const baseOid = pr.baseOid === undefined ? BASE : pr.baseOid
   return {
     body: {
       data: {
@@ -169,6 +188,16 @@ export function pullRequest(overrides: Partial<PullRequest> = {}): Answer {
             mergeable: pr.mergeable,
             mergeStateStatus: pr.mergeStateStatus,
             headRefOid: HEAD,
+            baseRef:
+              baseOid === null
+                ? null
+                : {
+                    target: {
+                      oid: baseOid,
+                      statusCheckRollup:
+                        pr.baseChecks === undefined ? null : { contexts: { nodes: pr.baseChecks } },
+                    },
+                  },
             author: { login: BOT_LOGIN },
             autoMergeRequest: pr.autoMerge ? { enabledAt: at(0) } : null,
             reviews: { nodes: pr.reviews },

@@ -1,0 +1,17 @@
+name: Merge the base in
+description: >-
+  On a pull request run, tests the pull request merged with its base branch as the base
+  is now. A re-run keeps the merge commit its first attempt checked out, so without this
+  step a run started again after the base moved would test the old base. Runs after
+  actions/checkout, and does nothing on other events.
+
+runs:
+  using: composite
+  steps:
+    - name: Merge the base in as it is now
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BASE_REF: ${{ github.base_ref }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: '"$GITHUB_ACTION_PATH/merge.sh"'

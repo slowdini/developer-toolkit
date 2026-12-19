@@ -25,6 +25,17 @@ requests still have to pass their checks.
 | `auto-merge` | A bot sets auto-merge when it opens a pull request, so approving is the only click. It doesn't apply with `--approvals 0`. |
 | `delete-branch-on-merge` | Merged branches don't pile up. |
 
+Without the up-to-date rule, a pull request's checks test it merged with the
+default branch as the branch was when they ran, and nothing runs them again
+when it moves. Two pull requests that each pass can merge and break it
+together. In the release flow, `after-merge.yml` covers that without a rule.
+It builds `dev` after each merge, as `After merge / Checks`, and re-runs each
+open pull request's checks against the new `dev`, so one that no longer passes
+waits. A merge in the seconds before the re-runs start can still break `dev`.
+The "After merge" run of each merge shows which one did. Open a pull request
+that fixes `dev`, or revert that merge. Once it merges, the re-runs clear the
+pull requests that were waiting.
+
 Repository admins can bypass the default branch's ruleset. The release workflow
 pushes its version commit to `dev` with the owner's token, and the bypass is
 what lets it. A bot is not an admin, so it can't push there. An agent that
@@ -83,3 +94,4 @@ merge past the rules. The audit accepts both.
 | `secret-scanning`, `push-protection` | A pushed credential is caught, and stopped before it lands. |
 | `private-vulnerability-reporting`, `security-policy` | Someone who finds a hole has a private way to report it, and a file that says how. |
 | `workflow-token-read-only` | A workflow gets write access only where it asks for it. No workflow can create or approve a pull request with the default token: one that could approve would let a pull request approve itself. |
+| `immutable-releases` | A published release's tag can't be moved, and its name can't be used again once the release is deleted, so `@vX.Y.Z` never points at other code. Without it, anyone who can push, a bot included, can move the tag to code nobody reviewed. Files can't be added to a release once it is published, so a workflow that uploads them to a release after `publish-release` stops working. |

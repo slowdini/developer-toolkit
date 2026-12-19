@@ -14,7 +14,8 @@
 #   flags [--approvals 1|0]
 #                         auto-merge and deleting merged branches; with --approvals 0,
 #                         deleting merged branches only
-#   security              Dependabot, secret scanning and a read-only workflow token
+#   security              Dependabot, secret scanning, immutable releases and a read-only
+#                         workflow token
 #   default-branch NAME   make NAME the default branch, creating it first if needed
 #   release-environment   a release-pr environment that only the default branch may
 #                         deploy to, for the release token
@@ -252,7 +253,7 @@ turn_on() {
 }
 
 apply_security() {
-  local alerts fixes reporting workflow scanning token bare
+  local alerts fixes reporting immutable workflow scanning token bare
   alerts=$(get "repos/$repo/vulnerability-alerts")
   fixes=$(get "repos/$repo/automated-security-fixes")
   workflow=$(get "repos/$repo/actions/permissions/workflow")
@@ -277,6 +278,10 @@ apply_security() {
     turn_on "private vulnerability reporting" "$(state_of "$reporting" '.enabled == true')" \
       PUT "repos/$repo/private-vulnerability-reporting"
   fi
+  # Without it, anyone who can push can move a published release's tag to other code.
+  immutable=$(get "repos/$repo/immutable-releases")
+  turn_on "immutable releases" "$(state_of "$immutable" '.enabled == true' 404-is-off)" \
+    PUT "repos/$repo/immutable-releases"
 
   # This one takes something away from workflows that lean on the defaults, so it says
   # which ones to look at.

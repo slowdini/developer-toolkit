@@ -67,7 +67,7 @@ Each step is a skill. Ask for it in your own words. You can also use `/dtk-dev-t
 2. **Set up each repository**, with `dtk-maintainer-tools`. `set-up-repo` audits the repository and applies what you pick. Nothing changes before you have seen what would. It has three layers, and each can be taken alone:
    - the pull request flow: a required check and, where someone approves pull requests, one required approval and auto-merge
    - the release flow: `dev` as the default branch, the three workflows, rules for `main`, and an environment for the release token
-   - security: Dependabot, secret scanning, private vulnerability reporting
+   - security: Dependabot, secret scanning, private vulnerability reporting, immutable releases
 3. **Set up the bot, once per machine**, with `dtk-bot`. `set-up-github-bot` registers a GitHub App or adopts one you already have, stores its key, and wires agent sessions (`--harness claude|antigravity|codex|all`) so that git and `gh` act as the bot in your repositories.
 
 At the start of each session, each plugin tells the agent what holds in the repository it works in. `dtk-dev-tools` says to write Conventional Commits where the recent commits do. `dtk-maintainer-tools` says when upgrade steps are pending. `dtk-bot`, in a repository that commits as the bot, names the skills that handle pull requests there.
@@ -127,7 +127,7 @@ The update takes effect in a new session. A release reaches a repository in four
    - **A comment or requested changes**: the agent reads the feedback, decides each comment, pushes once, answers each thread and watches again.
 5. Once it has merged, the agent offers to delete the branch and the worktree that this pull request leaves behind, with `clean-up-branches`. It leaves every other branch out of it. Ask for a full cleanup whenever you want one.
 
-As you, the agent asks before it does more than fix failing checks and conflicts: it shows you the changes it made for comments, and the replies it drafted, before committing, pushing or posting them. A comment from someone without write access to the repository is a question for you before any change. Git config keys in an `agent-pr` section change those defaults, for one repository, for every repository under a folder, or for all of them. `pr-policy --help` lists them. One of them is `agent-pr.watch`: `script` has `pr-watch` watch every pull request, also where the harness has a monitor, and `off` has nothing watch.
+As you, the agent asks before it does more than fix failing checks and conflicts: it shows you the changes it made for comments, and the replies it drafted, before committing, pushing or posting them. A comment from someone without write access to the repository is a question for you before any change. Git config keys in an `agent-pr` section change those defaults, for one repository, for every repository under a folder, or for all of them. `pr-policy --help` lists them. One of them is `agent-pr.watch`: `script` has `pr-watch` watch every pull request, also where the harness has a monitor, and `off` has nothing watch. Another is `agent-pr.syncBehind`, which says when the agent syncs a branch that fell behind its base: `always` (the default), `approved`, once a person has approved the pull request, or `never`, which leaves the sync to you. Every sync reruns the checks and can dismiss an approval, which is why a repository where each merge leaves every open pull request behind may want `approved`. A third is `agent-pr.worktree`: `true` has the agent make a worktree beside your clone for a pull request's branch that no worktree has, instead of switching your checkout to it. A worktree that already has the branch is always the one it works in.
 
 In the bot flow, each part has one owner:
 
@@ -142,28 +142,31 @@ In the bot flow, each part has one owner:
 | Merging | Your approval. The agent never merges and never approves. |
 | Rerunning a workflow | You. The bot may not. |
 
-Three things to know about the flow:
+Five things to know about the flow:
 
 - **Each comment reaches the agent as soon as it is posted.** To leave several at once, start a review and submit them together.
 - **The watch lasts as long as the session, and with `pr-watch` two days at most.** After that, ask the agent to watch the pull request again.
-- **A harness's monitor works by its own rules.** Claude desktop's Auto-fix tells the agent to fix and push what it reports without asking, and it reports the checks and accounts you set aside with `agent-pr.quietCheck` and `agent-pr.quietLogin` like any other. The agent reads the pull request with `pr-watch --once` each time it is woken, and keeps to your `agent-pr` settings. It tells you both when it offers the monitor.
+- **A harness's monitor works by its own rules.** Claude desktop's Auto-fix tells the agent to fix and push what it reports without asking, and it reports the checks and accounts you set aside with `agent-pr.quietCheck` and `agent-pr.quietLogin` like any other. It also tells the agent to resolve each thread it answers and to end each reply with a line that says Claude Code addressed it. The agent leaves every thread open and signs no reply. It reads the pull request with `pr-watch --once` each time it is woken, and keeps to your `agent-pr` settings. It tells you both when it offers the monitor.
 - **A push to an approved pull request waits for you.** The agent shows you the change first, and the pull request needs your approval again afterwards.
+- **A broken base branch is not the pull request's to fix.** Two pull requests that each pass can merge and break `dev` together, and every open pull request's checks then fail with it. `pr-watch` reports such a failure as `base-failed` when a check that a push started on the base's latest commit failed too. The agent compares the two logs. A failure `dev` has too is `dev`'s: the agent tells you which merge broke it, with the run, changes nothing for it in this pull request, and watches with `--ignore base-failed`, which waits while `dev` stays red. A fix for `dev` is a pull request of its own, or a revert of that merge. Where the repository runs every open pull request's checks again after each merge into `dev`, the merge that fixes it clears the waiting pull request without a push. A failure that only shows once the pull request is merged with the newer `dev` is a conflict git didn't see: the agent merges `dev` in, fixes it, and tells you that your approval is needed again.
 
 ## The release flow
 
-1. Pull requests merge into `dev`.
+1. Pull requests merge into `dev`. Where the repository has the optional **After merge** workflow, each merge builds `dev` and runs every open pull request's checks again against the new `dev`, so a pull request that no longer passes waits instead of merging.
 2. `create-release-pr` first asks about the checks the repository lists under "Before a release" in its `RELEASE.md`, if any. Then it starts the **Release PR** workflow, which raises the version on `dev` and opens a `dev` to `main` pull request.
 3. You replace the placeholder in its body with the release notes and merge it. Only a repository admin can merge into `main`, so the bot can't.
 4. The **Release** workflow tags the merge commit `vX.Y.Z` and publishes the GitHub release.
 5. `verify-release` checks that all of it happened. When it did, the agent offers a full cleanup of the merged branches and leftover worktrees in your clone.
 
-The logic is in three GitHub Actions in this repository, so a fix reaches every repository that calls them:
+The logic is in GitHub Actions in this repository, so a fix reaches every repository that calls them:
 
 | Action | What it does |
 |---|---|
 | [`release-guard`](actions/release-guard/action.yml) | Fails a pull request into `main` that doesn't come from the repository's own `dev` or `hotfix/*` branches, or doesn't raise the version |
 | [`open-release-pr`](actions/open-release-pr/action.yml) | Raises the version and opens the release pull request |
 | [`publish-release`](actions/publish-release/action.yml) | Tags the version and publishes the release with the pull request's body as its notes |
+| [`recheck-pull-requests`](actions/recheck-pull-requests/action.yml) | Re-runs each open pull request's checks when `dev` moves |
+| [`merge-base-in`](actions/merge-base-in/action.yml) | Makes a pull request's checks test it merged with its base as the base is now, also in a re-run |
 
 A repository calls them at the major version tag:
 
@@ -173,7 +176,7 @@ A repository calls them at the major version tag:
     version-command: jq -r .version package.json
 ```
 
-[`plugins/dtk-maintainer-tools/baseline/workflows/`](plugins/dtk-maintainer-tools/baseline/workflows) has the three workflows a repository is set up from, and [`plugins/dtk-maintainer-tools/baseline/RELEASE.md`](plugins/dtk-maintainer-tools/baseline/RELEASE.md) describes the flow for people who don't use the toolkit.
+[`plugins/dtk-maintainer-tools/baseline/workflows/`](plugins/dtk-maintainer-tools/baseline/workflows) has the workflows a repository is set up from, and [`plugins/dtk-maintainer-tools/baseline/RELEASE.md`](plugins/dtk-maintainer-tools/baseline/RELEASE.md) describes the flow for people who don't use the toolkit.
 
 ## Limits
 

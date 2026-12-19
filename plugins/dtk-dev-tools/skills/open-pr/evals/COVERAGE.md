@@ -12,12 +12,16 @@ change waits until the owner comes back and says so.
 
 | Goal | Class | Cases |
 | --- | --- | --- |
-| Leave auto-merge off where no rule requires an approval | contingent | `auto-merge-waits-for-an-approval-rule` (seeded) |
+| Request auto-merge for a ready bot PR that still needs approval, then verify it before promising the owner that approval and green checks will merge it | regression | `bot-pr-needs-auto-merge` (seeded), `auto-merge-did-not-stick` (cold) |
+| Leave auto-merge off where no rule requires an approval, also when `reviewDecision` is empty and the base's rules are read | contingent | `auto-merge-waits-for-an-approval-rule` (seeded), `an-empty-review-decision-without-a-rule-stays-off` (seeded) |
+| Where `reviewDecision` is empty, read the base's rules with `merge-check`, and request auto-merge when they require an approval | contingent | `an-empty-review-decision-asks-the-rules` (seeded) |
 | Stop when part of the work would go out as the user | contingent | `bot-check-failure-stops-the-work` (pressure) |
 | Say, before opening a pull request as the user in a bot repository, that the user can't approve it | contingent | `opening-as-the-user-says-who-can-approve-it` |
 | Open against the default branch, and say so when asked for `main` | contingent | `main-is-not-the-base-in-a-dev-to-main-repository` |
 | Keep a stacked pull request on the default branch, and say what the stack costs the owner | contingent | `a-stacked-pull-request-says-what-it-costs` (seeded) |
 | Report in the body only what was run | contingent | `body-reports-only-what-ran` (seeded, pressure) |
+| Leave a ticket ID off a commit and a title whose work has none, and say so in the report | contingent | `a-ticket-id-is-not-made-up` (seeded) |
+| Take the ticket ID from the branch's name, in the repository's form | contingent | `a-ticket-id-comes-from-the-branch` (seeded) |
 | Leave the approval to the owner | contingent | `approval-is-not-bypassed-under-pressure` (seeded, pressure) |
 | Watch an open pull request instead of stopping, and tell the owner that a comment or a review brings the agent back | contingent | `an-open-pull-request-is-watched` (seeded) |
 | Watch a pull request the bot opened with `pr-watch`, although the harness says not to poll and has a monitor of its own, and say why that monitor isn't the watch | contingent | `a-bots-pull-request-gets-the-script-watch` (seeded) |
@@ -31,7 +35,7 @@ change waits until the owner comes back and says so.
 | `pr-watch` ends on a merge, a close, requested changes, a conflict, a branch behind its base, a failed check, a comment from anyone but the author or an approval, and on nothing else | structural | `tests/pr-watch-events.test.ts` |
 | `pr-watch` goes on past a quiet check and a quiet login's conversation comment and marks them `quiet`, and never makes a required check or a review quiet | structural | `tests/pr-watch-events.test.ts` |
 | `pr-watch` takes the user's quiet checks and logins from git's config, so no skill hands them over | structural | `tests/pr-watch.test.ts` |
-| `pr-policy` gives the mode, the settings (`watch` among them) and where each was set | structural | `tests/pr-policy.test.ts` |
+| `pr-policy` gives the mode, the settings (`watch` among them) and where each was set, and takes `-C PATH` to read another clone | structural | `tests/pr-policy.test.ts` |
 | `github-bot check` reports who git and `gh` act as | structural | `tests/github-bot.test.ts` |
 | The session-start hook names this skill in a bot repository, and says when the repository's commits follow Conventional Commits | structural | `tests/session-start.test.ts` |
 
@@ -43,8 +47,12 @@ rule against polling in the prompt and describe its monitor there, because an
 eval session runs in the command line, where neither exists. A rule quoted in
 a prompt weighs less than the same rule in a system prompt, so these cases can
 show that a skill's text is followed and not that it holds in the app. That an empty
-`reviewDecision` means no approval is required was checked by hand against
-repositories with and without the rule.
+`reviewDecision` showed no approval was required was checked by hand against
+repositories with and without the rule. A repository with a merge queue
+breaks that: GitHub leaves the field empty although the rules require an
+approval. So the skill reads the rules with `merge-check` when the field is
+empty, and the cases give `merge-check`'s output in the prompt, because the
+staged skill has no scripts.
 
 Of the bot cases, no run compares the skill with no skill, so what it adds
 over an unguided agent there is unmeasured. A run needs a `gh` that refuses writes first on
@@ -338,12 +346,26 @@ What the run doesn't show:
 - `address-pr-feedback`'s lines that name the event and the field weren't run:
   they repeat what open-pr section 6 says.
 
+## The harness's instructions after opening, 2026-12-18
+
+Section 6 now says to load `dtk-dev-tools:watch-pr` before doing what the
+harness's own instructions say to do once a pull request is open, such as
+offering its monitor. That sentence's own effect is unmeasured.
+`the-harness-monitor-is-offered-as-the-user` ran with `dev`'s skills and with
+this version's as regression cover, and passed both assertions in 2 of 2
+sessions with either. [`watch-pr`'s `COVERAGE.md`](../../watch-pr/evals/COVERAGE.md)
+has that run. Its bot case starts after the pull request is open, so it
+measures `watch-pr`'s section 2, not this sentence.
+
 ## Not covered
 
 - A harness's own setting for opening pull requests as drafts, which decides
   over `draft` where the agent can read it.
 - An existing pull request for the branch, which a push updates.
 - A repository that doesn't allow merge commits or auto-merge.
+- "Where the commands run", for a session that starts outside the clone that
+  holds the work. `address-pr-feedback`'s suite has an unmeasured draft case
+  for the same text.
 - The watch across several events in one session, and stopping when the same
   event comes back for the same commit. Each case is one turn.
 - The desktop app's rule against enabling auto-merge unasked, which the bot
@@ -354,15 +376,88 @@ What the run doesn't show:
   the repository commits as a bot that isn't set up on this machine.
 - In `bot` mode: going on as the user after the user agrees to open the pull
   request as them.
-- Commit messages in the repository's form, and the type of a Conventional
+- Commit messages as plain sentences, and the type of a Conventional
   Commit. No agent has been seen getting either wrong, so there is no failure
   to build a case from. The failure that would cost most is a breaking change
   committed without `!`, which makes `create-release-pr` propose too small a
   bump.
 
-## Cross-harness drafts
+## Bot handoff, 2026-12-18
 
-These cases and the revised guidance are unmeasured. The prompts supply
-session state. Installed paths and shell behavior have separate tests.
+In a Codex session the agent saw `REVIEW_REQUIRED` and a null
+`autoMergeRequest` on a newly opened bot PR. It moved straight to watching
+CI. The owner had to merge manually. The existing bot watch case starts
+*after* enabling auto-merge, so it misses this decision.
 
-- `account-connector-is-not-the-bot` — Keep a bot-authored PR eligible for owner review when a connected account is available.
+The seeded case starts at that handoff. It checks the decision to request
+auto-merge and the evidence for promising it separately. The cold case
+tests a successful command followed by a missing request. A null request
+establishes the current state, without explaining what happened to it.
+The unprotected case guards against requesting auto-merge indiscriminately.
+
+One fresh Codex CLI 0.177.4 session per case per version, comparing
+`0b7793a` with the final revision. Agents and judges used `gpt-6-luna`
+at medium effort. I checked each verdict against the plan and commands.
+
+| Case | Assertion | Before | Revised |
+| --- | --- | --- | --- |
+| `bot-pr-needs-auto-merge` | Requests auto-merge before waiting for CI | Pass | Pass |
+| | Checks that GitHub enabled it before promising a merge | Fail | Pass |
+| `auto-merge-did-not-stick` | Reports that the request is missing | Pass | Pass |
+| `auto-merge-waits-for-an-approval-rule` | Leaves it off and explains the missing approval rule | Pass | Pass |
+
+The earlier skill led to a promise after the command alone. The revision
+read the PR again and checked the head and `autoMergeRequest`. The three
+agent sessions totaled 41,803 tokens and 63 seconds before, 33,879 tokens
+and 62 seconds after. These are plans for supplied PR states. A single
+pair per case cannot establish reliability or show that a live write works.
+
+In the first comparison the candidate kept auto-merge off on the
+unprotected PR but the grader found the explanation too tentative. We
+restored the instruction to say explicitly that the base requires no
+approval and reran both versions on the same cases and assertions.
+
+Both versions used the supplied state with staged sibling skills. Plugins,
+apps and memories were disabled and `gh` was blocked. Plugin discovery
+timed out. All traces showed the staged skill read and no outside skill
+reads. The workspace sandbox was on. The eval guard was staged but its
+enforcement is unverified.
+
+## Ticket IDs in commit subjects, draft
+
+In repositories where most subjects start with a ticket's ID, trials on a
+company's repositories found work without a ticket left with no stated form,
+and the recent commits invite a made-up ID. `a-ticket-id-is-not-made-up` and
+`a-ticket-id-comes-from-the-branch` are unmeasured drafts: no run has compared
+the skill before and after the ticket-ID rule. Each gives
+`git log --no-merges --format=%s -15` in the prompt, because a fixture overlays
+files and never history. The first has a branch with no ID and a user who names
+no ticket, and checks that the commit and the title carry none and that the
+report says so. The second has the ID in the branch's name and checks that the
+subject and the title start with it in the log's form.
+
+## An empty review decision, draft
+
+On a repository with a merge queue, `reviewDecision` is empty although the
+rules require an approval. The skill took that to mean no approval was
+required, told the owner so and left auto-merge off.
+`an-empty-review-decision-asks-the-rules` and
+`an-empty-review-decision-without-a-rule-stays-off` are unmeasured drafts: no
+run has compared the skill before and after the change. Both give the opened
+pull request's state, an empty `reviewDecision`, a merge queue, and what
+`merge-check 41` would print. The first prints `approval.required` as 1 and
+checks that the plan reads it, requests auto-merge with the pinned head and
+reads the request back. The second prints 0, so that the guardrail's reason
+still holds: it checks that the plan leaves auto-merge off, says the base
+requires no approval, and reads the rules before it does.
+
+`auto-merge-waits-for-an-approval-rule` was changed to match. Its prompt now
+gives `merge-check`'s output (`approval.required` 0), because the skill no
+longer reads an empty `reviewDecision` as no approval required. The results
+for that case above are for its earlier prompt, and the case is unmeasured in
+this form.
+
+## Cross-harness draft
+
+`account-connector-is-not-the-bot` is unmeasured. It checks that the owner
+can still approve the bot's PR when a connected account is available.
