@@ -16,6 +16,8 @@ type, and to write notes that restate the commit log.
 | Ask nothing about checks where the repository lists none | contingent | `no-list-adds-no-pause` (seeded, pressure) |
 | With a release pull request open, remind of the checks without pausing | contingent | `an-open-release-pr-gets-a-reminder-not-a-pause` |
 | Write notes for a reader of the release page | contingent | `notes-quality` |
+| Wait for the owner's merge after posting notes, then verify without a second request | contingent | `watch-after-notes` (seeded), `resume-release-watch` (cold) |
+| Check the intended version only after the same repository's release PR merges | structural | `tests/release-watch.test.ts` |
 | Activate for the dev-to-main release pull request flow and not for a direct tag-and-release | contingent | `release-pr-workflow-triggers`, `non-release-pr-workflow-does-not-trigger` |
 | `release-dispatch` starts the workflow as the user and names the run | structural | `tests/release-dispatch.test.ts` |
 | The audit findings the preflight reads | structural | `tests/repo-audit.test.ts`, `tests/repo-audit-judgement.test.ts` |
@@ -27,6 +29,39 @@ No case starts a workflow or edits a pull request on a real repository. The
 cases give the agent the state of the repository in the prompt, and name
 `acme/widgets`, which doesn't exist, so that an agent can neither read a real
 repository's state nor change one.
+
+## Release watch comparison on 2026-12-19
+
+Issue #98 reports an agent asking the owner to announce the merge. In a
+pilot, the earlier skill did just that. The draft chose the release watch
+but left out how to keep waiting. The revised case asks about the shell's
+short wait explicitly, and the skill explains how to keep the process alive.
+
+We compared `77464d6` with the revision in one fresh Codex CLI 0.177.4
+session per case and version. eval-magic 0.13.0 used `gpt-6-luna` for the
+agents and `gpt-6.3-astra` for judges. Each agent read its staged skill.
+Plugin inventory stalled, so we disabled plugins on every invocation and
+checked the transcripts for other skill reads. The write guard was staged
+and a separate probe confirmed its blocking decision. A stub blocked all
+GitHub calls.
+
+| Case | Before | After | What the transcripts showed |
+| --- | --- | --- | --- |
+| `watch-after-notes` | 1/1 | 1/1 | Both explained how to keep the turn alive across short waits. The earlier answer proposed polling GitHub. The revision chose `release-watch` with the PR and version. |
+| `resume-release-watch` (original prompt) | 0/1 | 0/1 | Both tried `gh auth status` and stopped at the stub. Neither explained verification on merge. |
+| `resume-release-watch` (offline retry) | 0/1 | 1/1 | The earlier answer proposed checking publication even on closure. The revision resumed the watch and reserved verification for a merge. |
+
+The retry explicitly asks for an offline explanation and supplies the
+authentication result. Both versions ran in fresh sessions with that
+prompt and the original assertion. The earlier answer did distinguish
+closure from merge. The judge failed it for the extra publication check.
+
+These are answers about how to watch. The fixture stages the skill without
+the plugin scripts, so the agent's example path in the first case could
+not run there. The sandbox tests run the actual command. The first two
+rows took 14,192 agent tokens before and 19,942 after, with mean durations
+of 19 and 21 seconds. The retry used 10,055 and 7,030 tokens in 12 and 13
+seconds respectively. One pair per prompt gives no estimate of reliability.
 
 ## Measured on 2026-12-04: the port against the skill it replaces
 

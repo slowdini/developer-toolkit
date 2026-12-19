@@ -1,0 +1,117 @@
+#!/bin/bash
+# release-watch: waits for a dev to main pull request to merge and checks the release.
+#
+#   release-watch [--repo owner/repo] --version X.Y.Z [--interval SECONDS]
+#                 [--timeout SECONDS] NUMBER
+#
+# Reads as you, once a minute for up to two days by default. With agent-pr.watch
+# set to off, it reads once. Only a merge starts release-check, for the version
+# you gave even when the latest tag still belongs to the previous release.
+#
+# Prints one JSON report. The event is merged, closed without merging (closed),
+# timeout or disabled. A merged report includes the merge_sha and all the fields
+# of release-check. Publishing can still be in progress when the check runs.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DTK_PROGRAM=release-watch
+# shellcheck source-path=SCRIPTDIR source=lib/common.sh
+. "$HERE/lib/common.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/github-api.sh
+. "$HERE/lib/github-api.sh"
+
+usage() {
+  sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
+}
+
+repo="" number="" version="" interval=60 timeout=172800
+while [ $# -gt 0 ]; do
+  case $1 in
+    --repo | --version | --interval | --timeout)
+      [ -n "${2:-}" ] || die "$1 needs a value"
+      case $1 in
+        --repo) repo=$2 ;;
+        --version) version=$2 ;;
+        --interval) interval=$2 ;;
+        --timeout) timeout=$2 ;;
+      esac
+      shift 2
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    -*) die "unknown option: $1" ;;
+    *)
+      [ -z "$number" ] || die "too many arguments: $1"
+      number=$1
+      shift
+      ;;
+  esac
+done
+[[ $number =~ ^[1-9][0-9]*$ ]] || die "give the number of the release pull request"
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "give the release version as --version X.Y.Z"
+[[ $interval =~ ^[1-9][0-9]*$ ]] || die "--interval takes a positive number of seconds"
+[[ $timeout =~ ^(0|[1-9][0-9]*)$ ]] || die "--timeout takes a number of seconds"
+[ -n "$repo" ] || repo=$(repo_from_cwd) || exit 1
+valid_repo "$repo" || die "not a GitHub repository name: $repo"
+
+# An open PR can already have a merge_commit_sha for testing. Only a closed,
+# merged PR has the commit whose push starts the release workflow.
+state() {
+  jq -ers --arg repo "$(lower "$repo")" --arg number "$number" '
+    select(length == 1) | .[0]
+    | if (.number | tostring) != $number or .head.ref != "dev" or .base.ref != "main"
+       or (.head.repo.full_name | ascii_downcase) != $repo
+       or (.base.repo.full_name | ascii_downcase) != $repo then "unrelated"
+    elif .merged == false and .merged_at == null and (.state == "open" or .state == "closed")
+      then .state
+    elif .state == "closed" and .merged == true and .merged_at != null
+      then .merge_commit_sha | strings | select(test("^[0-9a-f]{40}$"))
+    else empty end'
+}
+
+finish() {
+  jq -n --arg event "$1" --arg repo "$repo" --arg version "$version" --argjson number "$number" \
+    '$ARGS.named'
+  exit 0
+}
+
+watch=$(git config --get agent-pr.watch 2>/dev/null) || watch=""
+watch=$(lower "$watch")
+started=$(date +%s)
+failed=0
+seen=""
+while :; do
+  answer=$(get "repos/$repo/pulls/$number")
+  if is_error "$answer"; then
+    failed=$((failed + 1))
+    if [ -z "$seen" ] || [ "$failed" -ge 5 ]; then
+      die "couldn't read $repo#$number as you (HTTP $(error_status "$answer")). Check gh auth status and resume the watch."
+    fi
+  else
+    result=$(printf '%s' "$answer" | state 2>/dev/null) \
+      || die "couldn't tell whether $repo#$number merged"
+    case $result in
+      unrelated) die "$repo#$number isn't a dev to main pull request in $repo" ;;
+      closed) finish closed ;;
+      open)
+        [ "$watch" != off ] || finish disabled
+        seen=yes
+        failed=0
+        ;;
+      *)
+        "$HERE/release-check" "$repo" --version "$version" \
+          | jq -e --arg sha "$result" --argjson number "$number" \
+            '. + {event: "merged", number: $number, merge_sha: $sha}' \
+          || die "$repo#$number merged at $result but release-check failed for $version"
+        exit 0
+        ;;
+    esac
+  fi
+
+  remaining=$((timeout - ($(date +%s) - started)))
+  [ "$remaining" -gt 0 ] || finish timeout
+  if [ "$interval" -gt "$remaining" ]; then interval=$remaining; fi
+  sleep "$interval"
+done
