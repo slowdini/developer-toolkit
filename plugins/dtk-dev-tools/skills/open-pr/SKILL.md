@@ -79,9 +79,9 @@ track it in the conversation.
 - [ ] Read who the pull request comes from, and confirm the bot in `bot` mode
 - [ ] Look for a pull request the branch already has
 - [ ] Run the project's checks, commit, and push the branch
-- [ ] For a ready bot PR, use `pr-open create` or `pr-open existing` and check its result
+- [ ] For a ready bot PR, check the `pr-open` result or handle a permission denial (section 4)
 - [ ] Otherwise open or update the PR without auto-merge
-- [ ] Report the URL and what happens next
+- [ ] Report the URL, who merges and what happens next
 - [ ] Watch through passing checks and pending review until it merges
 
 ## 1. Who the pull request comes from
@@ -242,16 +242,17 @@ Use the harness's draft preference if you can read it, otherwise use
 ### Ready bot PR
 
 Use the verified bot shell. **Open and request auto-merge in one command**
-so the PR reaches the watch with an auto-merge result. Substitute the
-full SHA recorded before the push.
+unless the user or harness ruled out auto-merge (see below). Substitute the
+full SHA recorded before the push. Describe both actions in any permission
+request, including which branch GitHub could merge into after approval.
 
 ```sh
 "<plugin>/scripts/pr-open" create SHA "BASE" "TITLE" "FILE"
 ```
 
-If section 2 found an existing PR, or you are resuming just after a separate
-`gh pr create` without an auto-merge attempt, use its number instead. Never create a second
-PR. An initial read showing auto-merge off still needs this step.
+If section 2 found an existing PR, or you are resuming after a separate
+`gh pr create`, use its number instead. Do this only if auto-merge was
+neither attempted nor denied for this push. Never create a second PR.
 
 ```sh
 "<plugin>/scripts/pr-open" existing NUMBER SHA
@@ -259,8 +260,25 @@ PR. An initial read showing auto-merge off still needs this step.
 
 Add `--harness-ready` before `create` or `existing` only when a harness
 setting to open ready overrides `draft: true`. A draft on GitHub stays a
-draft. If creation fails, check for an open PR on the branch before
-retrying. If one exists, use its URL and report the error.
+draft.
+
+**Permission denied for auto-merge.** A harness can block the whole command
+before it runs. If opening itself was denied, respect that decision and stop.
+When opening alone is authorized, check the branch as in section 2. Use the
+open PR if one exists. Only if there is none, open it in the same verified
+bot shell with the plain `gh pr create` below.
+
+Read `gh pr view NUMBER --json url,state,headRefOid,autoMergeRequest` and
+check the pushed head. Report the permission decision and the verified
+state. If auto-merge is off, tell the owner to merge after approval and
+checks. Go to section 5 and watch the open PR. **Skip every further
+auto-merge attempt for this push**, including `pr-open existing` in the
+watch skill. The same path applies when the user asks to leave auto-merge off.
+
+**Other failures.** If creation may have run, check for an open PR on the
+branch before retrying. If one exists, use its URL and report the error.
+
+### When `pr-open` runs
 
 The helper verifies the bot, author, open state, draft status and head. It
 requests auto-merge on that commit for `REVIEW_REQUIRED`. For an empty
@@ -280,10 +298,11 @@ retry by hand or as the owner.
 
 Go to section 5 and watch every open PR even if auto-merge failed.
 
-### Personal PR or draft
+### Opening without auto-merge
 
-Only for `you` mode or a draft, use the following command to open a new
-PR. Add `--draft` for a draft. Skip creation if section 2 found a PR.
+Use this for `you` mode, a draft, or the authorized opening above when
+auto-merge is ruled out. Add `--draft` only for a draft. Skip creation if
+the branch already has a PR.
 
 ```sh
 gh pr create --base "BASE" --title "TITLE" --body-file "FILE"
@@ -298,8 +317,10 @@ Give the URL, then:
 - what happens next. Section 6 adds what watches the pull request, and so
   what brings the agent back to it.
   - In `you` mode: the user merges it once it is approved.
-  - In `bot` mode, give the verified auto-merge status from section 4 and
-    what the owner still needs to do.
+  - For a ready bot PR, give the verified auto-merge status from section 4.
+    When it is off, say why and who merges in the same update. For example,
+    “Permission review blocked auto-merge. Once you approve and the checks
+    pass, you'll need to merge it yourself.”
   - For a draft, in either mode: say that it is a draft and which setting made
     it one, and that the user marks it ready. In `bot` mode, also say that
     auto-merge is off, so the owner merges it after approving.

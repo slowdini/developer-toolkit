@@ -43,6 +43,8 @@ codex plugin add dtk-bot@developer-toolkit
 
 Use `codex plugin list --marketplace developer-toolkit` to check the installation. Review the [session-start hooks](https://developers.openai.com/codex/hooks#review-and-trust-hooks) in `/hooks` in the CLI and trust the ones you want to run. Until trusted, a hook provides no session guidance and the bot hook cannot refresh the link to its scripts. Start a new session after installing. Restart the desktop app if it still shows the old plugin list.
 
+If you use the bot with **Approve for me**, see [how to authorize auto-merge](#codex-and-approve-for-me).
+
 **Antigravity:** install each plugin from its folder. Antigravity doesn't install a plugin's dependencies, so install `dtk-dev-tools` with `dtk-maintainer-tools`, and both with `dtk-bot`.
 
 ```bash
@@ -149,6 +151,16 @@ Five things to know about the flow:
 - **A harness's monitor works by its own rules.** Claude desktop's Auto-fix tells the agent to fix and push what it reports without asking, and it reports the checks and accounts you set aside with `agent-pr.quietCheck` and `agent-pr.quietLogin` like any other. It also tells the agent to resolve each thread it answers and to end each reply with a line that says Claude Code addressed it. The agent leaves every thread open and signs no reply. It reads the pull request with `pr-watch --once` each time it is woken, and keeps to your `agent-pr` settings. It tells you both when it offers the monitor.
 - **A push to an approved pull request waits for you.** The agent shows you the change first, and the pull request needs your approval again afterwards.
 - **A broken base branch is not the pull request's to fix.** Two pull requests that each pass can merge and break `dev` together, and every open pull request's checks then fail with it. `pr-watch` reports such a failure as `base-failed` when a check that a push started on the base's latest commit failed too. The agent compares the two logs. A failure `dev` has too is `dev`'s: the agent tells you which merge broke it, with the run, changes nothing for it in this pull request, and watches with `--ignore base-failed`, which waits while `dev` stays red. A fix for `dev` is a pull request of its own, or a revert of that merge. Where the repository runs every open pull request's checks again after each merge into `dev`, the merge that fixes it clears the waiting pull request without a push. A failure that only shows once the pull request is merged with the newer `dev` is a conflict git didn't see: the agent merges `dev` in, fixes it, and tells you that your approval is needed again.
+
+### Codex and Approve for me
+
+You can keep **Approve for me** on while the agent watches a pull request. Codex [reviews requests for permission](https://learn.chatgpt.com/docs/sandboxing/auto-review) in the context of what you asked. Opening a pull request and asking GitHub to merge it after review are separate decisions.
+
+To opt in for one pull request, include the following in your request. For a standing instruction, put it in the target repository's [`AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md). Substitute your base branch for `dev`.
+
+> When I ask you to open a ready bot pull request against `dev`, I authorize you to request GitHub auto-merge on the commit you pushed if GitHub requires someone else's approval. Keep watching through passing checks and pending review, even if auto-merge stays off.
+
+Codex can still decline. If it permits opening alone, the bot opens the pull request without requesting auto-merge. The agent reports what GitHub shows and follows your watch settings. If auto-merge stays off, you merge after approval and passing checks.
 
 ## The release flow
 

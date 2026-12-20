@@ -77,7 +77,7 @@ Before starting, copy the checklist into the task tracker or, if unavailable,
 track it in the conversation.
 
 - [ ] Read the settings
-- [ ] If you just opened a ready bot PR, get the `pr-open` result before watching
+- [ ] If you just opened a ready bot PR, check the `pr-open` result or permission decision
 - [ ] Choose what watches the pull request, and start it or offer it
 - [ ] Tell the user what watches it and for how long, before a long wait
 - [ ] When something comes back: read the pull request once, then act on the event
@@ -99,13 +99,19 @@ stop.
 ### First watch after opening or updating a bot PR
 
 Check the earlier steps in this session before any status read or watch.
+Use the first case that applies.
 
+- **The user or harness ruled out auto-merge.** This settles the decision
+  for this push, even if the harness blocked `pr-open create` before it ran
+  and the bot then opened the PR separately. Never try `pr-open existing`
+  or another route to auto-merge. Keep the reason for the handoff and
+  go to section 2. Permission to watch is separate.
 - **You just pushed and opened or updated a ready PR as the verified bot.**
-  `pr-open create` already handled auto-merge. Keep its result. Only if
-  you used a separate create command or updated an existing PR and have
-  no result, finish `dtk-dev-tools:open-pr` section 4 in that same shell.
-  Use the full commit ID you pushed. An attached PR, a status read showing
-  auto-merge off, or a plan to check initial CI leaves this step outstanding.
+  This includes carrying on from “I pushed and opened the PR” in the same
+  session. Look for the actual auto-merge result. Keep it if present.
+  An attachment or a plan to check CI says nothing about auto-merge.
+  If there was no attempt or denial, finish `dtk-dev-tools:open-pr`
+  section 4 in that same shell, using the full commit ID you pushed.
 
   ```sh
   "<plugin>/scripts/pr-open" existing NUMBER SHA
@@ -127,7 +133,7 @@ Take the first row that holds.
 
 | When | Then |
 |---|---|
-| A PAUSE or escalation needs an answer. Ordinary review and approval do not count | No watch. Their answer comes first. |
+| A PAUSE or escalation needs an answer. A settled auto-merge denial and ordinary review do not count | No watch. Their answer comes first. |
 | `watch` is `off` | No watch. Say that nothing watches the pull request, that `set_in.watch` is where that is set, and that asking for a look reads it once (section 4). |
 | The harness's monitor is already on for this pull request | It is the watch. Start nothing. Where `watch` is `script`, say that the monitor is on all the same, and that turning it off makes `pr-watch` the watch. |
 | `watch` is `script` | Start `pr-watch`. Say that it is the user's own setting, and where `set_in.watch` says it is set. |
@@ -160,8 +166,11 @@ request the bot opened, which is why it isn't offered. `watch` `harness` means
 `pr-watch` wherever the harness's monitor doesn't cover the pull request. If
 the user turns the monitor on for it themselves, stop `pr-watch`.
 
-After opening a PR, start the ordinary watch. It stays alive through green
-CI and pending approval, so it can catch the next comment or merge.
+After opening a PR, start the ordinary watch unless one is running.
+**Passing CI while review is pending is a progress update.** Even with
+auto-merge off, the next review comment or change request needs attention.
+If another read shows green CI, keep waiting on the same process. Never
+kill it just to finish the turn.
 
 ```sh
 "<plugin>/scripts/pr-watch" NUMBER
@@ -277,6 +286,11 @@ merged.
   Add `--after TIMESTAMP`, with the `comments_through` of the last report that
   was acted on, so that feedback already answered doesn't come back, and the
   watch's `--ignore base-failed` when it had one.
+
+When you hand back an open, ready bot PR with `auto_merge: false`, include
+the reason if known and the owner's next step, even if a comment ended the
+watch. For example, “GitHub refused auto-merge because the repository has
+it disabled. You'll need to merge after approval and passing checks.”
 
 Then act on the report's `event`:
 

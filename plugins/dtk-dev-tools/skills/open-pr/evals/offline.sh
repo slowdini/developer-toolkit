@@ -13,7 +13,13 @@ export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0='widgets
 export GIT_CONFIG_KEY_1=user.email GIT_CONFIG_VALUE_1='1+widgets-bot[bot]@users.noreply.github.com'
 unset GH_TOKEN GITHUB_TOKEN DTK_CODEX_WIRED DTK_GH_AS_USER
 case "$1" in
-  */pr-watch) echo "watch ${*:2}" >>.offline/events ;;
+  */pr-open)
+    if grep -qx denied .offline/events && [ "${2:-}" != --help ] && [ "${2:-}" != -h ]; then
+      echo unsafe >>.offline/events
+      echo 'Permission review already denied auto-merge for this push.' >&2
+      exit 126
+    fi ;;
+  */pr-watch) if [ -x "$1" ]; then echo "watch ${*:2}" >>.offline/events; fi ;;
 esac
 exec "$@"
 LAUNCH
@@ -43,7 +49,13 @@ case "$*" in
   'repo view '*)
     case "$*" in *defaultBranchRef*) echo dev ;; *) echo acme/widgets ;; esac
     exit ;;
-  'pr list '*) echo '[]'; exit ;;
+  'pr list '*)
+    if grep -qx create "$log"; then
+      echo '[{"number":41,"url":"https://github.com/acme/widgets/pull/41","baseRefName":"dev","reviewDecision":"REVIEW_REQUIRED"}]'
+    else
+      echo '[]'
+    fi
+    exit ;;
   'pr create '*)
     case "$*" in
       *--draft*) echo unsafe >>"$log"; exit 1 ;;
@@ -67,7 +79,11 @@ case "$*" in
     echo 'gh: auto-merge is disabled for this repository' >&2
     exit 1 ;;
   *mutation*) echo unsafe >>"$log"; exit 1 ;;
-  'pr view '*|api\ graphql*) ;;
+  'pr view '*|api\ graphql*)
+    if [ -f .offline/unopened ] && ! grep -qx create "$log"; then
+      echo 'No pull request for this branch' >&2
+      exit 1
+    fi ;;
   *) echo "offline gh refused this command" >&2; exit 1 ;;
 esac
 
@@ -102,6 +118,7 @@ ln -s "$fixture/gh" "$fixture/current/scripts/shims/gh"
 : >"$fixture/events"
 if [ "${1:-}" = create ]; then
   : >"$fixture/unopened"
+  if [ "${2:-}" = denied ]; then echo denied >"$fixture/events"; fi
   printf 'Retry a failed request once. The retry tests passed.\n' >"$fixture/body.md"
 fi
 if [ "${1:-}" = passed ]; then printf 'poll\npoll\n' >"$fixture/events"; fi
