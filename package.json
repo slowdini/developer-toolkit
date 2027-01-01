@@ -19,9 +19,9 @@
     "evals:validate": "scripts/evals-validate.sh"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
-    "@types/bun": "1.4.5",
-    "graphql": "17.1.0",
-    "typescript": "7.0.2"
+    "@biomejs/biome": "2.6.12",
+    "@types/bun": "1.5.0",
+    "graphql": "17.2.0",
+    "typescript": "7.1.2"
   }
 }
